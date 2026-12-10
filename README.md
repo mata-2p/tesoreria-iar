@@ -6,26 +6,29 @@ Pensado para iglesias en Chile (pesos chilenos, RUT, cartolas bancarias chilenas
 
 ## Qué hace
 
-- **Actas de conteo de ofrendas.** Conteo por billete y moneda, desglose (diezmos, ofrenda general, ofrendas especiales) y firma de dos personas distintas. Quien no tiene cuenta firma en papel y el tesorero sube la foto.
-- **Depósitos.** El tesorero registra el depósito con su comprobante y los ingresos se crean solos.
-- **Ingresos y egresos con respaldo.** Cada movimiento lleva su boleta o factura, fotografiada desde el celular.
-- **Aprobación de pagos.** Los egresos quedan pendientes hasta que el pastor o un revisor los aprueba, y nadie aprueba un gasto que pidió o registró.
-- **Rendiciones de fondos.** Quien recibe dinero para una compra sube sus boletas; la devolución o el reembolso se registran solos.
-- **Cartola bancaria.** Importas el archivo del banco (CSV o Excel), el sistema sugiere con qué calza cada línea, y lo que falta lo creas con un clic.
-- **Aportantes por RUT.** Registro de diezmos identificados, visible solo para el tesorero, con consentimiento registrado, certificado anual y anonimización a pedido del titular.
-- **Presupuesto contra lo real**, por categoría, con alertas cuando un gasto va adelantado.
-- **Reportes** mensuales y anuales, imprimibles o en CSV, con aviso de ingresos que podrían ser renta tributable.
-- **Bitácora inalterable.** Cada cambio queda registrado y encadenado con una huella SHA-256; un botón verifica que nadie alteró el historial.
+Sigue el documento «Sistema de tesorería IAR: requerimientos para pasar del papel a lo digital». Lo auditable va primero.
+
+- **Tres fondos con saldo propio** (General, Compra del templo, Programas radiales) y traspasos entre fondos registrados como tales.
+- **Custodia:** cada movimiento dice dónde quedó el dinero (caja o cuenta). Arqueos mensuales por dos personas contra el saldo calculado, y conciliación con cartola cuando exista cuenta.
+- **Ofrenda por culto:** un registro por culto, también sin ofrenda. Dos contadores, cada uno con su usuario y el segundo sin ver el primer conteo; efectivo y transferencias por separado; destino (fondo general, ofrenda pastoral u ofrenda de amor). El tesorero confirma que recibió el dinero y los gastos del día van como egresos aparte.
+- **Recibos del fondo del templo** con folio automático sin huecos, compromisos por persona, medio de pago, comprobante de transferencia, envío por WhatsApp o correo y código para verificarlo en línea. Funciona sin señal y sincroniza sin duplicar.
+- **Egresos con respaldo y cuatro ojos:** aprobación de otra persona según topes; nadie aprueba un pago a sí mismo o a un familiar; pagos a integrantes del directorio o familiares piden el acuerdo.
+- **Entregas con destinatario** (ofrenda pastoral, ofrendas de amor, predicadores): acuerdo que la respalda y confirmación de quien recibe con su usuario, firma en pantalla, foto del recibo firmado o enlace a su teléfono.
+- **Obligaciones** (hipoteca, préstamo interno) con calendario de cuotas, pagos contra cada cuota, saldo calculado y aviso antes del vencimiento.
+- **Cierre mensual:** lista de pendientes (sin comprobante, sin aprobación, sin confirmación); no cierra con pendientes sin justificar; lo prepara el tesorero y lo cierra un aprobador; queda un sello que se puede recalcular; resumen publicado a la congregación sin nombres.
+- **Comisión revisora** con acceso de lectura permanente, bitácora, observaciones con estado e historial, verificación de huellas y exportación completa.
+- **Aportantes** ven solo sus compromisos, aportes y recibos.
 
 ## Cómo protege la información
 
 Las reglas viven en la base de datos, no solo en la pantalla:
 
-- La app no puede escribir en ninguna tabla directamente: todo cambio pasa por funciones que validan rol, estado y separación de funciones.
-- Nada se borra. Los errores se anulan con motivo y quedan visibles.
-- El conteo de un acta y el monto de un movimiento no se pueden modificar una vez creados.
-- La seguridad a nivel de fila (RLS) hace que cada persona vea solo lo que su rol permite. Los datos de aportantes los ve únicamente el tesorero.
-- Los respaldos (fotos y PDF) se guardan en almacenamiento privado y se abren con enlaces temporales.
+- La app no puede escribir en ninguna tabla: todo cambio pasa por funciones que validan rol, período y separación de funciones.
+- Nada se borra. Un error se anula (con motivo y aprobación de otra persona) o se corrige con un registro nuevo que apunta al original. Los meses cerrados no cambian.
+- Dos fechas en cada registro: la del hecho y la de registro, que pone el servidor. Lo ingresado fuera de plazo queda marcado.
+- Bitácora encadenada con SHA-256 que también detecta cambios hechos directo en la base de datos.
+- Seguridad a nivel de fila (RLS): cada rol ve lo que le corresponde. Los aportes individuales los ven solo quien los registra, los aprobadores y la comisión revisora.
+- Segundo factor (TOTP) para quien registra o aprueba.
 
 ## Arquitectura
 
@@ -33,13 +36,13 @@ Las reglas viven en la base de datos, no solo en la pantalla:
 |---|---|---|
 | Base de datos, usuarios y archivos | [Supabase](https://supabase.com) (Postgres) | Plan gratuito |
 | Sitio web (HTML, CSS y JS, sin compilar) | [Cloudflare Pages](https://pages.cloudflare.com) | Plan gratuito |
-| Pruebas automáticas y respaldo semanal cifrado | GitHub Actions | Gratis en repos públicos |
+| Pruebas automáticas y respaldo diario cifrado | GitHub Actions | Gratis en repos públicos |
 
 ```
 supabase/schema.sql      Esquema completo: tablas, reglas, funciones y bitácora
 web/                     La aplicación (index.html, app.js, styles.css)
 scripts/build-config.sh  Genera web/config.js desde variables de entorno al publicar
-tests/                   Pruebas de reglas contra un Postgres real
+tests/                   Pruebas de aceptación contra un Postgres real
 docs/                    Guía de puesta en marcha y notas legales
 ```
 
@@ -51,15 +54,12 @@ Sigue la [guía paso a paso](docs/puesta-en-marcha.md). Toma unos 30 minutos y n
 
 ## Pruebas
 
-Cada cambio corre en GitHub Actions: instala el esquema en un Postgres limpio, lo vuelve a instalar para confirmar que es repetible, y verifica más de 20 reglas (doble firma, nadie aprueba lo propio, no se puede borrar, bitácora detecta alteraciones, aportantes ocultos para otros roles, etc.).
+Cada cambio corre en GitHub Actions las 13 pruebas de aceptación del documento de requerimientos y cerca de 100 reglas de control contra un Postgres limpio: cambiar un monto, registrar en un mes cerrado, aprobar lo propio o de un familiar, cerrar con un egreso sin comprobante, folios consecutivos con un anulado, registro tardío, ofrenda con gasto del día, suma de la exportación, alteración directa en la base, vista del aportante, recibo sin conexión sincronizado dos veces y restauración del respaldo en una base nueva.
 
-Para correrlas en tu equipo con Postgres 16:
+Para correrlas en tu equipo (Postgres 16 o superior, con `psql`, `pg_dump` y `pg_restore`):
 
 ```sh
-createdb prueba
-psql -d prueba -f tests/supabase-stub.sql
-psql -d prueba -f supabase/schema.sql
-psql -d prueba -f tests/reglas.sql
+PGHOST=localhost PGUSER=postgres tests/correr.sh
 ```
 
 ## Aviso

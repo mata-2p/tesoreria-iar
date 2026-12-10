@@ -184,7 +184,9 @@ select id as ent from movimientos where conteo_id = t_id('cp') and tipo = 'egres
 select t_ok((select entrega_estado = 'por_confirmar' and estado = 'vigente' and persona_id = t_id('X') from movimientos where id = :'ent'), 'la entrega queda por confirmar por quien recibe');
 select t_fail($q$select confirmar_entrega('$q$||:'ent'||$q$', 'usuario')$q$, 'el tesorero no confirma por quien recibe');
 select t_fail($q$select confirmar_entrega('$q$||:'ent'||$q$', 'firma')$q$, 'confirmar con firma exige la firma adjunta');
-select t_as(:X); select confirmar_entrega(:'ent', 'usuario');
+select t_as(:X);
+select t_ok(jsonb_array_length(mis_entregas()) = 1, 'quien recibe ve su entrega pendiente aunque no vea el libro');
+select confirmar_entrega(:'ent', 'usuario');
 select t_as(:T);
 select t_ok((select entrega_estado = 'confirmada' and entrega_via = 'usuario' from movimientos where id = :'ent'), 'quien recibe confirma con su usuario');
 select t_as(:T);

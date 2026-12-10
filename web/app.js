@@ -1,3 +1,5 @@
+// Tesorería IAR · app web (HTML + JS sin compilar). Toda escritura pasa por funciones de la base (RPC).
+// Lógica de negocio y controles: supabase/schema.sql. Este archivo solo muestra datos y llama esas funciones.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1/+esm';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
@@ -11,36 +13,64 @@ const clp = n => NF.format(Math.round(+n || 0));
 const sclp = n => (+n < 0 ? '−' : '') + NF.format(Math.abs(Math.round(+n || 0)));
 const num = v => { const x = parseInt(String(v ?? '').replace(/[^\d-]/g, ''), 10); return isNaN(x) ? 0 : x; };
 const pad = n => String(n).padStart(2, '0');
-const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const hoyCL = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+const hoy = hoyCL;
+const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const fdate = s => { if (!s) return ''; const p = String(s).slice(0, 10).split('-'); return p.length === 3 ? p[2] + '-' + p[1] + '-' + p[0] : s; };
-const fts = t => t ? new Date(t).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' }) : '';
+const fts = t => t ? new Date(t).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' }) : '';
 const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-const fmes = p => p.length === 4 ? 'año ' + p : MES[+p.slice(5) - 1] + ' ' + p.slice(0, 4);
-const DENOM = [20000, 10000, 5000, 2000, 1000, 500, 100, 50, 10];
-const ROLES = { tesorero: 'Tesorero', contador: 'Contador de ofrendas', revisor: 'Pastor o revisor', consulta: 'Consulta' };
-const MEDIOS = ['Transferencia', 'Efectivo', 'Depósito efectivo', 'Cheque', 'Khipu', 'Tarjeta', 'Cargo automático'];
-const CULTOS = ['Domingo mañana', 'Domingo tarde', 'Culto de semana', 'Actividad especial'];
-const EST = { borrador: ['Esperando firmas', 't-pe'], firmada: ['Firmada', 't-pe'], depositada: ['Depositada', 't-ok'], registrado: ['Registrado', 't-ok'], pendiente: ['Por aprobar', 't-pe'], aprobado: ['Aprobado', 't-ok'], rechazado: ['Rechazado', 't-gr'], anulado: ['Anulado', 't-gr'], abierta: ['Abierta', 't-pe'], presentada: ['Presentada', 't-pe'], cerrada: ['Cerrada', 't-ok'] };
-const tag = (t, c) => `<span class="tag ${c}">${esc(t)}</span>`;
+const fmes = p => MES[+p.slice(5, 7) - 1] + ' ' + p.slice(0, 4);
+const mesAnt = p => { const d = new Date(+p.slice(0, 4), +p.slice(5, 7) - 2, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
+const uuid = () => crypto.randomUUID();
+const fol = (pre, n) => n == null ? '' : pre + '-' + String(n).padStart(5, '0');
+
+const ROLES = { admin: 'Administrador técnico', tesorero: 'Tesorero', contador: 'Contador de ofrenda', receptor: 'Receptor de aportes', secretario: 'Secretario', aprobador: 'Aprobador (directorio)', revisor: 'Comisión revisora', aportante: 'Aportante' };
+const TIPOS = { ingreso: 'Ingreso', egreso: 'Egreso', traspaso: 'Traspaso', ajuste: 'Ajuste' };
+const MEDIOS = { efectivo: 'Efectivo', transferencia: 'Transferencia', deposito: 'Depósito', cheque: 'Cheque', otro: 'Otro' };
+const REUNIONES = ['Culto de domingo', 'Culto de domingo (tarde)', 'Culto de oración', 'Escuela dominical', 'Culto de jóvenes', 'Reunión especial'];
+const DESTINOS = { general: 'Fondo general', pastoral: 'Ofrenda pastoral (primer domingo)', amor: 'Ofrenda de amor' };
+const TIPODOC = { boleta: 'Boleta', factura: 'Factura', recibo: 'Recibo', comprobante_transferencia: 'Comprobante de transferencia', acta: 'Acta', firma: 'Firma en pantalla', recibo_firmado: 'Recibo firmado', certificado: 'Certificado', cartola: 'Cartola', foto: 'Foto', otro: 'Otro' };
+const CUSTODIA_T = { caja: 'Caja (efectivo)', cuenta_personal: 'Cuenta personal', cuenta_iglesia: 'Cuenta de la iglesia' };
+const PERIODIC = { mensual: 'Mensual', quincenal: 'Quincenal', semanal: 'Semanal', anual: 'Anual', unica: 'Una vez' };
+const PEND = { sin_respaldo: 'Sin comprobante', sin_aprobacion: 'Sin aprobación', sin_confirmacion: 'Entrega sin confirmar', conteo_abierto: 'Conteo sin cerrar', anulacion_pendiente: 'Anulación por resolver', arqueo_sin_segunda_firma: 'Arqueo sin segunda firma' };
+const EST = { vigente: ['Vigente', 't-ok'], por_aprobar: ['Por aprobar', 't-pe'], rechazado: ['Rechazado', 't-gr'], anulado: ['Anulado', 't-gr'], por_confirmar: ['Por confirmar', 't-pe'], confirmado: ['Confirmado', 't-pe'], recibido: ['Recibido', 't-ok'], solicitada: ['Solicitada', 't-pe'], aprobada: ['Aprobada', 't-ok'], rechazada: ['Rechazada', 't-gr'], pendiente: ['Pendiente', 't-pe'], aclarada: ['Aclarada', 't-ok'], por_ajustar: ['Por ajustar', 't-pe'], preparado: ['Preparado', 't-pe'], cerrado: ['Cerrado', 't-ok'], confirmada: ['Confirmada', 't-ok'] };
+const tag = (t, c = '') => `<span class="tag ${c}">${esc(t)}</span>`;
 const est = e => tag(...(EST[e] || [e, 't-gr']));
-const fmtRut = r => { if (!r) return ''; const [c, d] = String(r).split('-'); return (c || '').replace(/\B(?=(\d{3})+(?!\d))/g, '.') + '-' + (d || ''); };
+const opts = (o, sel, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : '') + (Array.isArray(o) ? o.map(x => Array.isArray(x) ? x : [x, x]) : Object.entries(o)).map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(sel ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('');
+// tabla que en el teléfono se apila con la etiqueta de cada columna
+const tbl = (heads, rows, empty = 'Sin registros.') => rows.length ? `<div class="scroll"><table class="stack"><thead><tr>${heads.map(h => `<th class="${h.startsWith('$') ? 'n' : ''}">${esc(h.replace(/^\$/, ''))}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr${r.attrs ? ' ' + r.attrs : ''}>${r.cells.map((c, i) => `<td data-l="${esc(heads[i].replace(/^\$/, ''))}" class="${heads[i].startsWith('$') ? 'n' : ''}">${c ?? ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : `<div class="empty">${esc(empty)}</div>`;
 
 /* ---------- estado ---------- */
-const S = { session: null, recovery: false, loaded: false, cfg: {}, personas: [], cats: [], pres: [], actas: [], firmas: [], movs: [], rends: [], gastos: [], adj: [], cartola: [], apor: [], aportes: [], log: [],
-  modal: null, busy: false, f: { mes: hoy().slice(0, 7), tipo: '', estado: '', q: '' }, rep: hoy().slice(0, 7), anioP: hoy().slice(0, 4), apoAnio: hoy().slice(0, 4) };
+const S = { session: null, recovery: false, loaded: false, offline: !navigator.onLine, cfg: {}, fondos: [], custodias: [], cats: [], personas: [], acuerdos: [], movs: [], conteos: [], recibos: [], compromisos: [], obligs: [], cuotas: [], anuls: [], arqueos: [], cierres: [], obs: [], resp: [], adj: [], cartola: [], log: [], ec: null,
+  modal: null, busy: false, mfa: null, pub: null, f: { fondo: '', mes: '', tipo: '', estado: '', q: '' }, cierreP: mesAnt(hoy().slice(0, 7)), saldoF: hoy(), pend: {} };
 const me = () => S.personas.find(p => S.session && p.user_id === S.session.user.id && p.activo);
-const has = r => !!me() && me().roles.includes(r);
-const isT = () => has('tesorero');
+const has = (...r) => !!me() && r.some(x => me().roles.includes(x));
+const staff = () => has('admin', 'tesorero', 'contador', 'receptor', 'secretario', 'aprobador', 'revisor');
+const veAportes = () => has('tesorero', 'receptor', 'aprobador', 'revisor');
 const pname = id => S.personas.find(p => p.id === id)?.nombre || '—';
+const fname = id => S.fondos.find(f => f.id === id)?.nombre || '—';
+const cname = id => S.custodias.find(c => c.id === id)?.nombre || '—';
 const cat = id => S.cats.find(c => c.id === id) || {};
-const counted = m => m.estado === 'registrado' || m.estado === 'aprobado';
-const signed = m => m.tipo === 'ingreso' ? +m.monto : -m.monto;
-const saldoHasta = f => (+S.cfg.saldo_inicial || 0) + S.movs.filter(m => counted(m) && (!f || m.fecha < f) && (!S.cfg.fecha_saldo || m.fecha > S.cfg.fecha_saldo)).reduce((a, m) => a + signed(m), 0);
+const acu = id => S.acuerdos.find(a => a.id === id);
+const acuTxt = a => a ? `${a.organo === 'asamblea' ? 'Asamblea' : 'Directorio'} ${fdate(a.fecha)}${a.numero ? ' · ' + a.numero : ''}: ${a.materia}` : '';
 const adjDe = (ent, id) => S.adj.filter(a => a.entidad === ent && a.entidad_id === id);
-const cmpF = (a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.created_at || '').localeCompare(a.created_at || '');
+const cuenta = m => m.estado === 'vigente' || m.estado === 'por_aprobar';
+const cerrado = fecha => S.cierres.some(c => c.periodo === String(fecha).slice(0, 7) && c.estado === 'cerrado');
+// asientos: cada movimiento suma o resta en su fondo y custodia (un traspaso genera dos)
+const asientos = () => S.movs.filter(cuenta).flatMap(m => m.tipo === 'traspaso'
+  ? [{ m, fondo: m.fondo_id, cust: m.custodia_id, imp: -m.monto }, { m, fondo: m.fondo_destino_id, cust: m.custodia_destino_id, imp: +m.monto }]
+  : [{ m, fondo: m.fondo_id, cust: m.custodia_id, imp: m.tipo === 'ingreso' ? +m.monto : m.tipo === 'egreso' ? -m.monto : m.signo * m.monto }]);
+const saldo = (pred, hasta) => asientos().filter(a => pred(a) && (!hasta || a.m.fecha <= hasta)).reduce((s, a) => s + a.imp, 0);
+const sign = m => m.tipo === 'ingreso' ? +m.monto : m.tipo === 'egreso' ? -m.monto : m.tipo === 'ajuste' ? m.signo * m.monto : 0;
 
-const VIEWS = () => [['inicio', 'Inicio'], ['actas', 'Actas'], ['movimientos', 'Ingresos y egresos'], ...(isT() ? [['cartola', 'Cartola'], ['aportantes', 'Aportantes']] : []), ['rendiciones', 'Rendiciones'], ['presupuesto', 'Presupuesto'], ['reportes', 'Reportes'], ['equipo', 'Equipo'], ...((isT() || has('revisor')) ? [['bitacora', 'Bitácora']] : [])];
-const view = () => { const h = location.hash.slice(1); return VIEWS().some(v => v[0] === h) ? h : 'inicio'; };
+const VIEWS = () => {
+  if (!staff()) return [['mios', 'Mis aportes'], ['cuenta', 'Mi cuenta']];
+  return [['inicio', 'Inicio'], ['ofrendas', 'Ofrendas'], ...(veAportes() ? [['recibos', 'Recibos del templo']] : []), ['libro', 'Libro'], ['saldos', 'Saldos y arqueo'],
+    ...(has('aprobador') ? [['aprobar', 'Por aprobar']] : []), ['cierre', 'Cierre mensual'], ['obligaciones', 'Obligaciones'], ['personas', 'Personas'], ['acuerdos', 'Acuerdos'],
+    ['revision', 'Revisión'], ...(has('tesorero') ? [['cartola', 'Cartola']] : []), ...(has('admin', 'tesorero', 'aprobador', 'revisor') ? [['bitacora', 'Bitácora']] : []),
+    ...(has('admin', 'tesorero') ? [['config', 'Configuración']] : []), ['cuenta', 'Mi cuenta']];
+};
+const view = () => { const h = location.hash.slice(1); return VIEWS().some(v => v[0] === h) ? h : VIEWS()[0][0]; };
 
 /* ---------- datos ---------- */
 async function all(table, order = 'id', asc = true) {
@@ -52,47 +82,95 @@ async function all(table, order = 'id', asc = true) {
   }
 }
 async function load() {
-  const t = isT(), rv = t || has('revisor');
-  const [cfg, personas, cats, pres, actas, firmas, movs, rends, gastos, adj, cartola, apor, aportes, log] = await Promise.all([
-    sb.from('config').select('*').maybeSingle().then(r => r.data || {}), all('personas', 'nombre'), all('categorias', 'nombre'), all('presupuestos', 'anio'),
-    all('actas', 'numero', false), all('acta_firmas', 'firmado_at'), all('movimientos', 'fecha', false), all('rendiciones', 'fecha', false), all('rendicion_gastos', 'fecha'),
-    all('adjuntos', 'created_at'), t ? all('cartola_lineas', 'fecha', false) : [], t ? all('aportantes', 'nombre') : [], t ? all('aportes', 'fecha', false) : [],
-    rv ? sb.from('bitacora').select('*').order('id', { ascending: false }).limit(400).then(r => r.data || []) : []]);
-  Object.assign(S, { cfg, personas, cats, pres, actas, firmas, movs, rends, gastos, adj, cartola, apor, aportes, log, loaded: true });
-  if ((isT() && !t) || (has('revisor') && !rv)) return load();
+  const [cfg, personas] = await Promise.all([sb.from('config').select('*').maybeSingle().then(r => r.data || {}), all('personas', 'nombre')]);
+  Object.assign(S, { cfg, personas });
+  if (!me()) { S.loaded = true; return; }
+  if (!staff()) { const [ec, ent, fondos] = await Promise.all([rpc('estado_cuenta', {}), rpc('mis_entregas', {}), all('fondos')]); Object.assign(S, { ec, entregas: ent || [], fondos, loaded: true }); return; }
+  const [fondos, custodias, cats, acuerdos, movs, conteos, recibos, compromisos, obligs, cuotas, anuls, arqueos, cierres, obs, resp, adj, cartola] = await Promise.all([
+    all('fondos'), all('custodias'), all('categorias', 'nombre'), all('acuerdos', 'fecha', false), all('v_movimientos', 'folio', false), all('conteos', 'folio', false),
+    all('recibos', 'folio', false), all('compromisos', 'inicio'), all('obligaciones', 'created_at'), all('v_cuotas', 'vencimiento'), all('anulaciones', 'solicitado_at', false),
+    all('arqueos', 'folio', false), all('cierres', 'periodo', false), all('observaciones', 'created_at', false), all('observacion_respuestas', 'created_at'), all('adjuntos', 'subido_at'),
+    has('tesorero') ? all('cartola_lineas', 'fecha', false) : []]);
+  Object.assign(S, { fondos, custodias, cats, acuerdos, movs, conteos, recibos, compromisos, obligs, cuotas, anuls, arqueos, cierres, obs, resp, adj, cartola, loaded: true });
+  guardarCache();
 }
-async function refresh() { try { await load(); } catch (e) { toast(errMsg(e), true); } draw(); }
-function errMsg(e) { const m = e?.message || String(e); if (/JWT|session/i.test(m)) return 'Tu sesión expiró. Vuelve a entrar.'; if (/Failed to fetch|NetworkError/i.test(m)) return 'Sin conexión. Revisa tu internet.'; if (/check constraint.*rut/i.test(m)) return 'El RUT no es válido.'; if (/duplicate key.*email/i.test(m)) return 'Ese correo ya está registrado.'; if (/duplicate key.*rut/i.test(m)) return 'Ese RUT ya está registrado.'; return m; }
-function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.className = 'on' + (err ? ' err' : ''); clearTimeout(t._h); t._h = setTimeout(() => t.className = '', err ? 7000 : 3200); }
+async function refresh() {
+  try { await load(); S.offline = false; }
+  catch (e) { if (esRed(e) && leerCache()) { S.offline = true; S.loaded = true; } else toast(errMsg(e), true); }
+  draw(); sincronizar();
+}
+const esRed = e => /Failed to fetch|NetworkError|Load failed|network/i.test(e?.message || String(e));
+function errMsg(e) { const m = e?.message || String(e); if (/JWT|session/i.test(m)) return 'Tu sesión expiró. Vuelve a entrar.'; if (esRed(e)) return 'Sin conexión. Revisa tu internet.'; if (/duplicate key.*email/i.test(m)) return 'Ese correo ya está registrado.'; if (/duplicate key.*rut/i.test(m)) return 'Ese RUT ya está registrado.'; if (/check constraint.*rut/i.test(m)) return 'El RUT no es válido.'; return m; }
+function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.className = 'on' + (err ? ' err' : ''); clearTimeout(t._h); t._h = setTimeout(() => t.className = '', err ? 8000 : 3500); }
 async function rpc(fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; }
 async function run(fn, ok) {
   if (S.busy) return false; S.busy = true; document.body.style.cursor = 'progress';
-  try { await fn(); if (ok) toast(ok); await load(); draw(); return true; }
+  try { const r = await fn(); if (ok) toast(ok); await load(); draw(); return r === undefined || r === null || r === '' || r === false ? true : r; }
   catch (e) { toast(errMsg(e), true); return false; }
   finally { S.busy = false; document.body.style.cursor = ''; }
 }
 
-/* ---------- archivos ---------- */
+/* ---------- sin conexión: copia local de listas y cola de registros ---------- */
+const CK = 'tes-cache', QK = 'tes-cola';
+function guardarCache() {
+  try { const uid = S.session?.user?.id; localStorage.setItem(CK, JSON.stringify({ uid, cfg: S.cfg, personas: S.personas.map(p => ({ id: p.id, nombre: p.nombre, user_id: p.user_id, roles: p.roles, activo: p.activo, tipo: p.tipo, consentimiento: p.consentimiento, anonimizado: p.anonimizado })), fondos: S.fondos, custodias: S.custodias, cats: S.cats, compromisos: veAportes() ? S.compromisos : [] })); } catch { }
+}
+function leerCache() {
+  try { const c = JSON.parse(localStorage.getItem(CK) || 'null'); if (!c || c.uid !== S.session?.user?.id) return false; Object.assign(S, { cfg: c.cfg, personas: c.personas, fondos: c.fondos, custodias: c.custodias, cats: c.cats, compromisos: c.compromisos }); return true; } catch { return false; }
+}
+const cola = () => { try { return JSON.parse(localStorage.getItem(QK) || '[]'); } catch { return []; } };
+const setCola = q => localStorage.setItem(QK, JSON.stringify(q));
+// Guarda en el teléfono si no hay señal. El id de cliente evita duplicados al sincronizar (prueba 12).
+async function enviarOEncolar(fn, args, etiqueta) {
+  try { return { ok: true, data: await rpc(fn, args) }; }
+  catch (e) {
+    if (!esRed(e)) throw e;
+    setCola([...cola(), { fn, args, etiqueta, at: new Date().toISOString() }]);
+    S.offline = true; return { ok: false };
+  }
+}
+let sincronizando = false;
+async function sincronizar() {
+  if (sincronizando || !S.session || !cola().length || !navigator.onLine) return;
+  sincronizando = true; let n = 0;
+  try {
+    for (const item of cola()) {
+      try { await rpc(item.fn, item.args); n++; setCola(cola().filter(x => x.args.p_cliente !== item.args.p_cliente)); }
+      catch (e) { if (esRed(e)) break; toast(`No se pudo enviar «${item.etiqueta}»: ${errMsg(e)}`, true); setCola(cola().filter(x => x.args.p_cliente !== item.args.p_cliente)); }
+    }
+  } finally { sincronizando = false; }
+  if (n) { toast(`${n} registro(s) guardados sin señal se enviaron.`); await load().catch(() => { }); S.offline = false; draw(); }
+}
+addEventListener('online', () => { S.offline = false; refresh(); });
+addEventListener('offline', () => { S.offline = true; draw(); });
+
+/* ---------- archivos (A6: se guarda la huella y nunca se reemplaza) ---------- */
 async function shrink(f) {
   if (!/^image\/(jpeg|png|webp)/.test(f.type) || f.size < 700000) return f;
   try { const bm = await createImageBitmap(f); const k = Math.min(1, 1800 / Math.max(bm.width, bm.height)); const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k); c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .82)); return b ? new File([b], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : f; } catch { return f; }
 }
-async function subir(inp, entidad, id) {
-  if (!inp?.files?.length) return 0; let n = 0;
-  for (const f0 of inp.files) {
-    const f = await shrink(f0);
-    if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type)) throw new Error('Solo fotos (JPG, PNG, WEBP) o PDF.');
-    if (f.size > 10 * 1024 * 1024) throw new Error('El archivo supera 10 MB.');
-    const safe = f.name.normalize('NFD').replace(/[^\w.-]+/g, '_').slice(-80);
-    const path = `${entidad}/${id}/${crypto.randomUUID()}-${safe}`;
-    const { error } = await sb.storage.from('respaldos').upload(path, f, { contentType: f.type, upsert: false });
-    if (error) throw error;
-    await rpc('registrar_adjunto', { p_entidad: entidad, p_entidad_id: id, p_path: path, p_nombre: f0.name, p_mime: f.type, p_bytes: f.size }); n++;
-  }
-  return n;
+const sha256 = async blob => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map(b => b.toString(16).padStart(2, '0')).join('');
+async function subirArchivo(f0, entidad, id, meta = {}) {
+  const f = await shrink(f0);
+  if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type)) throw new Error('Solo fotos (JPG, PNG, WEBP) o PDF.');
+  if (f.size > 10 * 1024 * 1024) throw new Error('El archivo supera 10 MB.');
+  const safe = (f.name || 'archivo').normalize('NFD').replace(/[^\w.-]+/g, '_').slice(-80);
+  const path = `${entidad}/${id}/${uuid()}-${safe}`;
+  const h = await sha256(f);
+  const { error } = await sb.storage.from('respaldos').upload(path, f, { contentType: f.type, upsert: false });
+  if (error) throw error;
+  await rpc('adjuntar', { p_entidad: entidad, p_entidad_id: id, p_path: path, p_nombre: f0.name || safe, p_mime: f.type, p_bytes: f.size, p_sha256: h,
+    p_tipo_doc: meta.tipo_doc || 'otro', p_numero: meta.numero || null, p_emisor: meta.emisor || null, p_fecha_doc: meta.fecha_doc || null });
 }
-const fileIn = (name = 'adj', label = 'Respaldo (foto o PDF)') => `<label>${label}</label><input type="file" name="${name}" multiple accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment">`;
-const atts = list => list.length ? `<div class="atts">${list.map(a => `<button type="button" class="att" data-a="abrir" data-id="${esc(a.id)}"><span class="th" data-th="${/^image/.test(a.mime) ? esc(a.path) : ''}">${/pdf/.test(a.mime) ? 'PDF' : ''}</span><span>${esc(a.nombre)}</span></button>`).join('')}</div>` : '<p class="small mut">Sin respaldo adjunto.</p>';
+async function subir(form, entidad, id) {
+  const inp = form.querySelector('input[type=file]'); if (!inp?.files?.length) return 0;
+  const fd = new FormData(form), meta = { tipo_doc: fd.get('tipo_doc'), numero: fd.get('doc_numero'), emisor: fd.get('doc_emisor'), fecha_doc: fd.get('doc_fecha') || null };
+  for (const f of inp.files) await subirArchivo(f, entidad, id, meta);
+  return inp.files.length;
+}
+const fileIn = (tipoDef = 'boleta', conDatos = true) => `<fieldset class="fs"><legend>Comprobante (foto o PDF)</legend><input type="file" name="adj" multiple accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment">
+  ${conDatos ? `<div class="f2"><div><label>Tipo de documento</label><select name="tipo_doc">${opts(TIPODOC, tipoDef)}</select></div><div><label>Número</label><input name="doc_numero" inputmode="numeric"></div><div><label>Emisor</label><input name="doc_emisor"></div><div><label>Fecha del documento</label><input type="date" name="doc_fecha"></div></div>` : `<input type="hidden" name="tipo_doc" value="${tipoDef}">`}</fieldset>`;
+const atts = list => list.length ? `<div class="atts">${list.map(a => `<button type="button" class="att" data-a="abrir" data-id="${esc(a.id)}"><span class="th" data-th="${/^image/.test(a.mime) ? esc(a.path) : ''}">${/pdf/.test(a.mime) ? 'PDF' : ''}</span><span>${esc(TIPODOC[a.tipo_doc] || a.tipo_doc)}${a.numero ? ' N° ' + esc(a.numero) : ''}</span><span class="mut">${fts(a.subido_at)} · huella ${esc(a.sha256.slice(0, 8))}…</span></button>`).join('')}</div>` : '<p class="small mut">Sin comprobante adjunto.</p>';
 async function thumbs() {
   const els = [...document.querySelectorAll('[data-th]')].filter(e => e.dataset.th && !e.style.backgroundImage); if (!els.length) return;
   const { data } = await sb.storage.from('respaldos').createSignedUrls(els.map(e => e.dataset.th), 3600);
@@ -100,31 +178,67 @@ async function thumbs() {
 }
 
 /* ---------- modal ---------- */
-function openM(m) { S.modal = m; $('#md').innerHTML = ''; renderModal(true); $('#ov').classList.add('on'); setTimeout(() => $('#md').querySelector('input:not([type=file]),select,textarea')?.focus(), 30); }
+function openM(m) { S.modal = m; $('#md').innerHTML = ''; renderModal(true); $('#ov').classList.add('on'); setTimeout(() => $('#md').querySelector('input:not([type=file]):not([type=hidden]),select,textarea')?.focus(), 30); }
 function closeM() { S.modal = null; $('#ov').classList.remove('on'); $('#md').innerHTML = ''; }
 function renderModal(force) {
   const m = S.modal; if (!m) return; if (m.form && !force) return;
   const ae = document.activeElement; if (!force && ae && $('#md').contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
-  const h = MODALS[m.k](m.id); if (h == null) { closeM(); return; }
+  const h = MODALS[m.k](m.id, m); if (h == null) { closeM(); return; }
   $('#md').innerHTML = '<button class="sec x no-print" data-a="close" aria-label="Cerrar">Cerrar</button>' + h;
-  if (m.k === 'acta-form') calcActa(); thumbs();
+  if (m.k === 'firma') iniciarFirma();
+  formDinamico(); thumbs();
 }
 
-/* ---------- pantallas de acceso ---------- */
+/* ---------- páginas públicas (sin sesión) ---------- */
+function rutaPublica() {
+  const h = location.hash;
+  if (h.startsWith('#v=')) return { k: 'v', v: decodeURIComponent(h.slice(3)) };
+  if (h.startsWith('#e=')) return { k: 'e', v: decodeURIComponent(h.slice(3)) };
+  if (h === '#resumen') return { k: 'r' };
+  return null;
+}
+async function cargarPublica(r) {
+  S.pub = { r, cargando: true }; draw();
+  try {
+    if (r.k === 'v') S.pub.data = await rpc('verificar_recibo', { p_codigo: r.v });
+    if (r.k === 'r') S.pub.data = await rpc('resumen_publico', {});
+  } catch (e) { S.pub.err = errMsg(e); }
+  S.pub.cargando = false; draw();
+}
+function publicaView() {
+  const { r, data, err, cargando, hecho } = S.pub;
+  if (cargando) return '<p class="mut">Cargando…</p>';
+  if (err) return `<div class="card narrow"><p>${esc(err)}</p></div>`;
+  if (r.k === 'v') return data ? `<div class="card narrow"><h2>Recibo ${fol('R', data.folio)}</h2><p class="mut">${esc(data.iglesia)}</p><dl class="dl"><dt>Estado</dt><dd>${data.estado === 'vigente' ? tag('Vigente', 't-ok') : tag('Anulado', 't-pe')}</dd><dt>Fecha</dt><dd>${fdate(data.fecha)}</dd><dt>Concepto</dt><dd>${data.clase === 'cuota' ? 'Cuota ' + esc(data.periodo ? fmes(data.periodo) : '') : 'Aporte'} al fondo del templo</dd><dt>Monto</dt><dd class="tot">${clp(data.monto)}</dd><dt>Medio</dt><dd>${esc(MEDIOS[data.medio])}</dd><dt>Registrado</dt><dd>${fts(data.registrado_at)}</dd></dl><p class="small mut">Este recibo existe en el sistema de tesorería con los datos de arriba. Por privacidad no se muestra el nombre.</p></div>` : '<div class="card narrow"><h2>Recibo no encontrado</h2><p>El código no corresponde a ningún recibo. Revisa que esté bien escrito.</p></div>';
+  if (r.k === 'e') return hecho ? (hecho.ok ? `<div class="card narrow"><h2>Gracias</h2><p>Quedó registrado que recibiste ${clp(hecho.monto)} de ${esc(hecho.iglesia)} el ${fdate(hecho.fecha)}.</p></div>` : '<div class="card narrow"><h2>Enlace no válido</h2><p>Este enlace ya se usó o no corresponde a una entrega pendiente.</p></div>')
+    : `<div class="card narrow"><h2>Confirmar que recibiste el dinero</h2><p>Tesorería registró una entrega a tu nombre. Presiona el botón solo si ya recibiste el dinero.</p><button data-a="pub-confirmar" style="width:100%">Sí, lo recibí</button></div>`;
+  if (r.k === 'r') { const ms = data?.meses || []; return `<h2>Resumen de tesorería · ${esc(data?.iglesia || '')}</h2><p class="mut">Cifras agregadas por fondo de cada mes cerrado y publicado. No incluye datos de personas.</p>${ms.length ? ms.map(m => resumenHTML(m.resumen, m.sello, m.cerrado_at)).join('') : '<div class="empty">Aún no hay meses publicados.</div>'}`; }
+  return '';
+}
+function resumenHTML(r, sello, cerradoAt) {
+  return `<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">${fmes(r.periodo)}</h3><div class="grid">${(r.fondos || []).map(f => `<div><b>${esc(f.fondo)}</b><dl class="dl"><dt>Saldo inicial</dt><dd>${sclp(f.inicial)}</dd><dt>Entradas</dt><dd style="color:var(--ok)">+${clp(f.entradas)}</dd><dt>Salidas</dt><dd style="color:var(--co2)">−${clp(f.salidas)}</dd><dt>Saldo final</dt><dd><b>${sclp(f.final)}</b></dd></dl>${(f.conceptos || []).length ? `<table><tbody>${f.conceptos.map(c => `<tr><td>${esc(c.concepto)}</td><td class="n">${sclp(c.total)}</td></tr>`).join('')}</tbody></table>` : ''}</div>`).join('')}</div>
+  ${(r.obligaciones || []).length ? `<h3>Deudas</h3>${r.obligaciones.map(o => `<p>${esc(o.nombre)}: saldo ${clp(o.saldo)} de ${clp(o.monto)} (${Math.round((1 - o.saldo / o.monto) * 100)}% pagado)</p><div class="bar" style="width:${Math.max(0, Math.min(100, (1 - o.saldo / o.monto) * 100))}%"></div>`).join('')}` : ''}
+  ${sello ? `<p class="small mut sello">Sello del cierre${cerradoAt ? ' (' + fts(cerradoAt) + ')' : ''}: <code>${esc(sello)}</code></p>` : ''}</div>`;
+}
+
+/* ---------- acceso ---------- */
 function authView() {
   if (S.recovery) return `<div class="card narrow"><h2>Nueva contraseña</h2><form data-f="newpass"><label for="np">Contraseña nueva (mínimo 10 caracteres)</label><input id="np" name="p" type="password" minlength="10" required autocomplete="new-password"><button style="margin-top:14px">Guardar contraseña</button></form></div>`;
   const reset = S.authMode === 'reset';
   return `<div class="card narrow"><h2>${reset ? 'Recuperar contraseña' : 'Entrar a la tesorería'}</h2>
   <form data-f="auth" data-id="${reset ? 'reset' : 'in'}"><label for="ae">Correo</label><input id="ae" name="e" type="email" required autocomplete="email">
-  ${reset ? '<p class="small mut">Si la iglesia configuró el envío de correos, te llegará un enlace. Si no, pide al tesorero que te asigne una contraseña temporal.</p>' : '<label for="ap">Contraseña</label><input id="ap" name="p" type="password" minlength="6" required autocomplete="current-password">'}
+  ${reset ? '<p class="small mut">Si la iglesia configuró el envío de correos, te llegará un enlace. Si no, pide al administrador una contraseña temporal.</p>' : '<label for="ap">Contraseña</label><input id="ap" name="p" type="password" minlength="6" required autocomplete="current-password">'}
   <button style="margin-top:16px;width:100%">${reset ? 'Enviar enlace' : 'Entrar'}</button></form>
-  <div class="row sp small" style="margin-top:12px">${reset ? '<button class="lnk" data-a="authmode" data-id="in">Volver</button>' : '<button class="lnk" data-a="authmode" data-id="reset">Olvidé mi contraseña</button>'}</div>
-  <p class="small mut">Las cuentas las crea el tesorero. Si aún no tienes una, pídesela.</p></div>`;
+  <div class="row sp small" style="margin-top:12px">${reset ? '<button class="lnk" data-a="authmode" data-id="in">Volver</button>' : '<button class="lnk" data-a="authmode" data-id="reset">Olvidé mi contraseña</button>'}<a href="#resumen">Ver resumen publicado</a></div>
+  <p class="small mut">Cada persona tiene su propio usuario; no se comparten cuentas. Si aún no tienes uno, pídelo al administrador.</p></div>`;
+}
+function mfaView() {
+  return `<div class="card narrow"><h2>Segundo factor</h2><p>Escribe el código de 6 dígitos de tu aplicación de autenticación.</p><form data-f="mfa"><label for="mc">Código</label><input id="mc" name="c" inputmode="numeric" autocomplete="one-time-code" pattern="\\d{6}" required><button style="margin-top:14px;width:100%">Verificar</button></form></div>`;
 }
 function gateView() {
   const e = S.session.user.email;
-  if (!S.cfg.inicializado) return `<div class="card narrow"><h2>Configurar la tesorería</h2><p>Eres la primera persona en entrar. Quedarás como tesorero y luego podrás agregar al resto del equipo. Hazlo apenas publiques la app.</p><form data-f="init"><label for="in">Tu nombre completo</label><input id="in" name="n" required><label for="ir">Tu RUT (opcional)</label><input id="ir" name="r" placeholder="12.345.678-5"><button style="margin-top:14px">Soy el tesorero</button></form></div>`;
-  return `<div class="card narrow"><h2>Tu cuenta aún no está habilitada</h2><p>Entraste como <b>${esc(e)}</b>. Pide al tesorero que te agregue en Equipo con este mismo correo y luego presiona el botón.</p><button class="sec" data-a="recargar">Ya me agregaron</button></div>`;
+  if (!S.cfg.inicializado) return `<div class="card narrow"><h2>Configurar la tesorería</h2><p>Eres la primera persona en entrar. Quedarás como administrador y tesorero; después podrás agregar al resto del equipo y separar el rol de administrador.</p><form data-f="init"><label for="in">Tu nombre completo</label><input id="in" name="n" required><button style="margin-top:14px">Comenzar</button></form></div>`;
+  return `<div class="card narrow"><h2>Tu cuenta aún no está habilitada</h2><p>Entraste como <b>${esc(e)}</b>. Pide al administrador que te agregue en Personas con este mismo correo y te asigne un rol. Luego presiona el botón.</p><button class="sec" data-a="recargar">Ya me agregaron</button></div>`;
 }
 
 /* ---------- dibujo ---------- */
@@ -134,358 +248,666 @@ function draw() {
   document.title = 'Tesorería' + (S.cfg.iglesia ? ' · ' + S.cfg.iglesia : '');
   $('#who').textContent = p ? p.nombre + ' · ' + p.roles.map(r => ROLES[r]).join(', ') : logged ? S.session.user.email : '';
   $('#salir').hidden = !logged;
+  const q = cola().length;
+  $('#net').innerHTML = S.offline || q ? `<div class="netbar">${S.offline ? 'Sin conexión. ' : ''}${q ? `${q} registro(s) guardado(s) en este teléfono, se enviarán al volver la señal. <button class="lnk" data-a="sync">Enviar ahora</button>` : 'Puedes registrar ofrendas y recibos; se enviarán después.'}</div>` : '';
+  if (S.pub) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#view').innerHTML = publicaView(); return; }
   if (!logged || S.recovery) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#view').innerHTML = authView(); return; }
+  if (S.mfa === 'verificar') { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#view').innerHTML = mfaView(); return; }
   if (!S.loaded) { $('#view').innerHTML = '<p class="mut">Cargando…</p>'; return; }
   if (!p) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#view').innerHTML = gateView(); return; }
-  const v = view(), mo = hoy().slice(0, 7), inM = S.movs.filter(m => counted(m) && m.fecha.startsWith(mo));
-  const ing = inM.filter(m => m.tipo === 'ingreso').reduce((a, m) => a + +m.monto, 0), egr = inM.filter(m => m.tipo === 'egreso').reduce((a, m) => a + +m.monto, 0);
-  $('#hero').innerHTML = `<div><small>Saldo en libros</small><div class="big">${clp(saldoHasta())}</div></div><div><small>Ingresos de ${MES[+mo.slice(5) - 1]}</small><div class="s">${clp(ing)}</div></div><div><small>Egresos de ${MES[+mo.slice(5) - 1]}</small><div class="s">${clp(egr)}</div></div>`;
-  $('#nav').innerHTML = VIEWS().map(([k, t]) => `<a href="#${k}" class="${k === v ? 'on' : ''}">${t}</a>`).join('');
+  const v = view();
+  $('#hero').innerHTML = staff() && S.fondos.length ? S.fondos.filter(f => f.activo).map((f, i) => `<a href="#saldos" class="hk"><small>Saldo ${esc(f.nombre)}</small><div class="${i ? 's' : 'big'}">${sclp(saldo(a => a.fondo === f.id))}</div></a>`).join('') : '';
+  $('#nav').innerHTML = VIEWS().map(([k, t]) => `<a href="#${k}" class="${k === v ? 'on' : ''}">${t}${k === 'aprobar' && nAprobar() ? ` <span class="cnt">${nAprobar()}</span>` : ''}</a>`).join('');
   const a = document.activeElement, aid = a?.id, ss = a?.selectionStart;
   $('#view').innerHTML = V[v]();
   if (aid && !$('#md').contains(a)) { const n = document.getElementById(aid); if (n && n !== a) { n.focus(); try { if (ss != null) n.setSelectionRange(ss, ss); } catch { } } }
   if (S.modal) renderModal();
+  if (V[v].after) V[v].after();
 }
+const nAprobar = () => S.movs.filter(m => m.estado === 'por_aprobar').length + S.anuls.filter(a => a.estado === 'solicitada').length;
 
 const V = {};
+
+/* ----- inicio ----- */
 V.inicio = () => {
-  const p = me();
-  const sinFirma = S.actas.filter(a => a.estado === 'borrador').length, sinDep = S.actas.filter(a => a.estado === 'firmada').length, porAp = S.movs.filter(m => m.estado === 'pendiente').length,
-    rendP = S.rends.filter(r => r.estado === 'presentada').length, rendA = S.rends.filter(r => r.estado === 'abierta').length, sinConc = S.movs.filter(m => counted(m) && !m.conciliado).length,
-    sinResp = S.movs.filter(m => counted(m) && m.tipo === 'egreso' && !adjDe('movimiento', m.id).length && !m.rendicion_id).length,
-    cartP = S.cartola.filter(l => !l.movimiento_id && !l.acta_id && !l.ignorada).length, misRend = S.rends.filter(r => r.responsable === p.id && r.estado === 'abierta').length;
+  const p = me(), mo = hoy().slice(0, 7), lim = addDays(hoy(), 7);
+  const sinResp = S.movs.filter(m => cuenta(m) && ['ingreso', 'egreso'].includes(m.tipo) && !m.con_respaldo && !m.justificacion);
+  const porConf = S.conteos.filter(c => c.estado === 'por_confirmar'), porRecibir = S.conteos.filter(c => c.estado === 'confirmado');
+  const entregas = S.movs.filter(m => cuenta(m) && m.entrega_estado === 'por_confirmar');
+  const venc = S.cuotas.filter(c => c.pagado < c.monto && c.vencimiento <= lim);
+  const obsA = S.obs.filter(o => o.estado !== 'aclarada'), arq = S.arqueos.filter(a => a.estado === 'por_confirmar');
+  const mesesAbiertos = []; const ini = S.cfg.fecha_inicio?.slice(0, 7);
+  if (ini) for (let m = mo; m >= ini && mesesAbiertos.length < 4; m = mesAnt(m)) if (m < mo && !cerrado(m + '-01')) mesesAbiertos.push(m);
   const li = (n, t, h) => `<li class="${n ? '' : 'zero'}"><a href="#${h}" style="color:inherit">${t}</a><b>${n}</b></li>`;
-  const months = []; const d = new Date(); for (let i = 5; i >= 0; i--) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); months.push(x.getFullYear() + '-' + pad(x.getMonth() + 1)); }
-  const mv = months.map(m => { const l = S.movs.filter(x => counted(x) && x.fecha.startsWith(m)); return { m, i: l.filter(x => x.tipo === 'ingreso').reduce((a, x) => a + +x.monto, 0), e: l.filter(x => x.tipo === 'egreso').reduce((a, x) => a + +x.monto, 0) }; });
-  const mx = Math.max(1, ...mv.map(x => Math.max(x.i, x.e)));
-  return `<div class="row sp" style="margin-bottom:18px"><h2 style="margin:0">Hola, ${esc(p.nombre.split(' ')[0])}</h2><div class="row">${(has('contador') || isT()) ? '<button data-a="new-acta">Nueva acta de conteo</button>' : ''}${isT() ? '<button class="sec" data-a="new-mov" data-id="ingreso">Registrar ingreso</button>' : ''}${p.roles.some(r => r !== 'consulta') ? '<button class="sec" data-a="new-mov" data-id="egreso">Solicitar egreso</button>' : ''}</div></div>
+  const acc = [
+    has('contador') && `<button class="big-act" data-a="m" data-id="conteo-nuevo">Contar ofrenda</button>`,
+    has('receptor', 'tesorero') && `<button class="big-act" data-a="m" data-id="recibo-nuevo">Emitir recibo</button>`,
+    has('tesorero', 'secretario') && `<button class="big-act sec" data-a="m" data-id="mov-nuevo">Registrar movimiento</button>`,
+    has('aprobador') && nAprobar() && `<a class="big-act warn" href="#aprobar">Por aprobar (${nAprobar()})</a>`].filter(Boolean).join('');
+  return `<div class="row sp" style="margin-bottom:14px"><h2 style="margin:0">Hola, ${esc(p.nombre.split(' ')[0])}</h2><span class="small mut">Hoy ${fdate(hoy())}, hora de Chile</span></div>
+  ${!S.cfg.fecha_inicio ? `<div class="note">Falta la fecha de inicio del registro oficial. ${has('admin') ? '<a href="#config">Configúrala aquí</a>.' : 'Pídesela al administrador.'}</div>` : ''}
+  ${!S.custodias.length && S.cfg.fecha_inicio ? `<div class="note">Agrega al menos una custodia (caja o cuenta) en <a href="#config">Configuración</a> para registrar dónde está el dinero.</div>` : ''}
+  ${acc ? `<div class="acts">${acc}</div>` : ''}
+  ${venc.length ? `<div class="note"><b>Avisos de vencimiento</b>${venc.map(c => `<div>${esc(c.obligacion)} · cuota ${c.numero} de ${clp(c.monto)} ${c.vencimiento < hoy() ? '<b>vencida</b> el' : 'vence el'} ${fdate(c.vencimiento)}${c.pagado ? ` (pagado ${clp(c.pagado)})` : ''}</div>`).join('')}</div>` : ''}
   <div class="grid"><div class="card"><h3 style="margin-top:0">Pendientes</h3><ul class="pend">
-  ${li(sinFirma, 'Actas esperando firma de contadores', 'actas')}${li(sinDep, 'Actas firmadas sin depósito', 'actas')}${li(porAp, 'Egresos por aprobar', 'movimientos')}${li(rendP, 'Rendiciones presentadas por revisar', 'rendiciones')}${misRend ? li(misRend, 'Tus fondos por rendir', 'rendiciones') : li(rendA, 'Fondos entregados sin rendir', 'rendiciones')}${li(sinResp, 'Egresos sin respaldo adjunto', 'movimientos')}${isT() ? li(cartP, 'Líneas de cartola sin conciliar', 'cartola') + li(sinConc, 'Movimientos sin conciliar', 'cartola') : ''}
-  </ul></div>
-  <div class="card"><h3 style="margin-top:0">Últimos seis meses</h3><div class="bars">${mv.map(x => `<div class="r" style="grid-template-columns:4.5em minmax(0,1fr) 7.5em"><span>${MES[+x.m.slice(5) - 1].slice(0, 3)} ${x.m.slice(2, 4)}</span><div class="track"><div class="bar" style="width:${x.i / mx * 100}%"></div><div class="bar e" style="width:${x.e / mx * 100}%"></div></div><span class="n small">${clp(x.i - x.e)}</span></div>`).join('')}</div>
-  <p class="small mut" style="margin-bottom:0"><span style="color:var(--g2)">■</span> ingresos <span style="color:var(--co)">■</span> egresos; a la derecha, el resultado del mes.</p></div></div>
-  <h3>Movimientos recientes</h3>${movTable(S.movs.slice().sort(cmpF).slice(0, 8))}`;
+  ${li(porConf.length, 'Conteos esperando al segundo contador', 'ofrendas')}${li(porRecibir.length, 'Conteos por recibir (tesorero)', 'ofrendas')}
+  ${li(sinResp.length, 'Movimientos sin comprobante', 'libro')}${li(S.movs.filter(m => m.estado === 'por_aprobar').length, 'Movimientos por aprobar', has('aprobador') ? 'aprobar' : 'libro')}
+  ${li(entregas.length, 'Entregas sin confirmar por quien recibe', 'libro')}${li(S.anuls.filter(a => a.estado === 'solicitada').length, 'Anulaciones por resolver', has('aprobador') ? 'aprobar' : 'libro')}
+  ${li(arq.length, 'Arqueos sin segunda firma', 'saldos')}${li(obsA.length, 'Observaciones de la comisión abiertas', 'revision')}
+  ${li(mesesAbiertos.length, 'Meses terminados sin cerrar' + (mesesAbiertos.length ? ': ' + mesesAbiertos.map(fmes).join(', ') : ''), 'cierre')}</ul></div>
+  <div class="card"><h3 style="margin-top:0">Dónde está el dinero</h3>${tbl(['Custodia', '$Saldo'], S.custodias.map(c => ({ cells: [esc(c.nombre) + ` <span class="small mut">${esc(CUSTODIA_T[c.tipo])}</span>`, sclp(saldo(a => a.cust === c.id))] })), 'Sin custodias.')}
+  <p class="small mut">Saldos calculados desde los movimientos. <a href="#saldos">Ver la suma que forma cada saldo</a>.</p></div></div>
+  <h3>Últimos movimientos</h3>${movTable(S.movs.slice(0, 10))}`;
 };
 
+/* ----- libro ----- */
 function movTable(l) {
-  if (!l.length) return '<div class="empty">No hay movimientos.</div>';
-  return `<table class="stack"><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th>Estado</th><th>Cartola</th><th class="n">Monto</th></tr></thead><tbody>${l.map(m => `<tr class="clk" data-a="mov" data-id="${esc(m.id)}"><td class="d">${fdate(m.fecha)}</td><td>${esc(cat(m.categoria_id).nombre)}</td><td>${esc(m.descripcion)}${adjDe('movimiento', m.id).length ? ' <span class="small mut">· respaldo</span>' : ''}</td><td>${est(m.estado)}</td><td>${counted(m) || m.estado === 'pendiente' ? (m.conciliado ? tag('Conciliado', 't-ok') : counted(m) ? tag('Pendiente', 't-gr') : '') : ''}</td><td class="n" style="color:${m.tipo === 'ingreso' ? 'var(--ok)' : 'var(--co2)'}">${m.tipo === 'ingreso' ? '+' : '−'}${clp(m.monto)}</td></tr>`).join('')}</tbody></table>`;
+  return tbl(['Folio', 'Fecha', 'Fondo', 'Concepto', 'Estado', '$Monto'], l.map(m => ({ attrs: `class="clk" data-a="m" data-id="mov:${esc(m.id)}"`, cells: [
+    fol('M', m.folio), fdate(m.fecha) + (m.tardio ? ' ' + tag('Tardío', 't-pe') : ''),
+    esc(m.fondo) + (m.tipo === 'traspaso' ? ' → ' + esc(m.fondo_destino || m.fondo) : ''),
+    `${esc(m.categoria || TIPOS[m.tipo])}<div class="small mut">${esc(m.glosa)}${m.persona ? ' · ' + esc(m.persona) : ''}</div>`,
+    est(m.estado) + (cuenta(m) && ['ingreso', 'egreso'].includes(m.tipo) && !m.con_respaldo ? ' ' + tag(m.justificacion ? 'Justificado' : 'Sin comprobante', m.justificacion ? 't-gr' : 't-pe') : '') + (m.entrega_estado === 'por_confirmar' && cuenta(m) ? ' ' + tag('Entrega sin confirmar', 't-pe') : '') + (m.origen === 'importado' ? ' ' + tag('Importado', 't-gr') : ''),
+    `<span style="color:${sign(m) > 0 ? 'var(--ok)' : sign(m) < 0 ? 'var(--co2)' : 'inherit'};${m.estado === 'anulado' || m.estado === 'rechazado' ? 'text-decoration:line-through' : ''}">${m.tipo === 'traspaso' ? '⇄ ' + clp(m.monto) : sclp(sign(m))}</span>`] })), 'No hay movimientos.');
 }
-
-V.actas = () => `<div class="row sp"><h2>Actas de conteo de ofrendas</h2>${(has('contador') || isT()) ? '<button data-a="new-acta">Nueva acta</button>' : ''}</div>
- <p class="mut" style="margin-top:0">Dos personas cuentan juntas y cada una firma con su usuario. El tesorero registra el depósito con su comprobante y los ingresos se crean solos.</p>
- ${S.actas.length ? `<table class="stack"><thead><tr><th>N°</th><th>Fecha</th><th>Culto</th><th>Firmas</th><th>Estado</th><th class="n">Total</th></tr></thead><tbody>${S.actas.map(a => `<tr class="clk" data-a="acta" data-id="${esc(a.id)}"><td>${a.numero}</td><td class="d">${fdate(a.fecha)}</td><td>${esc(a.culto)}</td><td>${S.firmas.filter(f => f.acta_id === a.id).length} de 2</td><td>${est(a.estado)}${a.revisado_por ? ' ' + tag('Revisada', 't-ok') : ''}</td><td class="n">${clp(a.total)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Aún no hay actas.</div>'}`;
-
-V.movimientos = () => {
+V.libro = () => {
   const f = S.f;
-  let l = S.movs.filter(m => (!f.mes || m.fecha.startsWith(f.mes)) && (!f.tipo || m.tipo === f.tipo) && (!f.estado || (f.estado === 'noconc' ? counted(m) && !m.conciliado : f.estado === 'sinresp' ? counted(m) && m.tipo === 'egreso' && !adjDe('movimiento', m.id).length && !m.rendicion_id : m.estado === f.estado)));
-  if (f.q) { const q = f.q.toLowerCase(); l = l.filter(m => [m.descripcion, cat(m.categoria_id).nombre, m.beneficiario, m.documento, m.medio, pname(m.created_by)].join(' ').toLowerCase().includes(q)); }
-  l.sort(cmpF); const ti = l.filter(m => counted(m) && m.tipo === 'ingreso').reduce((a, m) => a + +m.monto, 0), te = l.filter(m => counted(m) && m.tipo === 'egreso').reduce((a, m) => a + +m.monto, 0);
-  return `<div class="row sp"><h2>Ingresos y egresos</h2><div class="row">${isT() ? '<button data-a="new-mov" data-id="ingreso">Registrar ingreso</button>' : ''}${me().roles.some(r => r !== 'consulta') ? '<button class="sec" data-a="new-mov" data-id="egreso">Solicitar egreso</button>' : ''}</div></div>
-  <div class="f2" style="margin-bottom:10px"><div><label for="fm">Mes</label><input type="month" id="fm" data-flt="mes" value="${esc(f.mes)}"></div><div><label for="ft">Tipo</label><select id="ft" data-flt="tipo"><option value="">Todos</option><option value="ingreso" ${f.tipo === 'ingreso' ? 'selected' : ''}>Ingresos</option><option value="egreso" ${f.tipo === 'egreso' ? 'selected' : ''}>Egresos</option></select></div><div><label for="fe">Estado</label><select id="fe" data-flt="estado"><option value="">Todos</option>${['pendiente', 'aprobado', 'registrado', 'rechazado', 'anulado'].map(e => `<option value="${e}" ${f.estado === e ? 'selected' : ''}>${EST[e][0]}</option>`).join('')}<option value="noconc" ${f.estado === 'noconc' ? 'selected' : ''}>Sin conciliar</option><option value="sinresp" ${f.estado === 'sinresp' ? 'selected' : ''}>Egresos sin respaldo</option></select></div><div><label for="fq">Buscar</label><input id="fq" data-flt="q" value="${esc(f.q)}" placeholder="Descripción, proveedor, documento, persona"></div></div>
-  <p class="small mut">${l.length} movimientos${f.mes ? ' en ' + fmes(f.mes) : ''} · ingresos ${clp(ti)} · egresos ${clp(te)} ${f.mes ? '<button class="lnk" data-a="mes-todo">Ver todos los meses</button>' : ''}</p>${movTable(l)}`;
+  let l = S.movs.filter(m => (!f.fondo || m.fondo_id === +f.fondo || m.fondo_destino_id === +f.fondo) && (!f.mes || m.fecha.startsWith(f.mes)) && (!f.tipo || m.tipo === f.tipo)
+    && (!f.estado || (f.estado === 'sinresp' ? cuenta(m) && ['ingreso', 'egreso'].includes(m.tipo) && !m.con_respaldo : f.estado === 'tardio' ? m.tardio : f.estado === 'entrega' ? m.entrega_estado === 'por_confirmar' && cuenta(m) : m.estado === f.estado)));
+  if (f.q) { const q = f.q.toLowerCase(); l = l.filter(m => [fol('M', m.folio), m.glosa, m.categoria, m.persona, m.registrado_por, m.custodia, m.folio_original].join(' ').toLowerCase().includes(q)); }
+  const tot = l.filter(cuenta).reduce((s, m) => s + sign(m), 0);
+  return `<div class="row sp"><h2>Libro de movimientos</h2><div class="row">${has('tesorero', 'secretario') ? '<button data-a="m" data-id="mov-nuevo">Registrar movimiento</button>' : ''}</div></div>
+  <div class="f2" style="margin-bottom:10px"><div><label for="ff">Fondo</label><select id="ff" data-flt="fondo">${opts(S.fondos.map(x => [x.id, x.nombre]), f.fondo, 'Todos')}</select></div><div><label for="fm">Mes</label><input type="month" id="fm" data-flt="mes" value="${esc(f.mes)}"></div><div><label for="ft">Tipo</label><select id="ft" data-flt="tipo">${opts(TIPOS, f.tipo, 'Todos')}</select></div><div><label for="fe">Estado</label><select id="fe" data-flt="estado">${opts({ vigente: 'Vigente', por_aprobar: 'Por aprobar', rechazado: 'Rechazado', anulado: 'Anulado', sinresp: 'Sin comprobante', entrega: 'Entrega sin confirmar', tardio: 'Registro tardío' }, f.estado, 'Todos')}</select></div><div><label for="fq">Buscar</label><input id="fq" data-flt="q" value="${esc(f.q)}" placeholder="Folio, glosa, persona"></div></div>
+  <p class="small mut">${l.length} movimientos · efecto neto ${sclp(tot)} (anulados y rechazados no suman)</p>${movTable(l)}`;
 };
 
+/* ----- ofrendas ----- */
+V.ofrendas = () => `<div class="row sp"><h2>Ofrendas por culto</h2>${has('contador') ? '<button data-a="m" data-id="conteo-nuevo">Contar ofrenda</button>' : ''}</div>
+  <p class="mut" style="margin-top:0">Un registro por culto, también si no hubo ofrenda. Dos personas cuentan; cada una confirma con su usuario y el tesorero confirma que recibió el dinero. Los gastos pagados ese día se registran como egresos aparte.</p>
+  ${tbl(['Folio', 'Fecha', 'Reunión', 'Destino', 'Estado', '$Efectivo', '$Transferencias'], S.conteos.map(c => { const ciego = c.estado === 'por_confirmar' && c.contador1_id !== me().id; return { attrs: `class="clk" data-a="m" data-id="conteo:${esc(c.id)}"`, cells: [fol('C', c.folio), fdate(c.fecha) + (c.tardio ? ' ' + tag('Tardío', 't-pe') : ''), esc(c.reunion), esc(DESTINOS[c.destino]) + (c.destinatario_id ? '<div class="small mut">' + esc(pname(c.destinatario_id)) + '</div>' : ''), c.hubo_ofrenda ? est(c.estado) : est(c.estado) + ' ' + tag('Sin ofrenda', 't-gr'), ciego ? '•••' : clp(c.efectivo), ciego ? '•••' : clp(c.transferencias)] }; }), 'Aún no hay conteos.')}`;
+
+/* ----- recibos del templo ----- */
+V.recibos = () => `<div class="row sp"><h2>Recibos del fondo del templo</h2>${has('receptor', 'tesorero') ? '<button data-a="m" data-id="recibo-nuevo">Emitir recibo</button>' : ''}</div>
+  <p class="mut" style="margin-top:0">El folio lo asigna el sistema, sin huecos. Un recibo se anula con motivo y aprobación de otra persona; el anulado sigue visible. Solo tesorería, aprobadores y la comisión revisora ven estos datos.</p>
+  ${tbl(['Folio', 'Fecha', 'Persona', 'Concepto', 'Medio', 'Estado', '$Monto'], S.recibos.map(r => ({ attrs: `class="clk" data-a="m" data-id="recibo:${esc(r.id)}"`, cells: [fol('R', r.folio), fdate(r.fecha) + (r.tardio ? ' ' + tag('Tardío', 't-pe') : ''), esc(pname(r.persona_id)), r.clase === 'cuota' ? 'Cuota ' + esc(fmes(r.periodo_cuota)) : 'Aporte', esc(MEDIOS[r.medio]) + (r.medio !== 'efectivo' && !adjDe('recibo', r.id).length && r.estado === 'vigente' ? ' ' + tag('Sin comprobante', 't-pe') : ''), est(r.estado), `<span style="${r.estado === 'anulado' ? 'text-decoration:line-through' : ''}">${clp(r.monto)}</span>`] })), 'Aún no hay recibos.')}`;
+
+/* ----- saldos y arqueo (A7) ----- */
+V.saldos = () => {
+  const h = S.saldoF, act = S.fondos.filter(f => f.activo), cus = S.custodias;
+  const cel = (fid, cid) => { const v = saldo(a => (fid == null || a.fondo === fid) && (cid == null || a.cust === cid), h); return v ? `<button class="lnk" data-a="m" data-id="suma:${fid ?? ''}:${cid ?? ''}">${sclp(v)}</button>` : '<span class="mut">0</span>'; };
+  return `<div class="row sp"><h2>Saldos y arqueo</h2><div class="row"><label for="sf" style="margin:0">Al</label><input type="date" id="sf" data-saldof="1" value="${esc(h)}" style="width:auto">${has('tesorero', 'secretario', 'aprobador') ? '<button data-a="m" data-id="arqueo-nuevo">Registrar arqueo</button>' : ''}</div></div>
+  <p class="mut" style="margin-top:0">Cada saldo es la suma de sus movimientos. Toca una cifra para ver la suma completa y llegar a cada comprobante.</p>
+  <div class="scroll"><table><thead><tr><th>Custodia</th>${act.map(f => `<th class="n">${esc(f.nombre)}</th>`).join('')}<th class="n">Total</th></tr></thead><tbody>
+  ${cus.map(c => `<tr><td>${esc(c.nombre)}<div class="small mut">${esc(CUSTODIA_T[c.tipo])}</div></td>${act.map(f => `<td class="n">${cel(f.id, c.id)}</td>`).join('')}<td class="n"><b>${cel(null, c.id)}</b></td></tr>`).join('')}
+  ${asientos().some(a => a.cust == null) ? `<tr><td>Historia sin custodia</td>${act.map(f => `<td class="n">${sclp(saldo(a => a.fondo === f.id && a.cust == null, h))}</td>`).join('')}<td class="n">${sclp(saldo(a => a.cust == null, h))}</td></tr>` : ''}
+  <tr><td><b>Total del fondo</b></td>${act.map(f => `<td class="n"><b>${cel(f.id, null)}</b></td>`).join('')}<td class="n"><b>${cel(null, null)}</b></td></tr></tbody></table></div>
+  <h3>Arqueos</h3><p class="small mut">Una vez al mes dos personas cuentan el efectivo y anotan los saldos de las cuentas. La diferencia con el saldo calculado queda registrada.</p>
+  ${tbl(['Folio', 'Fecha', 'Custodia', '$Contado', '$Calculado', '$Diferencia', 'Personas', 'Estado'], S.arqueos.map(a => ({ cells: [fol('A', a.folio), fdate(a.fecha), esc(cname(a.custodia_id)), clp(a.contado), sclp(a.saldo_calculado), `<b style="color:${a.diferencia ? 'var(--co2)' : 'var(--ok)'}">${sclp(a.diferencia)}</b>`, esc(pname(a.persona1_id)) + (a.persona2_id ? ' y ' + esc(pname(a.persona2_id)) : ''),
+    est(a.estado) + (a.estado === 'por_confirmar' && a.persona1_id !== me().id && has('tesorero', 'secretario', 'aprobador', 'revisor', 'contador') ? ` <button class="lnk" data-a="arqueo-ok" data-id="${esc(a.id)}">Confirmar como segunda persona</button>` : '') + (a.estado !== 'anulado' && has('tesorero', 'secretario') ? ` <button class="lnk" data-a="m" data-id="anular:arqueo:${esc(a.id)}">Anular</button>` : '')] })), 'Aún no hay arqueos.')}`;
+};
+
+/* ----- por aprobar ----- */
+V.aprobar = () => {
+  const movs = S.movs.filter(m => m.estado === 'por_aprobar'), an = S.anuls.filter(a => a.estado === 'solicitada');
+  return `<h2>Por aprobar</h2><p class="mut" style="margin-top:0">Quien registra no aprueba. Nadie aprueba un pago a sí mismo o a un familiar; en ese caso debe hacerlo otro aprobador, con el acuerdo adjunto.</p>
+  <h3>Movimientos (${movs.length})</h3>${movTable(movs)}
+  <h3>Solicitudes de anulación (${an.length})</h3>${tbl(['Registro', 'Motivo', 'Pidió', 'Fecha', ''], an.map(a => ({ cells: [anulRef(a), esc(a.motivo), esc(pname(a.solicitado_por)), fts(a.solicitado_at),
+    a.solicitado_por === me().id ? '<span class="small mut">La debe resolver otra persona</span>' : `<div class="row"><button data-a="anul-ok" data-id="${esc(a.id)}">Aprobar anulación</button><button class="sec" data-a="m" data-id="anul-no:${esc(a.id)}">Rechazar</button></div>`] })), 'No hay solicitudes.')}`;
+};
+function anulRef(a) {
+  if (a.entidad === 'movimiento') { const m = S.movs.find(x => x.id === a.registro); return m ? `<button class="lnk" data-a="m" data-id="mov:${esc(m.id)}">${fol('M', m.folio)}</button> ${esc(m.glosa)} · ${clp(m.monto)}` : 'Movimiento'; }
+  if (a.entidad === 'recibo') { const r = S.recibos.find(x => x.id === a.registro); return r ? `<button class="lnk" data-a="m" data-id="recibo:${esc(r.id)}">${fol('R', r.folio)}</button> ${clp(r.monto)}` : 'Recibo'; }
+  if (a.entidad === 'conteo') { const c = S.conteos.find(x => x.id === a.registro); return c ? `<button class="lnk" data-a="m" data-id="conteo:${esc(c.id)}">${fol('C', c.folio)}</button> ${esc(c.reunion)} ${fdate(c.fecha)}` : 'Conteo'; }
+  const q = S.arqueos.find(x => x.id === a.registro); return q ? `${fol('A', q.folio)} arqueo ${fdate(q.fecha)}` : 'Arqueo';
+}
+
+/* ----- cierre mensual ----- */
+V.cierre = () => {
+  const p = S.cierreP, c = S.cierres.find(x => x.periodo === p), pend = S.pend[p];
+  const bloq = pend ? pend.filter(x => !x.justificacion) : null;
+  return `<div class="row sp no-print"><h2>Cierre mensual</h2><input type="month" id="cp" data-cierrep="1" value="${esc(p)}" style="width:auto"></div>
+  <div class="only-print"><h2>${esc(S.cfg.iglesia || '')} · Cierre de tesorería</h2></div>
+  <div class="card" style="margin-bottom:16px"><div class="row sp"><h3 style="margin:0">${fmes(p)}</h3>${c ? est(c.estado) + (c.publicado ? ' ' + tag('Publicado', 't-ok') : '') : tag('Abierto', 't-gr')}</div>
+  ${c ? `<dl class="dl"><dt>Preparó</dt><dd>${esc(pname(c.preparado_por))} · ${fts(c.preparado_at)}</dd>${c.cerrado_por ? `<dt>Cerró</dt><dd>${esc(pname(c.cerrado_por))} · ${fts(c.cerrado_at)}</dd>` : ''}<dt>Sello</dt><dd><code class="sello">${esc(c.sello)}</code></dd></dl>` : ''}
+  <div class="row no-print">
+   ${!c || c.estado === 'preparado' ? '<button class="sec" data-a="pendientes">Revisar pendientes</button>' : ''}
+   ${has('tesorero') && (!c || c.estado === 'preparado') ? '<button data-a="preparar">Preparar cierre</button>' : ''}
+   ${has('aprobador') && c?.estado === 'preparado' && c.preparado_por !== me().id ? '<button data-a="cerrar">Cerrar el mes</button>' : ''}
+   ${c?.estado === 'cerrado' && !c.publicado && has('aprobador', 'tesorero') ? '<button data-a="publicar">Publicar resumen a la congregación</button>' : ''}
+   ${c ? '<button class="sec" data-a="ver-sello">Recalcular sello</button><button class="sec" data-a="imprimir">Imprimir o guardar PDF</button>' : ''}</div>
+  ${c?.estado === 'preparado' && c.preparado_por === me().id ? '<p class="small mut">El cierre lo hace un aprobador distinto de quien lo preparó.</p>' : ''}</div>
+  ${bloq ? `<h3>Pendientes del mes (${pend.length})</h3>${bloq.length ? `<div class="note">No se puede cerrar con ${bloq.length} pendiente(s) sin resolver ni justificar.</div>` : '<div class="note ok">No hay pendientes sin justificar.</div>'}
+   ${tbl(['Tipo', 'Registro', 'Fecha', 'Detalle', '$Monto', 'Justificación'], pend.map(x => ({ cells: [esc(PEND[x.tipo] || x.tipo), x.entidad === 'movimiento' ? `<button class="lnk" data-a="m" data-id="mov:${esc(x.id)}">${fol('M', x.folio)}</button>` : x.entidad === 'conteo' ? `<button class="lnk" data-a="m" data-id="conteo:${esc(x.id)}">${fol('C', x.folio)}</button>` : esc(x.entidad), fdate(x.fecha), esc(x.detalle), x.monto != null ? clp(x.monto) : '',
+     x.justificacion ? esc(x.justificacion) : (['sin_respaldo', 'sin_confirmacion'].includes(x.tipo) && has('tesorero') ? `<button class="lnk" data-a="m" data-id="justificar:${esc(x.id)}">Justificar</button>` : '')] })), 'Sin pendientes.')}` : ''}
+  ${c ? `<h3>Resumen</h3>${resumenHTML(c.resumen)}${(c.pendientes || []).length ? `<h3>Pendientes justificados</h3>${tbl(['Tipo', 'Detalle', 'Justificación'], c.pendientes.map(x => ({ cells: [esc(PEND[x.tipo]), esc(x.detalle), esc(x.justificacion)] })))}` : ''}` : '<p class="mut">Al preparar el cierre se calcula el resumen por fondo y el sello del período.</p>'}
+  <h3 class="no-print">Meses cerrados</h3><div class="no-print">${tbl(['Mes', 'Estado', 'Cerró', 'Sello'], S.cierres.map(x => ({ attrs: `class="clk" data-a="ir-cierre" data-id="${esc(x.periodo)}"`, cells: [fmes(x.periodo), est(x.estado) + (x.publicado ? ' ' + tag('Publicado', 't-ok') : ''), x.cerrado_por ? esc(pname(x.cerrado_por)) : '', `<code class="small">${esc(x.sello.slice(0, 16))}…</code>`] })), 'Ningún mes cerrado aún.')}</div>`;
+};
+
+/* ----- obligaciones ----- */
+const saldoOblig = o => o.monto - S.cuotas.filter(c => c.obligacion_id === o.id && c.pagado >= c.monto).reduce((s, c) => s + +c.capital, 0) - S.movs.filter(m => m.obligacion_id === o.id && !m.cuota_id && cuenta(m)).reduce((s, m) => s + +m.monto, 0);
+V.obligaciones = () => `<div class="row sp"><h2>Obligaciones</h2>${has('tesorero') ? '<button data-a="m" data-id="oblig-nueva">Agregar obligación</button>' : ''}</div>
+  <p class="mut" style="margin-top:0">Hipoteca del templo, préstamo interno y otras deudas. Cada pago se registra contra su cuota y el saldo se calcula. La escritura pide pagar la hipoteca dentro de los primeros 5 días del mes.</p>
+  ${S.obligs.length ? S.obligs.map(o => { const cs = S.cuotas.filter(c => c.obligacion_id === o.id), s = saldoOblig(o); return `<div class="card" style="margin-bottom:16px"><div class="row sp"><h3 style="margin:0">${esc(o.nombre)}</h3><div class="row">${has('tesorero') ? `<button class="sec" data-a="m" data-id="cuotas:${esc(o.id)}">Cargar calendario</button><button class="sec" data-a="m" data-id="adjuntar:obligacion:${esc(o.id)}">Adjuntar documento o certificado</button>` : ''}</div></div>
+  <dl class="dl"><dt>Acreedor</dt><dd>${esc(o.acreedor)}${o.persona_id ? ' (' + esc(pname(o.persona_id)) + ')' : ''}</dd><dt>Documento</dt><dd>${esc(o.documento || '')}</dd><dt>Fondo</dt><dd>${esc(fname(o.fondo_id))}</dd><dt>Monto original</dt><dd>${clp(o.monto)}</dd><dt>Saldo calculado</dt><dd class="tot">${clp(s)}</dd></dl>
+  <div class="bar" style="width:${Math.max(0, Math.min(100, (1 - s / o.monto) * 100))}%"></div>${atts(adjDe('obligacion', o.id))}
+  ${tbl(['N°', 'Vence', '$Cuota', '$Capital', '$Pagado', 'Estado', ''], cs.map(c => ({ cells: [c.numero, fdate(c.vencimiento), clp(c.monto), clp(c.capital), clp(c.pagado), c.pagado >= c.monto ? tag('Pagada', 't-ok') : c.vencimiento < hoy() ? tag('Vencida', 't-pe') : c.vencimiento <= addDays(hoy(), 7) ? tag('Vence pronto', 't-pe') : tag('Pendiente', 't-gr'),
+    c.pagado < c.monto && has('tesorero') ? `<button class="lnk" data-a="m" data-id="mov-nuevo:cuota:${esc(c.id)}">Registrar pago</button>` : ''] })), 'Sin calendario cargado.')}</div>`; }).join('') : '<div class="empty">Aún no hay obligaciones.</div>'}`;
+
+/* ----- personas ----- */
+V.personas = () => {
+  const q = (S.f.pq || '').toLowerCase(), l = S.personas.filter(p => !q || [p.nombre, p.email, p.telefono, p.cargo].join(' ').toLowerCase().includes(q));
+  return `<div class="row sp"><h2>Personas</h2>${has('admin', 'tesorero', 'receptor', 'secretario') ? '<button data-a="m" data-id="persona-nueva">Agregar persona</button>' : ''}</div>
+  <p class="mut" style="margin-top:0">Hermanos, aportantes, beneficiarios y proveedores. Se registran con su consentimiento y solo con los datos necesarios. La marca de directorio o familiar exige el acuerdo en sus pagos e impide que aprueben su propio pago.</p>
+  <input data-flt="pq" id="pq" value="${esc(S.f.pq || '')}" placeholder="Buscar persona" style="max-width:340px;margin-bottom:10px">
+  ${tbl(['Nombre', 'Contacto', 'Marcas', 'Roles', ''], l.map(p => ({ attrs: `class="clk" data-a="m" data-id="persona:${esc(p.id)}"`, cells: [`<b>${esc(p.nombre)}</b>${p.cargo ? '<div class="small mut">' + esc(p.cargo) + '</div>' : ''}`, esc([p.email, p.telefono].filter(Boolean).join(' · ')),
+    [p.tipo === 'entidad' && tag('Empresa o entidad', 't-gr'), p.directorio && tag('Directorio', 't-pe'), p.familiar_directorio && tag('Familiar de directorio', 't-pe'), p.anonimizado && tag('Datos retirados', 't-gr'), !p.activo && !p.anonimizado && tag('Inactiva', 't-gr')].filter(Boolean).join(' '),
+    esc(p.roles.map(r => ROLES[r]).join(', ')) + (p.tope_aprobacion != null ? `<div class="small mut">Tope ${clp(p.tope_aprobacion)}</div>` : ''), veAportes() && S.compromisos.some(c => c.persona_id === p.id) ? tag('Compromiso templo', 't-ok') : ''] })), 'Sin personas.')}`;
+};
+
+/* ----- acuerdos ----- */
+V.acuerdos = () => `<div class="row sp"><h2>Acuerdos</h2>${has('secretario', 'tesorero') ? '<button data-a="m" data-id="acuerdo-nuevo">Registrar acuerdo</button>' : ''}</div>
+  <p class="mut" style="margin-top:0">Acuerdos del directorio o la asamblea que respaldan pagos y entregas habituales. Con el acuerdo cargado, una entrega solo necesita la confirmación de quien recibe.</p>
+  ${tbl(['Fecha', 'Órgano', 'Acta', 'Materia', 'Vigencia', 'Movimientos', 'Acta adjunta'], S.acuerdos.map(a => ({ cells: [fdate(a.fecha), a.organo === 'asamblea' ? 'Asamblea' : 'Directorio', esc(a.numero || ''), esc(a.materia), a.vigente_hasta ? 'Hasta ' + fdate(a.vigente_hasta) : 'Indefinida', S.movs.filter(m => m.acuerdo_id === a.id).length, (adjDe('acuerdo', a.id).length ? tag('Sí', 't-ok') : tag('Falta', 't-pe')) + (has('secretario', 'tesorero') ? ` <button class="lnk" data-a="m" data-id="adjuntar:acuerdo:${esc(a.id)}">Adjuntar</button>` : '')] })), 'Aún no hay acuerdos.')}`;
+
+/* ----- revisión ----- */
+V.revision = () => {
+  const ob = S.obs;
+  return `<div class="row sp"><h2>Revisión</h2><div class="row">${has('revisor') ? '<button data-a="m" data-id="obs-nueva">Nueva observación</button>' : ''}<button class="sec" data-a="integridad">Verificar huellas</button><button class="sec" data-a="exportar">Exportar todo (Excel)</button><button class="sec" data-a="exportar-adj">Descargar adjuntos (zip)</button></div></div>
+  <p class="mut" style="margin-top:0">La comisión revisora tiene acceso de lectura todo el año. Las observaciones quedan con estado, responsable e historial; nada se borra. La exportación trae todos los registros en un Excel para rehacer los saldos.</p>
+  <div id="integ"></div>
+  ${tbl(['Fecha', 'Sobre', 'Observación', 'Prioridad', 'Responsable', 'Estado', 'Respuestas'], ob.map(o => ({ attrs: `class="clk" data-a="m" data-id="obs:${esc(o.id)}"`, cells: [fdate(o.created_at), esc(o.entidad) + (o.referencia ? ' ' + esc(o.referencia) : ''), esc(o.texto), esc(o.prioridad), esc(o.responsable_id ? pname(o.responsable_id) : ''), est(o.estado), S.resp.filter(r => r.observacion_id === o.id).length] })), 'No hay observaciones.')}`;
+};
+
+/* ----- cartola ----- */
 V.cartola = () => {
-  const pend = S.cartola.filter(l => !l.movimiento_id && !l.acta_id && !l.ignorada), sinC = S.movs.filter(m => counted(m) && !m.conciliado).sort(cmpF);
-  const sug = l => S.movs.filter(m => (counted(m) || m.estado === 'pendiente') && !m.conciliado && signed(m) === +l.monto).map(m => ({ m, d: Math.abs((new Date(m.fecha) - new Date(l.fecha)) / 864e5) })).filter(x => x.d <= 10).sort((a, b) => a.d - b.d).slice(0, 3);
-  const sugA = l => l.monto > 0 ? S.actas.filter(a => a.estado === 'depositada' && Math.abs((new Date(a.deposito_fecha) - new Date(l.fecha)) / 864e5) <= 10).filter(a => { const ms = S.movs.filter(m => m.acta_id === a.id && m.estado === 'registrado' && !m.conciliado); return ms.length && ms.reduce((s, m) => s + +m.monto, 0) === +l.monto; }).slice(0, 2) : [];
-  return `<div class="row sp"><h2>Cartola y conciliación</h2><button data-a="imp-cartola">Importar cartola</button></div>
-  <p class="mut" style="margin-top:0">Importa el archivo de movimientos que descargas del banco (CSV o Excel). Cada línea se cruza con lo registrado; lo que no calce lo creas desde aquí con un clic, por ejemplo transferencias de ofrendas o comisiones.</p>
-  <h3>Líneas del banco por conciliar (${pend.length})</h3>${pend.length ? `<table class="stack"><thead><tr><th>Fecha</th><th>Descripción</th><th class="n">Monto</th><th>Sugerencia</th><th></th></tr></thead><tbody>${pend.map(l => { const s = sug(l), sa = sugA(l); return `<tr><td class="d">${fdate(l.fecha)}</td><td>${esc(l.descripcion)}${l.documento ? `<div class="small mut">Doc. ${esc(l.documento)}</div>` : ''}</td><td class="n" style="color:${l.monto > 0 ? 'var(--ok)' : 'var(--co2)'}">${sclp(l.monto)}</td><td>${[...sa.map(a => `<button class="lnk" data-a="conc-acta" data-id="${esc(a.id)}|${esc(l.id)}">Depósito del acta N° ${a.numero}</button>`), ...s.map(x => `<button class="lnk" data-a="conc" data-id="${esc(x.m.id)}|${esc(l.id)}">${fdate(x.m.fecha)} · ${esc(x.m.descripcion.slice(0, 40))}</button>`)].join('<br>') || '<span class="small mut">Sin coincidencias</span>'}</td><td><div class="row"><button class="sec" data-a="desde-linea" data-id="${esc(l.id)}">Crear movimiento</button><button class="lnk" data-a="ignorar" data-id="${esc(l.id)}">Ignorar</button></div></td></tr>`; }).join('')}</tbody></table>` : '<div class="empty">No hay líneas pendientes. Importa la cartola del mes.</div>'}
-  <h3>Movimientos registrados sin conciliar (${sinC.length})</h3>${sinC.length ? `<table class="stack"><thead><tr><th>Fecha</th><th>Descripción</th><th>Medio</th><th class="n">Monto</th><th></th></tr></thead><tbody>${sinC.map(m => `<tr><td class="d">${fdate(m.fecha)}</td><td>${esc(m.descripcion)}</td><td>${esc(m.medio)}</td><td class="n">${sclp(signed(m))}</td><td>${m.medio === 'Efectivo' ? `<button class="lnk" data-a="conc-efectivo" data-id="${esc(m.id)}">Conciliar sin cartola</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Todo conciliado.</div>'}
-  <h3>Historial de líneas</h3><p class="small mut">${S.cartola.length} líneas importadas · ${S.cartola.filter(l => l.movimiento_id || l.acta_id).length} conciliadas · ${S.cartola.filter(l => l.ignorada).length} ignoradas con motivo.</p>`;
+  const pend = S.cartola.filter(l => !l.movimiento_id && !l.ignorada);
+  const sug = l => S.movs.filter(m => cuenta(m) && !m.conciliado && (m.custodia_id === l.custodia_id || m.custodia_destino_id === l.custodia_id) && (m.tipo === 'traspaso' ? (m.custodia_destino_id === l.custodia_id ? m.monto : -m.monto) : sign(m)) === +l.monto).map(m => ({ m, d: Math.abs((new Date(m.fecha) - new Date(l.fecha)) / 864e5) })).filter(x => x.d <= 10).sort((a, b) => a.d - b.d).slice(0, 3);
+  return `<div class="row sp"><h2>Cartola y conciliación</h2><button data-a="m" data-id="cartola-imp">Importar cartola</button></div>
+  <p class="mut" style="margin-top:0">Cuando exista una cuenta (de la iglesia o personal usada por tesorería), importa el archivo de movimientos del banco y crúzalo con lo registrado.</p>
+  <h3>Líneas por conciliar (${pend.length})</h3>${tbl(['Cuenta', 'Fecha', 'Descripción', '$Monto', 'Sugerencia', ''], pend.map(l => ({ cells: [esc(cname(l.custodia_id)), fdate(l.fecha), esc(l.descripcion), sclp(l.monto), sug(l).map(x => `<button class="lnk" data-a="conc" data-id="${esc(x.m.id)}|${esc(l.id)}">${fol('M', x.m.folio)} ${esc(x.m.glosa.slice(0, 40))}</button>`).join('<br>') || '<span class="small mut">Sin coincidencias</span>', `<button class="lnk" data-a="m" data-id="ignorar:${esc(l.id)}">Ignorar</button>`] })), 'No hay líneas pendientes.')}
+  <h3>Conciliadas</h3>${tbl(['Fecha', 'Descripción', '$Monto', 'Movimiento', ''], S.cartola.filter(l => l.movimiento_id).map(l => { const m = S.movs.find(x => x.id === l.movimiento_id); return { cells: [fdate(l.fecha), esc(l.descripcion), sclp(l.monto), m ? fol('M', m.folio) + ' ' + esc(m.glosa) : '', `<button class="lnk" data-a="desconc" data-id="${esc(l.id)}">Deshacer</button>`] }; }), 'Nada conciliado aún.')}`;
 };
 
-V.aportantes = () => {
-  const y = S.apoAnio, yrs = [...new Set([hoy().slice(0, 4), ...S.aportes.map(a => a.fecha.slice(0, 4))])].sort().reverse();
-  const tot = id => S.aportes.filter(a => a.aportante_id === id && !a.anulado && a.fecha.startsWith(y)).reduce((s, a) => s + +a.monto, 0);
-  const grandes = S.aportes.filter(a => !a.anulado && a.tipo === 'donacion' && +a.monto >= (+S.cfg.umbral_donacion || Infinity));
-  return `<div class="row sp"><h2>Aportantes</h2><div class="row"><select id="apy" data-apy="1" style="width:auto">${yrs.map(x => `<option ${x === y ? 'selected' : ''}>${x}</option>`).join('')}</select><button class="sec" data-a="new-aporte">Registrar aporte</button><button data-a="new-apo">Agregar aportante</button></div></div>
-  <div class="note">Datos sensibles: solo el tesorero los ve. Registra a una persona solo con su consentimiento y anótalo. Si alguien pide que se borren sus datos, usa Anonimizar: los montos se conservan para la contabilidad y su identidad se elimina.</div>
-  ${grandes.length ? `<div class="note">Hay ${grandes.length} donaciones sobre ${clp(S.cfg.umbral_donacion)}. Las donaciones grandes pueden requerir trámites tributarios; revisa con tu contador.</div>` : ''}
-  ${S.apor.length ? `<table class="stack"><thead><tr><th>Nombre</th><th>RUT</th><th>Consentimiento</th><th class="n">Aportes ${esc(y)}</th><th></th></tr></thead><tbody>${S.apor.map(a => `<tr><td><b>${esc(a.nombre)}</b>${a.activo ? '' : ' ' + tag(a.anonimizado ? 'Anonimizado' : 'Inactivo', 't-gr')}</td><td class="d">${esc(fmtRut(a.rut))}</td><td class="small">${a.consentimiento ? fdate(a.consentimiento_fecha) + ' · ' + esc(a.consentimiento_medio) : ''}</td><td class="n">${clp(tot(a.id))}</td><td><div class="row">${a.anonimizado ? '' : `<button class="lnk" data-a="cert" data-id="${esc(a.id)}">Certificado</button><button class="lnk" data-a="edit-apo" data-id="${esc(a.id)}">Editar</button><button class="lnk" data-a="anon" data-id="${esc(a.id)}">Anonimizar</button>`}</div></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Sin aportantes registrados.</div>'}`;
-};
-
-V.rendiciones = () => `<div class="row sp"><h2>Rendiciones de fondos</h2>${isT() ? '<button data-a="new-rend">Entregar fondo por rendir</button>' : ''}</div>
- <p class="mut" style="margin-top:0">Quien recibe dinero para una compra sube aquí sus boletas desde el celular. El revisor cierra la rendición; si sobra dinero, la devolución queda como ingreso.</p>
- ${S.rends.length ? `<table class="stack"><thead><tr><th>Fecha</th><th>Responsable</th><th>Propósito</th><th>Estado</th><th class="n">Entregado</th><th class="n">Rendido</th></tr></thead><tbody>${S.rends.map(r => `<tr class="clk" data-a="rend" data-id="${esc(r.id)}"><td class="d">${fdate(r.fecha)}</td><td>${esc(pname(r.responsable))}</td><td>${esc(r.proposito)}</td><td>${est(r.estado)}</td><td class="n">${clp(r.monto)}</td><td class="n">${clp(gastado(r.id))}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No hay fondos por rendir.</div>'}`;
-const gastado = id => S.gastos.filter(g => g.rendicion_id === id).reduce((a, g) => a + +g.monto, 0);
-
-V.presupuesto = () => {
-  const y = S.anioP, yrs = [...new Set([hoy().slice(0, 4), String(+hoy().slice(0, 4) + 1), ...S.pres.map(p => String(p.anio))])].sort().reverse();
-  const real = id => S.movs.filter(m => counted(m) && m.categoria_id === id && m.fecha.startsWith(y)).reduce((a, m) => a + +m.monto, 0);
-  const pr = id => +(S.pres.find(p => p.anio === +y && p.categoria_id === id)?.monto || 0);
-  const frac = y === hoy().slice(0, 4) ? (new Date() - new Date(+y, 0, 1)) / (new Date(+y + 1, 0, 1) - new Date(+y, 0, 1)) : (y < hoy().slice(0, 4) ? 1 : 0);
-  const tabla = tipo => { const cs = S.cats.filter(c => c.tipo === tipo && (c.activo || pr(c.id) || real(c.id))); const tp = cs.reduce((a, c) => a + pr(c.id), 0), tr = cs.reduce((a, c) => a + real(c.id), 0);
-    return `<table class="stack"><thead><tr><th>Categoría</th><th class="n">Presupuesto</th><th class="n">Real</th><th>Avance</th></tr></thead><tbody>${cs.map(c => { const p = pr(c.id), r = real(c.id), pc = p ? r / p * 100 : 0; const alerta = tipo === 'egreso' && p && r > p * Math.max(frac, .0001) * 1.1;
-      return `<tr><td>${esc(c.nombre)}</td><td class="n">${isT() ? `<input data-pres="${c.id}" value="${p || ''}" inputmode="numeric" placeholder="0" style="max-width:9em;text-align:right" aria-label="Presupuesto ${esc(c.nombre)}">` : clp(p)}</td><td class="n">${clp(r)}</td><td style="min-width:140px">${p ? `<div class="bar ${tipo === 'egreso' ? 'e' : ''}" style="width:${Math.min(100, pc)}%"></div><span class="small ${alerta ? 't-pe' : 'mut'}">${Math.round(pc)}%${alerta ? ' · sobre lo esperado a la fecha' : ''}</span>` : '<span class="small mut">Sin presupuesto</span>'}</td></tr>`; }).join('')}
-    <tr><td><b>Total</b></td><td class="n"><b>${clp(tp)}</b></td><td class="n"><b>${clp(tr)}</b></td><td class="small mut">${tp ? Math.round(tr / tp * 100) + '%' : ''}</td></tr></tbody></table>`; };
-  return `<div class="row sp"><h2>Presupuesto ${esc(y)}</h2><select id="pry" data-pry="1" style="width:auto">${yrs.map(x => `<option ${x === y ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
-  <p class="mut" style="margin-top:0">${frac > 0 && frac < 1 ? `Ha transcurrido el ${Math.round(frac * 100)}% del año. ` : ''}${isT() ? 'Escribe el monto anual por categoría; se guarda al salir del campo.' : ''}</p>
-  <h3>Egresos</h3>${tabla('egreso')}<h3>Ingresos</h3>${tabla('ingreso')}`;
-};
-
-function periodo(per) {
-  const l = S.movs.filter(m => counted(m) && m.fecha.startsWith(per)); const start = per.length === 4 ? per + '-01-01' : per + '-01';
-  const si = saldoHasta(start); const sum = t => { const o = {}; l.filter(m => m.tipo === t).forEach(m => { const k = cat(m.categoria_id).nombre; o[k] = (o[k] || 0) + +m.monto; }); return Object.entries(o).sort((a, b) => b[1] - a[1]); };
-  const I = sum('ingreso'), E = sum('egreso'), ti = I.reduce((a, x) => a + x[1], 0), te = E.reduce((a, x) => a + x[1], 0);
-  return { l, si, I, E, ti, te, sf: si + ti - te, renta: l.filter(m => cat(m.categoria_id).posible_renta) };
+/* ----- bitácora ----- */
+V.bitacora = () => `<div class="row sp"><h2>Bitácora</h2><div class="row"><button class="sec" data-a="integridad">Verificar huellas</button><button class="sec" data-a="bit-mas">Cargar más</button></div></div>
+  <p class="mut" style="margin-top:0">Cada alta, cambio, aprobación, anulación, cierre, inicio de sesión y cambio de permisos, con autor, hora, valor anterior y valor nuevo. Cada registro está encadenado al anterior por su huella; nadie puede editarla ni borrarla.</p><div id="integ"></div>
+  ${tbl(['N°', 'Hora', 'Quién', 'Acción', 'Tabla', 'Detalle'], S.log.map(b => ({ cells: [b.id, fts(b.ts), esc(b.persona_id ? pname(b.persona_id) : 'Sistema'), esc({ INSERT: 'Alta', UPDATE: 'Cambio', LOGIN: 'Inicio de sesión' }[b.accion] || b.accion), esc(b.tabla), `<details><summary class="small">${esc(resumenBit(b))}</summary><pre class="small">${esc(JSON.stringify(b.datos, null, 1))}</pre><div class="small mut">Huella ${esc(b.hash.slice(0, 16))}…</div></details>`] })), 'Cargando…')}`;
+V.bitacora.after = () => { if (!S.log.length) cargarBitacora(); };
+const resumenBit = b => b.accion === 'UPDATE' ? Object.keys(b.datos || {}).join(', ') : b.accion === 'LOGIN' ? (b.datos?.email || '') : (b.datos?.glosa || b.datos?.nombre || b.datos?.motivo || b.datos?.materia || b.datos?.periodo || b.registro || '');
+async function cargarBitacora(mas) {
+  const desde = mas && S.log.length ? S.log[S.log.length - 1].id : null;
+  let q = sb.from('bitacora').select('*').order('id', { ascending: false }).limit(300);
+  if (desde && q.lt) q = q.lt('id', desde);
+  const { data, error } = await q; if (error) { toast(errMsg(error), true); return; }
+  S.log = mas ? [...S.log, ...data.filter(x => !S.log.some(y => y.id === x.id))] : data; draw();
 }
-V.reportes = () => {
-  const per = S.rep, r = periodo(per), mx = Math.max(1, ...r.I.map(x => x[1]), ...r.E.map(x => x[1]));
-  const yrs = [...new Set([hoy().slice(0, 4), ...S.movs.map(m => m.fecha.slice(0, 4))])].sort().reverse();
-  const bars = (L, e) => L.length ? `<div class="bars">${L.map(([k, v]) => `<div class="r"><span>${esc(k)}</span><div class="bar ${e ? 'e' : ''}" style="width:${v / mx * 100}%"></div><span class="n">${clp(v)}</span></div>`).join('')}</div>` : '<p class="mut">Sin movimientos.</p>';
-  const acP = S.actas.filter(a => a.fecha.startsWith(per));
-  return `<div class="only-print"><h2>${esc(S.cfg.iglesia || '')} · Informe de tesorería</h2><p>${S.cfg.rut ? 'RUT ' + esc(fmtRut(S.cfg.rut)) + ' · ' : ''}Emitido el ${fdate(hoy())} por ${esc(me().nombre)}</p></div>
-  <div class="row sp"><h2>Reporte de ${fmes(per)}</h2><div class="row no-print"><input type="month" id="rm" data-rep="1" value="${per.length === 7 ? esc(per) : ''}" style="width:auto"><select id="ry" data-rep="1" style="width:auto"><option value="">Año completo…</option>${yrs.map(y => `<option ${per === y ? 'selected' : ''}>${y}</option>`).join('')}</select></div></div>
-  <div class="grid" style="margin-bottom:8px"><div class="card"><dl class="dl"><dt>Saldo inicial</dt><dd>${clp(r.si)}</dd><dt>Ingresos</dt><dd style="color:var(--ok)">+${clp(r.ti)}</dd><dt>Egresos</dt><dd style="color:var(--co2)">−${clp(r.te)}</dd><dt>Saldo final</dt><dd class="tot">${clp(r.sf)}</dd></dl></div>
-  <div class="card"><dl class="dl"><dt>Actas del período</dt><dd>${acP.length} (${acP.filter(a => a.estado === 'depositada').length} depositadas, ${acP.filter(a => a.revisado_por).length} revisadas)</dd><dt>Egresos aprobados</dt><dd>${r.l.filter(m => m.tipo === 'egreso').length}</dd><dt>Sin respaldo</dt><dd>${r.l.filter(m => m.tipo === 'egreso' && !adjDe('movimiento', m.id).length && !m.rendicion_id).length}</dd><dt>Sin conciliar</dt><dd>${r.l.filter(m => !m.conciliado).length}</dd></dl>
-  <div class="row no-print"><button class="sec" data-a="print">Imprimir o PDF</button><button class="sec" data-a="csv">Descargar CSV</button></div></div></div>
-  ${r.renta.length ? `<div class="note">Hay ${r.renta.length} ingresos en categorías que podrían ser renta tributable (${clp(r.renta.reduce((a, m) => a + +m.monto, 0))}). Muéstraselos a tu contador.</div>` : ''}
-  <h3>Ingresos por categoría</h3>${bars(r.I)}<h3>Egresos por categoría</h3>${bars(r.E, 1)}<h3>Detalle</h3>${movTable(r.l.slice().sort(cmpF))}`;
+
+/* ----- configuración ----- */
+V.config = () => {
+  const c = S.cfg;
+  return `<h2>Configuración</h2>
+  ${has('admin') ? `<div class="card"><h3 style="margin-top:0">Datos generales</h3><form data-f="config"><div class="f2"><div><label>Nombre de la iglesia</label><input name="iglesia" value="${esc(c.iglesia)}" required></div><div><label>RUT de la iglesia</label><input name="rut" value="${esc(c.rut || '')}"></div>
+  <div><label>Inicio del registro oficial</label><input type="date" name="fecha_inicio" value="${esc(c.fecha_inicio || '')}"></div><div><label>Días para registrar sin marca de tardío</label><input name="plazo" inputmode="numeric" value="${esc(c.plazo_registro_dias)}"></div>
+  <div><label>Egresos sin aprobación hasta</label><input name="tope" inputmode="numeric" value="${esc(c.tope_sin_aprobacion)}"></div><div><label>Días de gracia para el cierre</label><input name="gracia" inputmode="numeric" value="${esc(c.dias_gracia_cierre)}"></div>
+  <div><label>Dirección pública de la app</label><input name="url" value="${esc(c.url_publica || '')}" placeholder="https://..."></div></div>
+  <label class="chk"><input type="checkbox" name="mfa" ${c.exigir_2fa ? 'checked' : ''}> Exigir segundo factor a quien registra o aprueba</label>
+  <p class="small mut">Con tope 0, todo egreso necesita la aprobación de otra persona. Los topes por aprobador se fijan en su ficha. Estos valores los decide el directorio.</p><button>Guardar</button></form></div>` : ''}
+  <div class="grid" style="margin-top:16px"><div class="card"><div class="row sp"><h3 style="margin:0">Custodias</h3><button class="sec" data-a="m" data-id="custodia">Agregar</button></div>${tbl(['Nombre', 'Tipo', 'Responsable', ''], S.custodias.map(x => ({ cells: [esc(x.nombre) + (x.activo ? '' : ' ' + tag('Inactiva', 't-gr')), esc(CUSTODIA_T[x.tipo]), esc(x.responsable_id ? pname(x.responsable_id) : ''), `<button class="lnk" data-a="m" data-id="custodia:${x.id}">Editar</button>`] })), 'Sin custodias.')}</div>
+  <div class="card"><div class="row sp"><h3 style="margin:0">Fondos</h3>${has('admin') ? '<button class="sec" data-a="m" data-id="fondo">Agregar</button>' : ''}</div>${tbl(['Fondo', 'Secretario registra', ''], S.fondos.map(f => ({ cells: [esc(f.nombre) + (f.activo ? '' : ' ' + tag('Inactivo', 't-gr')), f.permite_secretario ? 'Sí' : 'No', has('admin') ? `<button class="lnk" data-a="m" data-id="fondo:${f.id}">Editar</button>` : ''] })))}</div></div>
+  <div class="card" style="margin-top:16px"><div class="row sp"><h3 style="margin:0">Categorías</h3><button class="sec" data-a="m" data-id="categoria">Agregar</button></div>${tbl(['Tipo', 'Nombre', 'Marcas', ''], S.cats.filter(x => x.clave !== 'saldo_apertura').map(x => ({ cells: [TIPOS[x.tipo], esc(x.nombre) + (x.activo ? '' : ' ' + tag('Inactiva', 't-gr')), [x.entrega && tag('Entrega con destinatario', 't-pe'), x.posible_renta && tag('Posible renta', 't-pe')].filter(Boolean).join(' '), `<button class="lnk" data-a="m" data-id="categoria:${x.id}">Editar</button>`] })))}</div>
+  ${has('tesorero') ? `<div class="card" style="margin-top:16px"><h3 style="margin-top:0">Carga inicial</h3>${c.historia_cerrada ? '<p>La carga histórica está cerrada.</p>' : `<p class="small mut">Antes del inicio del registro oficial: saldos de partida del acta de traspaso por fondo y custodia, y la historia de la planilla de auditoría, marcada como importada y sin edición. Un aprobador cierra la carga cuando esté completa.</p>
+   <div class="row"><button class="sec" data-a="m" data-id="apertura">Cargar saldo de apertura</button><button class="sec" data-a="m" data-id="historia">Importar historia (CSV o Excel)</button>${has('aprobador') ? '<button class="warn" data-a="cerrar-historia">Cerrar carga histórica</button>' : ''}</div>`}
+   <p class="small">${S.movs.filter(m => m.origen === 'apertura').length} saldos de apertura · ${S.movs.filter(m => m.origen === 'importado').length} movimientos importados</p></div>` : ''}`;
 };
 
-V.equipo = () => {
-  const c = S.cfg, t = isT();
-  return `<div class="row sp"><h2>Equipo y responsables</h2>${t ? '<button data-a="new-per">Agregar persona</button>' : ''}</div>
-  <table class="stack"><thead><tr><th>Nombre</th><th>Roles</th><th>Correo</th><th>Cuenta</th><th></th></tr></thead><tbody>${S.personas.map(p => `<tr><td><b>${esc(p.nombre)}</b>${p.cargo ? `<div class="small mut">${esc(p.cargo)}</div>` : ''}</td><td>${p.roles.map(r => ROLES[r]).join(', ')}</td><td class="small">${esc(p.email || '')}</td><td>${!p.activo ? tag('Inactivo', 't-gr') : p.user_id ? tag('Activa', 't-ok') : p.email ? tag('Invitado', 't-pe') : '<span class="small mut">Sin cuenta: firma en papel</span>'}</td><td>${t ? `<button class="lnk" data-a="edit-per" data-id="${esc(p.id)}">Editar</button>` : ''}</td></tr>`).join('')}</tbody></table>
-  <div class="row" style="margin-top:10px"><button class="sec" data-a="mipass">Cambiar mi contraseña</button></div>
-  ${t ? '<p class="small mut">Para sumar a alguien: agrégalo aquí con su correo y crea su cuenta en Supabase con ese mismo correo y una contraseña temporal (ver la guía). Al entrar queda habilitado con su rol y puede cambiar la contraseña.</p>' : ''}
-  <h3>Cómo funcionan los roles</h3><dl class="dl"><dt>Tesorero</dt><dd>Registra ingresos, depósitos, cartola y aportantes; entrega fondos; administra el equipo.</dd><dt>Contador de ofrendas</dt><dd>Crea y firma actas de conteo. Un acta necesita dos firmas de personas distintas.</dd><dt>Pastor o revisor</dt><dd>Aprueba egresos y rendiciones, marca actas revisadas y verifica la bitácora. Nadie aprueba lo que pidió o registró.</dd><dt>Consulta</dt><dd>Ve los movimientos y reportes, sin modificar. Nunca ve los datos de aportantes.</dd></dl>
-  <h3>Configuración</h3><div class="card"><dl class="dl"><dt>Iglesia</dt><dd>${esc(c.iglesia)}${c.rut ? ' · RUT ' + esc(fmtRut(c.rut)) : ''}</dd><dt>Saldo inicial</dt><dd>${clp(c.saldo_inicial)}${c.fecha_saldo ? ' al ' + fdate(c.fecha_saldo) : ' (define la fecha de la cartola)'}</dd><dt>Aprobación</dt><dd>${+c.umbral_autoaprobacion ? 'Egresos del tesorero hasta ' + clp(c.umbral_autoaprobacion) + ' se aprueban solos; el resto, un revisor.' : 'Todo egreso requiere aprobación de un revisor.'}</dd><dt>Aviso de donación grande</dt><dd>${clp(c.umbral_donacion)}</dd></dl>
-  ${t ? '<div class="row"><button class="sec" data-a="cfg">Editar configuración</button><button class="sec" data-a="cats">Categorías</button><button class="sec" data-a="respaldo">Descargar respaldo completo</button></div>' : ''}</div>`;
+/* ----- mi cuenta ----- */
+V.cuenta = () => `<h2>Mi cuenta</h2><div class="grid"><div class="card"><h3 style="margin-top:0">Contraseña</h3><form data-f="newpass"><label for="np2">Contraseña nueva (mínimo 10 caracteres)</label><input id="np2" name="p" type="password" minlength="10" required autocomplete="new-password"><button style="margin-top:12px">Cambiar contraseña</button></form></div>
+  <div class="card"><h3 style="margin-top:0">Segundo factor</h3><div id="mfa-box"><p class="mut">Cargando…</p></div></div></div>`;
+V.cuenta.after = async () => {
+  const box = $('#mfa-box'); if (!box || box.dataset.ok) return; box.dataset.ok = 1;
+  try {
+    const { data } = await sb.auth.mfa.listFactors(); const v = (data?.totp || []).filter(f => f.status === 'verified');
+    box.innerHTML = v.length ? `<p>${tag('Activo', 't-ok')} Tu cuenta pide un código de tu aplicación de autenticación al entrar.</p>` : `<p>Quienes registran o aprueban deben activar un segundo factor. Usa una aplicación como Google Authenticator o Microsoft Authenticator.</p><button data-a="mfa-enroll">Activar segundo factor</button>`;
+  } catch (e) { box.innerHTML = `<p class="mut">${esc(errMsg(e))}</p>`; }
 };
 
-const DESC_TABLA = { personas: 'Equipo', actas: 'Acta', acta_firmas: 'Firma de acta', movimientos: 'Movimiento', rendiciones: 'Rendición', rendicion_gastos: 'Gasto rendido', aportantes: 'Aportante', aportes: 'Aporte', cartola_lineas: 'Cartola', adjuntos: 'Respaldo', config: 'Configuración', categorias: 'Categoría', presupuestos: 'Presupuesto' };
-const resumenLog = e => { const d = e.datos || {}; if (e.accion === 'INSERT') { const x = d; return [x.descripcion, x.nombre, x.proposito, x.culto && ('Acta ' + (x.numero || '') + ' ' + x.culto), x.monto && clp(x.monto), x.total && clp(x.total), x.via && ('firma ' + x.via)].filter(Boolean).join(' · '); } return Object.entries(d).filter(([k]) => !/_at$|^id$/.test(k)).map(([k, v]) => `${k}: ${Array.isArray(v) ? (typeof v[1] === 'object' && v[1] !== null ? '…' : v[1]) : ''}`).join(', '); };
-V.bitacora = () => `<div class="row sp"><h2>Bitácora</h2><button class="sec" data-a="verificar">Verificar integridad</button></div><p class="mut" style="margin-top:0">Cada cambio queda registrado con su autor y la hora, encadenado con una huella digital: si alguien alterara un registro antiguo, la verificación lo detecta. Se muestran los últimos 400.</p>
- ${S.log.length ? `<table class="stack"><thead><tr><th>Fecha y hora</th><th>Persona</th><th>Acción</th><th>Detalle</th></tr></thead><tbody>${S.log.map(e => `<tr><td class="small d">${fts(e.ts)}</td><td>${esc(e.persona_id ? pname(e.persona_id) : 'Sistema')}</td><td>${esc((e.accion === 'INSERT' ? 'Creó ' : 'Cambió ') + (DESC_TABLA[e.tabla] || e.tabla).toLowerCase())}</td><td class="small">${esc(resumenLog(e)).slice(0, 220)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Sin registros.</div>'}`;
+/* ----- aportante ----- */
+V.mios = () => {
+  const ec = S.ec; if (!ec) return '<p class="mut">Cargando…</p>';
+  return `<h2>Mis aportes</h2><p class="mut" style="margin-top:0">${esc(ec.persona)} · solo tú y tesorería ven esta información.</p>
+  ${(S.entregas || []).length ? `<div class="note"><b>Tesorería registró una entrega a tu nombre.</b> Confirma solo si ya recibiste el dinero.${S.entregas.map(x => `<div class="row sp" style="margin-top:8px"><span>${fdate(x.fecha)} · ${esc(x.glosa)} · <b>${clp(x.monto)}</b></span><button data-a="entrega-usuario" data-id="${esc(x.id)}">Confirmo que lo recibí</button></div>`).join('')}</div>` : ''}
+  <h3>Compromisos</h3>${tbl(['Fondo', '$Cuota', 'Periodicidad', 'Desde', '$Esperado a la fecha', '$Pagado', '$Diferencia'], (ec.compromisos || []).map(c => ({ cells: [esc(c.fondo), clp(c.cuota), esc(PERIODIC[c.periodicidad]), fdate(c.inicio), clp(c.esperado), clp(c.pagado), sclp(c.pagado - c.esperado)] })), 'No tienes compromisos registrados.')}
+  <h3>Recibos</h3>${tbl(['Folio', 'Fecha', 'Concepto', 'Medio', 'Estado', '$Monto', ''], (ec.recibos || []).map(r => ({ cells: [fol('R', r.folio), fdate(r.fecha), r.clase === 'cuota' ? 'Cuota ' + esc(r.periodo ? fmes(r.periodo) : '') : 'Aporte', esc(MEDIOS[r.medio]), est(r.estado), clp(r.monto), `<a href="#v=${esc(r.codigo)}">Verificar</a>`] })), 'Aún no tienes recibos.')}`;
+};
 
-/* ---------- modales ---------- */
+/* =========================== modales =========================== */
 const MODALS = {};
-const opts = (l, sel) => l.map(x => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('');
-const perOpts = (sel, filt = () => true) => S.personas.filter(p => p.activo && filt(p)).map(p => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('');
-const catOpts = (tipo, sel) => S.cats.filter(c => c.tipo === tipo && c.activo).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('');
-MODALS.txt = t => t;
-MODALS.mipass = () => `<h2>Cambiar mi contraseña</h2><form data-f="newpass"><label for="np">Contraseña nueva (mínimo 10 caracteres)</label><input id="np" name="p" type="password" minlength="10" required autocomplete="new-password"><button style="margin-top:14px">Guardar</button></form>`;
+const sel = (name, o, v, blank, req) => `<select name="${name}" ${req ? 'required' : ''}>${opts(o, v, blank)}</select>`;
+const personasOpts = (filtro = () => true) => S.personas.filter(p => p.activo && !p.anonimizado && filtro(p)).map(p => [p.id, p.nombre + (p.cargo ? ' · ' + p.cargo : '')]);
+const custOpts = (tipos) => S.custodias.filter(c => c.activo && (!tipos || tipos.includes(c.tipo))).map(c => [c.id, c.nombre]);
+const acuOpts = fecha => S.acuerdos.filter(a => (!fecha || (a.fecha <= fecha && (!a.vigente_hasta || a.vigente_hasta >= fecha)))).map(a => [a.id, acuTxt(a).slice(0, 90)]);
 
-MODALS['acta-form'] = () => `<h2>Nueva acta de conteo</h2><form data-f="acta"><div class="f2"><div><label for="af">Fecha</label><input type="date" id="af" name="fecha" value="${hoy()}" max="${hoy()}" required></div><div><label for="ac">Culto o actividad</label><select id="ac" name="culto">${opts(CULTOS)}</select></div></div>
- <h3>Conteo de efectivo</h3><table class="denom"><thead><tr><th>Billete o moneda</th><th class="n">Cantidad</th><th class="n">Subtotal</th></tr></thead><tbody>${DENOM.map(d => `<tr><td>${clp(d)}</td><td style="width:8em"><input name="d${d}" inputmode="numeric" placeholder="0" aria-label="Cantidad de ${clp(d)}"></td><td class="n" data-sub="${d}">$0</td></tr>`).join('')}</tbody></table>
- <div class="row sp" style="margin:12px 0"><span class="mut">Total contado</span><span class="tot" id="atot">$0</span></div>
- <h3>¿De qué es este dinero?</h3><div class="f2"><div><label for="adz">Diezmos (sobres)</label><input id="adz" name="diezmos" inputmode="numeric" placeholder="0"></div><div><label for="aof">Ofrenda general</label><input id="aof" name="ofrenda" inputmode="numeric" placeholder="0"></div><div><label for="aes">Ofrenda especial</label><input id="aes" name="especial" inputmode="numeric" placeholder="0"></div><div><label for="aen">Motivo de la especial</label><input id="aen" name="motivo" placeholder="Misiones, construcción…"></div></div>
- <p id="adif" class="small"></p><label for="aob">Observaciones</label><textarea id="aob" name="obs" placeholder="Billetes en mal estado, sobres sin nombre, etc."></textarea>
- ${fileIn('adj', 'Foto del acta en papel (opcional)')}<div class="row" style="margin-top:16px"><button>Guardar acta</button><span class="small mut">Luego cada contador la firma con su usuario.</span></div></form>`;
-function calcActa() {
-  const f = $('#md form[data-f=acta]'); if (!f) return { t: 0, ds: 0 }; let t = 0;
-  DENOM.forEach(d => { const s = num(f['d' + d].value) * d; t += s; f.querySelector(`[data-sub="${d}"]`).textContent = clp(s); });
-  $('#atot').textContent = clp(t); const ds = num(f.diezmos.value) + num(f.ofrenda.value) + num(f.especial.value), el = $('#adif');
-  el.textContent = ds === t ? (t ? 'El desglose cuadra con el total contado.' : '') : 'El desglose suma ' + clp(ds) + ' y el conteo ' + clp(t) + '. Deben cuadrar para guardar.';
-  el.style.color = ds === t ? 'var(--ok)' : 'var(--co2)'; return { t, ds };
+MODALS['mov-nuevo'] = (arg, m) => {
+  const [k, id] = (arg || '').split(':'); const cu = k === 'cuota' ? S.cuotas.find(c => c.id === id) : null; const ob = cu ? S.obligs.find(o => o.id === cu.obligacion_id) : null;
+  const orig = k === 'corrige' || k === 'ajuste' ? S.movs.find(x => x.id === id) : null;
+  const tipo = m.tipo || (k === 'ajuste' ? 'ajuste' : orig ? orig.tipo : cu ? 'egreso' : 'egreso');
+  const fondos = S.fondos.filter(f => f.activo && (has('tesorero') || f.permite_secretario));
+  const fondo = m.fondo ?? (orig ? orig.fondo_id : ob ? ob.fondo_id : fondos[0]?.id);
+  const cats = S.cats.filter(c => c.activo && c.tipo === (tipo === 'ingreso' ? 'ingreso' : 'egreso') && c.clave !== 'saldo_apertura');
+  const catDef = orig?.categoria_id ?? (cu ? S.cats.find(c => c.clave === (ob.tipo === 'hipoteca' ? 'cuota_hipoteca' : 'abono_prestamo'))?.id : '');
+  m.form = true;
+  return `<h2>${k === 'ajuste' ? 'Ajuste a un mes cerrado' : orig ? 'Registrar de nuevo (corrección)' : cu ? 'Pago de cuota' : 'Registrar movimiento'}</h2>
+  ${orig ? `<div class="note">${k === 'ajuste' ? 'El original está en un mes cerrado: el ajuste se fecha en el mes abierto y apunta al original.' : 'El nuevo registro apunta al movimiento anulado.'} Original: ${fol('M', orig.folio)} · ${fdate(orig.fecha)} · ${esc(orig.glosa)} · ${clp(orig.monto)}</div>` : ''}
+  ${cu ? `<div class="note ok">${esc(ob.nombre)} · cuota ${cu.numero} · vence ${fdate(cu.vencimiento)} · ${clp(cu.monto)}</div>` : ''}
+  <form data-f="mov" data-id="${esc(arg || '')}">
+  ${orig || cu ? `<input type="hidden" name="tipo" value="${tipo}">` : `<label>Tipo</label><div class="seg">${Object.entries(TIPOS).filter(([t]) => t !== 'ajuste').map(([t, n]) => `<label class="chk"><input type="radio" name="tipo" value="${t}" ${t === tipo ? 'checked' : ''} data-dyn="tipo"> ${n}</label>`).join('')}</div>`}
+  <div class="f2"><div><label>Fondo</label>${sel('fondo', fondos.map(f => [f.id, f.nombre]), fondo, null, true)}</div>
+  ${tipo === 'traspaso' ? `<div><label>Fondo de destino</label>${sel('fondo_destino', S.fondos.filter(f => f.activo).map(f => [f.id, f.nombre]), fondo)}</div>` : `<div><label>Categoría</label>${sel('categoria', cats.map(c => [c.id, c.nombre]), catDef, tipo === 'ajuste' ? 'Sin categoría' : 'Elige…', tipo !== 'ajuste')}</div>`}
+  <div><label>Monto</label><input name="monto" inputmode="numeric" required value="${orig && k !== 'ajuste' ? orig.monto : cu ? cu.monto - cu.pagado : ''}"></div>
+  <div><label>Fecha del hecho</label><input type="date" name="fecha" required value="${hoy()}" max="${hoy()}"></div>
+  <div><label>Medio de pago</label>${sel('medio', MEDIOS, orig?.medio || 'efectivo')}</div>
+  <div><label>${tipo === 'ingreso' ? 'Dónde quedó el dinero' : 'Desde dónde salió'}</label>${sel('custodia', custOpts(), orig?.custodia_id, 'Elige…', true)}</div>
+  ${tipo === 'traspaso' ? `<div><label>Custodia de destino</label>${sel('custodia_destino', custOpts(), '', 'La misma')}</div>` : ''}
+  ${tipo === 'ajuste' ? `<div><label>El ajuste</label>${sel('signo', { '-1': 'Resta al saldo', '1': 'Suma al saldo' }, '-1')}</div>` : ''}
+  ${tipo !== 'traspaso' ? `<div><label>${tipo === 'ingreso' ? 'Quién paga (opcional)' : 'Beneficiario'}</label>${sel('persona', personasOpts(), orig?.persona_id || ob?.persona_id || '', 'Ninguno')}</div>` : ''}
+  ${tipo === 'egreso' || tipo === 'ajuste' ? `<div><label>Acuerdo que lo respalda</label>${sel('acuerdo', acuOpts(), orig?.acuerdo_id || '', 'Ninguno')}</div>` : ''}</div>
+  <p class="small mut" id="aviso-persona"></p>
+  <label>Glosa</label><input name="glosa" required minlength="3" value="${esc(orig ? (k === 'ajuste' ? 'Ajuste a ' + fol('M', orig.folio) + ': ' : '') + orig.glosa : cu ? `Cuota ${cu.numero} ${ob.nombre}` : '')}" placeholder="Qué se pagó o recibió">
+  ${tipo === 'ingreso' || tipo === 'egreso' ? fileIn(tipo === 'egreso' ? 'boleta' : 'comprobante_transferencia') : ''}
+  <p class="small mut">La fecha de registro la pone el servidor. ${tipo === 'egreso' ? 'Si supera el tope, el pago es a un integrante del directorio o familiar, o a ti mismo, queda por aprobar por otra persona.' : tipo === 'traspaso' ? 'Un traspaso entre fondos necesita aprobación.' : tipo === 'ajuste' ? 'El ajuste necesita aprobación de otra persona.' : ''}</p>
+  <button style="margin-top:10px">Registrar</button></form>`;
+};
+MODALS['mov'] = id => {
+  const m = S.movs.find(x => x.id === id); if (!m) return null;
+  const an = S.anuls.filter(a => a.entidad === 'movimiento' && a.registro === m.id), anP = an.find(a => a.estado === 'solicitada');
+  const corr = S.movs.filter(x => x.corrige_id === m.id), a = acu(m.acuerdo_id), cerr = cerrado(m.fecha);
+  const obs = S.obs.filter(o => o.entidad === 'movimiento' && o.referencia === fol('M', m.folio));
+  const puedeEditar = has('tesorero') || (has('secretario') && S.fondos.find(f => f.id === m.fondo_id)?.permite_secretario);
+  return `<h2>${fol('M', m.folio)} · ${esc(m.categoria || TIPOS[m.tipo])}</h2><div class="row">${est(m.estado)}${m.tardio ? tag('Registro tardío', 't-pe') : ''}${m.origen !== 'manual' ? tag({ conteo: 'Desde conteo', recibo: 'Desde recibo', importado: 'Historia importada', apertura: 'Saldo de apertura' }[m.origen], 't-gr') : ''}${m.conciliado ? tag('Conciliado', 't-ok') : ''}</div>
+  <dl class="dl"><dt>Tipo</dt><dd>${TIPOS[m.tipo]}${m.tipo === 'ajuste' ? (m.signo > 0 ? ' (suma)' : ' (resta)') : ''}</dd><dt>Monto</dt><dd class="tot">${clp(m.monto)}</dd><dt>Fondo</dt><dd>${esc(m.fondo)}${m.tipo === 'traspaso' ? ' → ' + esc(m.fondo_destino || m.fondo) : ''}</dd>
+  <dt>Custodia</dt><dd>${esc(m.custodia || 'Sin custodia (historia)')}${m.tipo === 'traspaso' ? ' → ' + esc(m.custodia_destino || m.custodia) : ''}</dd><dt>Medio</dt><dd>${esc(MEDIOS[m.medio])}</dd>
+  <dt>Fecha del hecho</dt><dd>${fdate(m.fecha)}</dd><dt>Fecha de registro</dt><dd>${fts(m.registrado_at)} (servidor, hora de Chile)</dd>
+  ${m.persona ? `<dt>${m.tipo === 'ingreso' ? 'Pagador' : 'Beneficiario'}</dt><dd>${esc(m.persona)}</dd>` : ''}<dt>Glosa</dt><dd>${esc(m.glosa)}</dd>
+  <dt>Registró</dt><dd>${esc(m.registrado_por)}</dd>${m.aprobado_por ? `<dt>${m.estado === 'rechazado' ? 'Rechazó' : 'Aprobó'}</dt><dd>${esc(m.aprobador)} · ${fts(m.aprobado_at)}${m.nota_aprobacion ? ' · ' + esc(m.nota_aprobacion) : ''}</dd>` : ''}
+  ${a ? `<dt>Acuerdo</dt><dd>${esc(acuTxt(a))}</dd>` : ''}${m.corrige_id ? `<dt>Corrige a</dt><dd><button class="lnk" data-a="m" data-id="mov:${esc(m.corrige_id)}">${fol('M', S.movs.find(x => x.id === m.corrige_id)?.folio)}</button></dd>` : ''}
+  ${corr.length ? `<dt>Corregido por</dt><dd>${corr.map(x => `<button class="lnk" data-a="m" data-id="mov:${esc(x.id)}">${fol('M', x.folio)}</button>`).join(' ')}</dd>` : ''}
+  ${m.conteo_id ? `<dt>Conteo</dt><dd><button class="lnk" data-a="m" data-id="conteo:${esc(m.conteo_id)}">${fol('C', S.conteos.find(c => c.id === m.conteo_id)?.folio)}</button></dd>` : ''}
+  ${m.recibo_id && veAportes() ? `<dt>Recibo</dt><dd><button class="lnk" data-a="m" data-id="recibo:${esc(m.recibo_id)}">${fol('R', S.recibos.find(r => r.id === m.recibo_id)?.folio)}</button></dd>` : ''}
+  ${m.folio_original ? `<dt>Folio original</dt><dd>${esc(m.folio_original)}</dd>` : ''}
+  ${m.entrega_estado ? `<dt>Entrega</dt><dd>${m.entrega_estado === 'confirmada' ? `${tag('Confirmada', 't-ok')} ${esc({ usuario: 'con su usuario', firma: 'con firma en pantalla', foto: 'con foto del recibo firmado', enlace: 'con enlace a su teléfono' }[m.entrega_via])} · ${fts(m.entrega_confirmada_at)}` : tag('Por confirmar por quien recibe', 't-pe')}${m.entrega_nota ? ' · ' + esc(m.entrega_nota) : ''}</dd>` : ''}
+  ${m.justificacion ? `<dt>Justificación</dt><dd>${esc(m.justificacion)} (${esc(pname(m.justificado_por))})</dd>` : ''}
+  ${an.map(x => `<dt>Anulación</dt><dd>${est(x.estado)} ${esc(x.motivo)} · pidió ${esc(pname(x.solicitado_por))}${x.resuelto_por ? ' · resolvió ' + esc(pname(x.resuelto_por)) : ''}</dd>`).join('')}</dl>
+  <h3>Comprobantes</h3>${atts(adjDe('movimiento', m.id))}
+  ${obs.length ? `<h3>Observaciones</h3>${obs.map(o => `<p>${est(o.estado)} ${esc(o.texto)}</p>`).join('')}` : ''}
+  <div class="row no-print" style="margin-top:14px">
+   ${m.estado === 'por_aprobar' && has('aprobador') && m.created_by !== me().id ? `<button data-a="aprobar" data-id="${esc(m.id)}">Aprobar</button><button class="sec" data-a="m" data-id="rechazar:${esc(m.id)}">Rechazar</button>` : ''}
+   ${cuenta(m) && puedeEditar ? `<button class="sec" data-a="m" data-id="adjuntar:movimiento:${esc(m.id)}">Adjuntar comprobante</button>` : ''}
+   ${m.entrega_estado === 'por_confirmar' && cuenta(m) && m.persona_id === me().id ? `<button data-a="entrega-usuario" data-id="${esc(m.id)}">Confirmo que lo recibí</button>` : ''}
+   ${m.entrega_estado === 'por_confirmar' && cuenta(m) && has('tesorero', 'secretario') ? `<button class="sec" data-a="m" data-id="firma:${esc(m.id)}">Firma en pantalla</button><button class="sec" data-a="m" data-id="entrega-foto:${esc(m.id)}">Foto del recibo firmado</button><button class="sec" data-a="entrega-enlace" data-id="${esc(m.id)}">Enviar enlace a su teléfono</button>` : ''}
+   ${cuenta(m) && !m.acuerdo_id && m.tipo === 'egreso' && has('tesorero', 'secretario') ? `<button class="sec" data-a="m" data-id="asignar-acuerdo:${esc(m.id)}">Asignar acuerdo</button>` : ''}
+   ${cuenta(m) && !cerr && has('tesorero') && (!m.con_respaldo || m.entrega_estado === 'por_confirmar') && !m.justificacion ? `<button class="sec" data-a="m" data-id="justificar:${esc(m.id)}">Justificar pendiente</button>` : ''}
+   ${cuenta(m) && !cerr && m.origen === 'manual' && !anP && puedeEditar ? `<button class="warn" data-a="m" data-id="anular:movimiento:${esc(m.id)}">Pedir anulación</button>` : ''}
+   ${m.estado === 'anulado' && !cerr && puedeEditar && !corr.length ? `<button data-a="m" data-id="mov-nuevo:corrige:${esc(m.id)}">Registrar de nuevo</button>` : ''}
+   ${cerr && cuenta(m) && has('tesorero') ? `<button class="sec" data-a="m" data-id="mov-nuevo:ajuste:${esc(m.id)}">Registrar ajuste</button>` : ''}
+   ${has('revisor') ? `<button class="sec" data-a="m" data-id="obs-nueva:movimiento:${fol('M', m.folio)}">Observar</button>` : ''}</div>
+  ${cerr ? '<p class="small mut">Este mes está cerrado: el movimiento ya no cambia. Para corregir se registra un ajuste con fecha del mes abierto.</p>' : '<p class="small mut">El monto, la fecha y el fondo no se editan: para corregir, se anula (con aprobación de otra persona) y se registra de nuevo.</p>'}`;
+};
+
+MODALS['conteo-nuevo'] = (_, m) => {
+  m.form = true; const hubo = m.hubo !== false, dest = m.destino || 'general';
+  return `<h2>Contar ofrenda</h2><p class="small mut">Primer contador: ${esc(me().nombre)}. El segundo contador anota su propio conteo desde su usuario y debe coincidir.</p>
+  <form data-f="conteo"><div class="f2"><div><label>Fecha del culto</label><input type="date" name="fecha" value="${hoy()}" max="${hoy()}" required></div><div><label>Reunión</label>${sel('reunion', REUNIONES, REUNIONES[0])}</div></div>
+  <label class="chk"><input type="checkbox" name="hubo" ${hubo ? 'checked' : ''} data-dyn="hubo"> Hubo ofrenda</label>
+  ${hubo ? `<div class="f2"><div><label>Efectivo contado</label><input name="efectivo" inputmode="numeric" placeholder="0"></div><div><label>Transferencias recibidas</label><input name="transferencias" inputmode="numeric" placeholder="0"></div>
+  <div><label>Destino</label><select name="destino" data-dyn="destino">${opts(DESTINOS, dest)}</select></div>${dest !== 'general' ? `<div><label>${dest === 'pastoral' ? 'Pastor' : 'Destinatario'}</label>${sel('destinatario', personasOpts(p => p.tipo === 'persona'), '', 'Elige…', true)}</div>` : ''}</div>` : '<p class="small mut">Se registra igual, para que cada culto tenga su registro.</p>'}
+  <label>Observaciones</label><input name="obs" placeholder="Opcional">
+  <button style="margin-top:14px;width:100%">Guardar mi conteo</button></form>`;
+};
+MODALS['conteo'] = id => {
+  const c = S.conteos.find(x => x.id === id); if (!c) return null;
+  const ciego = c.estado === 'por_confirmar' && c.contador1_id !== me().id, movs = S.movs.filter(m => m.conteo_id === c.id);
+  const anP = S.anuls.find(a => a.entidad === 'conteo' && a.registro === c.id && a.estado === 'solicitada');
+  return `<h2>${fol('C', c.folio)} · ${esc(c.reunion)} ${fdate(c.fecha)}</h2><div class="row">${est(c.estado)}${c.tardio ? tag('Registro tardío', 't-pe') : ''}${!c.hubo_ofrenda ? tag('Sin ofrenda', 't-gr') : ''}</div>
+  <dl class="dl"><dt>Efectivo</dt><dd>${ciego ? '••• (oculto hasta que confirmes tu conteo)' : clp(c.efectivo)}</dd><dt>Transferencias</dt><dd>${ciego ? '•••' : clp(c.transferencias)}</dd>${!ciego ? `<dt>Total</dt><dd class="tot">${clp(+c.efectivo + +c.transferencias)}</dd>` : ''}
+  <dt>Destino</dt><dd>${esc(DESTINOS[c.destino])}${c.destinatario_id ? ' · ' + esc(pname(c.destinatario_id)) : ''}</dd><dt>Primer contador</dt><dd>${esc(pname(c.contador1_id))} · ${fts(c.contador1_at)}</dd>
+  <dt>Segundo contador</dt><dd>${c.contador2_id ? esc(pname(c.contador2_id)) + ' · ' + fts(c.contador2_at) : '—'}</dd><dt>Recibió (tesorero)</dt><dd>${c.recibido_por ? esc(pname(c.recibido_por)) + ' · ' + fts(c.recibido_at) : '—'}</dd>
+  <dt>Registrado</dt><dd>${fts(c.registrado_at)}</dd>${c.observaciones ? `<dt>Observaciones</dt><dd>${esc(c.observaciones)}</dd>` : ''}</dl>
+  ${c.estado === 'por_confirmar' && has('contador') && c.contador1_id !== me().id ? `<div class="card"><h3 style="margin-top:0">Tu conteo (segundo contador)</h3><form data-f="conteo-ok" data-id="${esc(c.id)}"><div class="f2"><div><label>Efectivo</label><input name="efectivo" inputmode="numeric" placeholder="0"></div><div><label>Transferencias</label><input name="transferencias" inputmode="numeric" placeholder="0"></div></div><button style="margin-top:10px">Confirmar conteo</button></form></div>` : ''}
+  ${c.estado === 'confirmado' && has('tesorero') ? `<div class="card"><h3 style="margin-top:0">Recibir el dinero</h3><form data-f="conteo-recibir" data-id="${esc(c.id)}"><div class="f2">${+c.efectivo ? `<div><label>Caja donde queda el efectivo</label>${sel('caja', custOpts(), '', 'Elige…', true)}</div>` : ''}${+c.transferencias ? `<div><label>Cuenta que recibió las transferencias</label>${sel('cuenta', custOpts(['cuenta_personal', 'cuenta_iglesia']), '', 'Elige…', true)}</div>` : ''}${c.destino !== 'general' ? `<div><label>Acuerdo que respalda la entrega</label>${sel('acuerdo', acuOpts(c.fecha), '', 'Elige…', true)}</div>` : ''}</div><button style="margin-top:10px">Confirmo que recibí el dinero</button></form></div>` : ''}
+  ${movs.length ? `<h3>Movimientos generados</h3>${movTable(movs)}` : ''}
+  <h3>Comprobantes de transferencias</h3>${atts(adjDe('conteo', c.id))}
+  <div class="row no-print" style="margin-top:12px">${c.estado !== 'anulado' && has('contador', 'tesorero') ? `<button class="sec" data-a="m" data-id="adjuntar:conteo:${esc(c.id)}">Adjuntar comprobante</button>` : ''}
+  ${c.estado === 'recibido' && has('tesorero') && !cerrado(c.fecha) ? `<button class="sec" data-a="m" data-id="gasto-dia:${esc(c.id)}">Registrar gasto pagado ese día</button>` : ''}
+  ${c.estado !== 'anulado' && !anP && !cerrado(c.fecha) && has('contador', 'tesorero') ? `<button class="warn" data-a="m" data-id="anular:conteo:${esc(c.id)}">Pedir anulación</button>` : ''}</div>`;
+};
+MODALS['gasto-dia'] = (id, m) => { const c = S.conteos.find(x => x.id === id); m.form = true; m.conteo = c; return `<h2>Gasto pagado con la ofrenda</h2><p class="small mut">${esc(c.reunion)} ${fdate(c.fecha)}. La ofrenda ya quedó completa como ingreso; el gasto va como egreso aparte, con su comprobante.</p>
+  <form data-f="gasto-dia" data-id="${esc(c.id)}"><div class="f2"><div><label>Categoría</label>${sel('categoria', S.cats.filter(x => x.tipo === 'egreso' && x.activo && !x.entrega).map(x => [x.id, x.nombre]), '', 'Elige…', true)}</div><div><label>Monto</label><input name="monto" inputmode="numeric" required></div><div><label>Pagado desde</label>${sel('custodia', custOpts(), '', 'Elige…', true)}</div><div><label>Beneficiario</label>${sel('persona', personasOpts(), '', 'Ninguno')}</div></div>
+  <label>Glosa</label><input name="glosa" required minlength="3">${fileIn('boleta')}<button style="margin-top:10px">Registrar egreso</button></form>`; };
+
+MODALS['recibo-nuevo'] = (_, m) => {
+  m.form = true; const pid = m.persona || '', comps = S.compromisos.filter(c => c.persona_id === pid && c.activo), clase = m.clase || (comps.length ? 'cuota' : 'aporte'), cp = comps.find(c => c.id === m.compromiso) || comps[0];
+  return `<h2>Emitir recibo · fondo del templo</h2><form data-f="recibo"><label>Persona</label>${sel('persona', personasOpts(p => p.tipo === 'persona' && p.consentimiento), pid, 'Elige…', true).replace('<select', '<select data-dyn="persona"')}
+  <p class="small mut">Solo aparecen personas con consentimiento registrado. <button class="lnk" type="button" data-a="m" data-id="persona-nueva">Agregar persona</button></p>
+  <div class="f2"><div><label>Concepto</label><select name="clase" data-dyn="clase">${opts({ cuota: 'Cuota del compromiso', aporte: 'Aporte voluntario' }, clase)}</select></div>
+  ${clase === 'cuota' ? `<div><label>Compromiso</label>${sel('compromiso', comps.map(c => [c.id, `${clp(c.cuota)} ${PERIODIC[c.periodicidad].toLowerCase()} desde ${fdate(c.inicio)}`]), cp?.id, comps.length ? null : 'Sin compromisos', true)}</div><div><label>Mes de la cuota</label><input type="month" name="periodo" value="${hoy().slice(0, 7)}" required></div>` : ''}
+  <div><label>Monto</label><input name="monto" inputmode="numeric" required value="${clase === 'cuota' && cp ? cp.cuota : ''}"></div><div><label>Medio de pago</label><select name="medio" data-dyn="medio">${opts(MEDIOS, m.medio || 'efectivo')}</select></div>
+  <div><label>Dónde queda el dinero</label>${sel('custodia', custOpts(), '', 'Elige…', true)}</div><div><label>Fecha</label><input type="date" name="fecha" value="${hoy()}" max="${hoy()}"></div></div>
+  ${(m.medio || 'efectivo') !== 'efectivo' ? fileIn('comprobante_transferencia', false) : ''}
+  <button style="margin-top:14px;width:100%">Emitir recibo</button></form>`;
+};
+MODALS['recibo'] = (id, m) => {
+  const r = S.recibos.find(x => x.id === id) || m.temp; if (!r) return null;
+  const p = S.personas.find(x => x.id === r.persona_id), url = verUrl(r.codigo), anP = S.anuls.find(a => a.entidad === 'recibo' && a.registro === r.id && a.estado === 'solicitada');
+  const texto = `${S.cfg.iglesia}: recibo ${fol('R', r.folio)} por ${clp(r.monto)} (${r.clase === 'cuota' ? 'cuota ' + fmes(r.periodo_cuota) : 'aporte'}) del ${fdate(r.fecha)}. Verifícalo en ${url}`;
+  const tel = (p?.telefono || '').replace(/\D/g, ''), wa = tel ? `https://wa.me/${tel.length === 9 ? '56' + tel : tel}?text=${encodeURIComponent(texto)}` : `https://wa.me/?text=${encodeURIComponent(texto)}`;
+  return `<div class="recibo"><div class="row sp"><h2 style="margin:0">Recibo ${fol('R', r.folio)}</h2>${est(r.estado || 'vigente')}</div><p class="mut">${esc(S.cfg.iglesia)}${S.cfg.rut ? ' · RUT ' + esc(S.cfg.rut) : ''} · Fondo compra del templo</p>
+  <dl class="dl"><dt>Recibí de</dt><dd><b>${esc(p?.nombre || '')}</b></dd><dt>Concepto</dt><dd>${r.clase === 'cuota' ? 'Cuota ' + esc(fmes(r.periodo_cuota)) : 'Aporte voluntario'}</dd><dt>Monto</dt><dd class="tot">${clp(r.monto)}</dd><dt>Medio</dt><dd>${esc(MEDIOS[r.medio])}</dd><dt>Fecha</dt><dd>${fdate(r.fecha)}</dd>
+  <dt>Recibió</dt><dd>${esc(pname(r.receptor_id))}</dd><dt>Registrado</dt><dd>${fts(r.registrado_at)}</dd><dt>Código</dt><dd><code>${esc(r.codigo)}</code></dd><dt>Verificar</dt><dd class="small">${esc(url)}</dd></dl></div>
+  ${r.id ? `<h3 class="no-print">Comprobante</h3><div class="no-print">${atts(adjDe('recibo', r.id))}</div>` : ''}
+  <div class="row no-print" style="margin-top:12px"><a class="btn" href="${esc(wa)}" target="_blank" rel="noopener" data-enviado="${esc(r.id || '')}">Enviar por WhatsApp</a>${p?.email ? `<a class="btn sec" href="mailto:${esc(p.email)}?subject=${encodeURIComponent('Recibo ' + fol('R', r.folio))}&body=${encodeURIComponent(texto)}" data-enviado="${esc(r.id || '')}">Enviar por correo</a>` : ''}<button class="sec" data-a="imprimir">Imprimir</button>
+  ${r.id && r.estado === 'vigente' && has('receptor', 'tesorero') ? `<button class="sec" data-a="m" data-id="adjuntar:recibo:${esc(r.id)}">Adjuntar comprobante</button>${!anP && !cerrado(r.fecha) ? `<button class="warn" data-a="m" data-id="anular:recibo:${esc(r.id)}">Pedir anulación</button>` : ''}` : ''}</div>
+  ${r.enviado_at ? `<p class="small mut">Enviado ${fts(r.enviado_at)}</p>` : ''}`;
+};
+const verUrl = cod => (S.cfg.url_publica || (location.origin + location.pathname)).replace(/#.*$/, '').replace(/\/?$/, '/') + '#v=' + cod;
+
+MODALS['anular'] = (arg, m) => { const [ent, id] = arg.split(':'); m.form = true; return `<h2>Pedir anulación</h2><p>La anulación la aprueba otra persona (un aprobador). El registro queda visible, marcado como anulado.</p><form data-f="anular" data-id="${esc(arg)}"><label>Motivo</label><textarea name="motivo" required minlength="5"></textarea><button class="warn" style="margin-top:10px">Enviar solicitud</button></form>`; };
+MODALS['anul-no'] = (id, m) => { m.form = true; return `<h2>Rechazar anulación</h2><form data-f="anul-no" data-id="${esc(id)}"><label>Motivo del rechazo</label><textarea name="nota" required minlength="5"></textarea><button style="margin-top:10px">Rechazar</button></form>`; };
+MODALS['rechazar'] = (id, m) => { m.form = true; return `<h2>Rechazar movimiento</h2><form data-f="rechazar" data-id="${esc(id)}"><label>Motivo</label><textarea name="nota" required minlength="5"></textarea><button style="margin-top:10px">Rechazar</button></form>`; };
+MODALS['justificar'] = (id, m) => { m.form = true; return `<h2>Justificar pendiente</h2><p class="small mut">La justificación queda en el cierre del mes, a la vista de la comisión revisora.</p><form data-f="justificar" data-id="${esc(id)}"><label>Justificación</label><textarea name="t" required minlength="10"></textarea><button style="margin-top:10px">Guardar</button></form>`; };
+MODALS['asignar-acuerdo'] = (id, m) => { const mv = S.movs.find(x => x.id === id); m.form = true; return `<h2>Asignar acuerdo</h2><form data-f="asignar-acuerdo" data-id="${esc(id)}"><label>Acuerdo vigente</label>${sel('acuerdo', acuOpts(mv.fecha), '', 'Elige…', true)}<button style="margin-top:10px">Asignar</button></form>`; };
+MODALS['adjuntar'] = (arg, m) => { const [ent, id] = arg.split(':'); m.form = true; return `<h2>Adjuntar</h2><p class="small mut">Los adjuntos no se reemplazan: si hay un error, se agrega otro. Se guarda la huella digital del archivo y la hora de carga.</p><form data-f="adjuntar" data-id="${esc(arg)}">${fileIn(ent === 'acuerdo' ? 'acta' : ent === 'obligacion' ? 'certificado' : ent === 'conteo' || ent === 'recibo' ? 'comprobante_transferencia' : 'boleta')}<button style="margin-top:10px">Subir</button></form>`; };
+MODALS['entrega-foto'] = (id, m) => { m.form = true; return `<h2>Foto del recibo firmado</h2><form data-f="entrega-foto" data-id="${esc(id)}">${fileIn('recibo_firmado', false)}<label>Nota (por ejemplo, si lo llevó otra persona)</label><input name="nota"><button style="margin-top:10px">Confirmar entrega</button></form>`; };
+MODALS['firma'] = (id, m) => { m.form = true; const mv = S.movs.find(x => x.id === id); return `<h2>Firma de quien recibe</h2><p>${esc(mv.persona)} recibe ${clp(mv.monto)}: ${esc(mv.glosa)}</p><canvas id="firma" width="640" height="240" class="firma"></canvas><div class="row" style="margin-top:8px"><button class="sec" type="button" data-a="firma-borrar">Borrar</button><button type="button" data-a="firma-ok" data-id="${esc(id)}">Confirmar entrega</button></div>`; };
+
+MODALS['persona-nueva'] = (_, m) => personaForm(null, m);
+MODALS['persona'] = (id, m) => {
+  const p = S.personas.find(x => x.id === id); if (!p) return null;
+  if (m.editar) return personaForm(p, m);
+  const comps = S.compromisos.filter(c => c.persona_id === p.id);
+  return `<h2>${esc(p.nombre)}</h2><div class="row">${p.directorio ? tag('Integra el directorio', 't-pe') : ''}${p.familiar_directorio ? tag('Familiar de directorio', 't-pe') : ''}${p.anonimizado ? tag('Datos retirados', 't-gr') : ''}</div>
+  <dl class="dl"><dt>Tipo</dt><dd>${p.tipo === 'entidad' ? 'Empresa o entidad' : 'Persona'}</dd><dt>Correo</dt><dd>${esc(p.email || '')}</dd><dt>Teléfono</dt><dd>${esc(p.telefono || '')}</dd>${p.rut ? `<dt>RUT</dt><dd>${esc(p.rut)}</dd>` : ''}<dt>Cargo</dt><dd>${esc(p.cargo || '')}</dd>
+  ${p.familia_id ? `<dt>Grupo familiar de</dt><dd>${esc(pname(p.familia_id))}</dd>` : ''}${S.personas.filter(x => x.familia_id === p.id).length ? `<dt>Familiares</dt><dd>${S.personas.filter(x => x.familia_id === p.id).map(x => esc(x.nombre)).join(', ')}</dd>` : ''}
+  <dt>Consentimiento</dt><dd>${p.consentimiento ? fdate(p.consentimiento_fecha) + (p.consentimiento_medio ? ' · ' + esc(p.consentimiento_medio) : '') : (p.tipo === 'entidad' ? 'No aplica' : esc(p.consentimiento_medio || 'No'))}</dd>
+  <dt>Roles</dt><dd>${esc(p.roles.map(r => ROLES[r]).join(', ') || 'Sin acceso')}${p.tope_aprobacion != null ? ' · tope ' + clp(p.tope_aprobacion) : ''}</dd><dt>Usuario</dt><dd>${p.user_id ? 'Vinculado' : 'Sin usuario'}</dd></dl>
+  ${veAportes() && p.tipo === 'persona' ? `<h3>Compromisos con el fondo del templo</h3>${tbl(['$Cuota', 'Periodicidad', 'Desde', 'Hasta', ''], comps.map(c => ({ cells: [clp(c.cuota), PERIODIC[c.periodicidad], fdate(c.inicio), c.fin ? fdate(c.fin) : '', c.activo && has('tesorero', 'receptor') ? `<button class="lnk" data-a="comp-fin" data-id="${esc(c.id)}">Terminar</button>` : tag('Terminado', 't-gr')] })), 'Sin compromisos.')}
+   <div class="row" style="margin-top:8px">${has('tesorero', 'receptor') && p.consentimiento ? `<button class="sec" data-a="m" data-id="compromiso:${esc(p.id)}">Agregar compromiso</button>` : ''}<button class="sec" data-a="estado-cuenta" data-id="${esc(p.id)}">Estado de cuenta</button></div><div id="ec"></div>` : ''}
+  <div class="row no-print" style="margin-top:16px">${!p.anonimizado && has('admin', 'tesorero', 'receptor', 'secretario') ? `<button class="sec" data-a="persona-editar" data-id="${esc(p.id)}">Editar ficha</button>` : ''}${!p.anonimizado && has('admin') ? `<button class="sec" data-a="m" data-id="roles:${esc(p.id)}">Roles y acceso</button>` : ''}${!p.anonimizado && has('admin', 'tesorero') ? `<button class="warn" data-a="m" data-id="anonimizar:${esc(p.id)}">Retirar datos</button>` : ''}</div>`;
+};
+function personaForm(p, m) {
+  m.form = true; const t = m.tipoP || p?.tipo || 'persona';
+  return `<h2>${p ? 'Editar ficha' : 'Agregar persona'}</h2><form data-f="persona" data-id="${esc(p?.id || '')}">
+  <div class="f2"><div><label>Tipo</label><select name="tipo" data-dyn="tipoP">${opts({ persona: 'Persona', entidad: 'Empresa o entidad' }, t)}</select></div><div><label>Nombre</label><input name="nombre" required value="${esc(p?.nombre || '')}"></div>
+  <div><label>Correo (necesario si tendrá usuario)</label><input type="email" name="email" value="${esc(p?.email || '')}"></div><div><label>Teléfono</label><input name="telefono" inputmode="tel" value="${esc(p?.telefono || '')}" placeholder="9 1234 5678"></div>
+  <div><label>Cargo</label><input name="cargo" value="${esc(p?.cargo || '')}"></div><div><label>RUT (solo si un trámite lo exige)</label><input name="rut" value="${esc(p?.rut || '')}"></div></div>
+  ${t === 'persona' ? `<label class="chk"><input type="checkbox" name="directorio" ${p?.directorio ? 'checked' : ''}> Integra el directorio</label><label class="chk"><input type="checkbox" name="familiar" ${p?.familiar_directorio ? 'checked' : ''}> Es familiar directo de alguien del directorio</label>
+  <label>Grupo familiar (misma familia que)</label>${sel('familia', personasOpts(x => x.tipo === 'persona' && x.id !== p?.id), p?.familia_id || '', 'Ninguno')}
+  <fieldset class="fs"><legend>Consentimiento (Ley 19.628)</legend><label class="chk"><input type="checkbox" name="consent" ${p?.consentimiento ? 'checked' : ''} required> La persona autorizó registrar sus datos y aportes</label><div class="f2"><div><label>Fecha</label><input type="date" name="consent_fecha" value="${esc(p?.consentimiento_fecha || hoy())}"></div><div><label>Cómo lo dio</label><input name="consent_medio" value="${esc(p?.consentimiento_medio || '')}" placeholder="Formulario firmado, correo…"></div></div></fieldset>` : ''}
+  ${p ? `<label class="chk"><input type="checkbox" name="activo" ${p.activo ? 'checked' : ''}> Activa</label>` : ''}<button style="margin-top:12px">Guardar</button></form>`;
+}
+MODALS['roles'] = (id, m) => { const p = S.personas.find(x => x.id === id); m.form = true; return `<h2>Roles de ${esc(p.nombre)}</h2><p class="small mut">Para entrar, la persona debe tener una cuenta creada con su correo (${esc(p.email || 'sin correo')}). Los cambios de permisos quedan en la bitácora.</p><form data-f="roles" data-id="${esc(id)}">${Object.entries(ROLES).map(([k, n]) => `<label class="chk"><input type="checkbox" name="r" value="${k}" ${p.roles.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}<label>Tope de aprobación (vacío = sin tope)</label><input name="tope" inputmode="numeric" value="${p.tope_aprobacion ?? ''}"><button style="margin-top:12px">Guardar</button></form>`; };
+MODALS['anonimizar'] = (id, m) => { m.form = true; return `<h2>Retirar datos de la persona</h2><p>Atiende la solicitud de retirar sus datos sin romper la regla de no borrar: los montos quedan en el libro y se elimina el vínculo con la persona (nombre, contacto y RUT). No se puede deshacer.</p><form data-f="anonimizar" data-id="${esc(id)}"><label>Motivo y fecha de la solicitud</label><textarea name="motivo" required minlength="5"></textarea><button class="warn" style="margin-top:10px">Retirar datos</button></form>`; };
+MODALS['compromiso'] = (pid, m) => { m.form = true; return `<h2>Compromiso con el fondo del templo</h2><p>${esc(pname(pid))}</p><form data-f="compromiso" data-id="${esc(pid)}"><div class="f2"><div><label>Cuota pactada</label><input name="cuota" inputmode="numeric" required></div><div><label>Periodicidad</label>${sel('periodicidad', PERIODIC, 'mensual')}</div><div><label>Desde</label><input type="date" name="inicio" value="${hoy().slice(0, 8)}01" required></div><div><label>Hasta (opcional)</label><input type="date" name="fin"></div></div><button style="margin-top:10px">Guardar</button></form>`; };
+
+MODALS['acuerdo-nuevo'] = (_, m) => { m.form = true; return `<h2>Registrar acuerdo</h2><form data-f="acuerdo"><div class="f2"><div><label>Fecha</label><input type="date" name="fecha" required max="${hoy()}"></div><div><label>Órgano</label>${sel('organo', { directorio: 'Directorio', asamblea: 'Asamblea' }, 'directorio')}</div><div><label>Acta o número</label><input name="numero"></div><div><label>Vigente hasta (opcional)</label><input type="date" name="hasta"></div></div><label>Materia</label><textarea name="materia" required minlength="5" placeholder="Por ejemplo: la ofrenda del primer domingo de cada mes se entrega al pastor."></textarea>${fileIn('acta', false)}<button style="margin-top:10px">Guardar</button></form>`; };
+MODALS['oblig-nueva'] = (_, m) => { m.form = true; return `<h2>Agregar obligación</h2><form data-f="oblig"><div class="f2"><div><label>Tipo</label>${sel('tipo', { hipoteca: 'Hipoteca', prestamo: 'Préstamo', otra: 'Otra' }, 'hipoteca')}</div><div><label>Nombre público</label><input name="nombre" required placeholder="Hipoteca del templo"></div><div><label>Acreedor</label><input name="acreedor" required></div><div><label>Acreedor es una persona de la lista (préstamo interno)</label>${sel('persona', personasOpts(), '', 'No')}</div><div><label>Documento que la origina</label><input name="documento" placeholder="Escritura, pagaré…"></div><div><label>Fondo</label>${sel('fondo', S.fondos.map(f => [f.id, f.nombre]), S.fondos.find(f => f.clave === 'templo')?.id)}</div><div><label>Monto adeudado</label><input name="monto" inputmode="numeric" required></div><div><label>Desde</label><input type="date" name="inicio" required></div><div><label>Día de pago</label><input name="dia" inputmode="numeric" value="5"></div></div><button style="margin-top:10px">Guardar</button></form>`; };
+MODALS['cuotas'] = (id, m) => { m.form = true; return `<h2>Calendario de cuotas</h2><p class="small mut">Pega la tabla de desarrollo (una cuota por línea: número; vencimiento DD-MM-AAAA; monto; capital) o genera cuotas iguales. Las cuotas cargadas no se editan.</p><form data-f="cuotas" data-id="${esc(id)}"><label>Tabla pegada</label><textarea name="tabla" placeholder="1;05-01-2027;350000;210000"></textarea><p class="small mut">O genera cuotas iguales:</p><div class="f2"><div><label>Cantidad</label><input name="n" inputmode="numeric"></div><div><label>Primer vencimiento</label><input type="date" name="primero"></div><div><label>Monto de cada cuota</label><input name="monto" inputmode="numeric"></div><div><label>Capital de cada cuota</label><input name="capital" inputmode="numeric" placeholder="Igual al monto"></div></div><button style="margin-top:10px">Cargar</button></form>`; };
+MODALS['arqueo-nuevo'] = (_, m) => { m.form = true; const c = m.cust; return `<h2>Registrar arqueo</h2><p class="small mut">Cuenta el efectivo (o anota el saldo de la cuenta) junto a otra persona. Ella confirma desde su usuario.</p><form data-f="arqueo"><div class="f2"><div><label>Custodia</label><select name="custodia" data-dyn="cust" required>${opts(custOpts(), c, 'Elige…')}</select></div><div><label>Fecha</label><input type="date" name="fecha" value="${hoy()}" max="${hoy()}"></div><div><label>Monto contado</label><input name="contado" inputmode="numeric" required></div></div>${c ? `<p>Saldo calculado al día de hoy: <b>${sclp(saldo(a => a.cust === +c, hoy()))}</b></p>` : ''}<label>Nota</label><input name="nota"><button style="margin-top:10px">Registrar</button></form>`; };
+MODALS['suma'] = arg => {
+  const [f, c] = arg.split(':'), fid = f ? +f : null, cid = c ? +c : null, h = S.saldoF;
+  const l = asientos().filter(a => (fid == null || a.fondo === fid) && (cid == null || a.cust === cid) && a.m.fecha <= h).sort((a, b) => a.m.fecha.localeCompare(b.m.fecha) || a.m.folio - b.m.folio);
+  let acc = 0; const rows = l.map(a => { acc += a.imp; return { attrs: `class="clk" data-a="m" data-id="mov:${esc(a.m.id)}"`, cells: [fol('M', a.m.folio), fdate(a.m.fecha), esc(a.m.categoria || TIPOS[a.m.tipo]) + `<div class="small mut">${esc(a.m.glosa)}</div>`, a.m.con_respaldo || !['ingreso', 'egreso'].includes(a.m.tipo) ? '' : tag('Sin comprobante', 't-pe'), sclp(a.imp), sclp(acc)] }; });
+  return `<h2>${fid ? esc(fname(fid)) : 'Todos los fondos'} · ${cid ? esc(cname(cid)) : 'todas las custodias'}</h2><p class="mut">Saldo al ${fdate(h)}: <b>${sclp(acc)}</b> = suma de ${l.length} movimientos. Toca uno para ver su comprobante.</p>${tbl(['Folio', 'Fecha', 'Concepto', '', '$Importe', '$Acumulado'], rows)}`;
+};
+MODALS['obs-nueva'] = (arg, m) => { const [ent, ref] = (arg || '').split(':'); m.form = true; return `<h2>Nueva observación</h2><form data-f="obs"><div class="f2"><div><label>Sobre</label>${sel('entidad', { movimiento: 'Un movimiento', periodo: 'Un mes', fondo: 'Un fondo', recibo: 'Un recibo', conteo: 'Un conteo', general: 'General' }, ent || 'movimiento')}</div><div><label>Referencia</label><input name="ref" value="${esc(ref || '')}" placeholder="M-00012, 2026-11, General…"></div><div><label>Prioridad</label>${sel('prioridad', { alta: 'Alta', media: 'Media', baja: 'Baja' }, 'media')}</div><div><label>Responsable</label>${sel('responsable', personasOpts(p => p.roles.length), '', 'Sin asignar')}</div><div><label>Fecha límite</label><input type="date" name="limite"></div></div><label>Observación</label><textarea name="texto" required minlength="5"></textarea><button style="margin-top:10px">Guardar</button></form>`; };
+MODALS['obs'] = (id, m) => { const o = S.obs.find(x => x.id === id); if (!o) return null; m.form = true; const rs = S.resp.filter(r => r.observacion_id === id);
+  return `<h2>Observación</h2><div class="row">${est(o.estado)}${tag('Prioridad ' + o.prioridad)}</div><dl class="dl"><dt>Sobre</dt><dd>${esc(o.entidad)} ${esc(o.referencia || '')}</dd><dt>Escribió</dt><dd>${esc(pname(o.created_by))} · ${fts(o.created_at)}</dd>${o.responsable_id ? `<dt>Responsable</dt><dd>${esc(pname(o.responsable_id))}</dd>` : ''}${o.fecha_limite ? `<dt>Fecha límite</dt><dd>${fdate(o.fecha_limite)}</dd>` : ''}</dl><p>${esc(o.texto)}</p>
+  <h3>Historial</h3>${rs.length ? rs.map(r => `<div class="card" style="margin-bottom:8px"><div class="small mut">${esc(pname(r.autor_id))} · ${fts(r.created_at)}${r.estado_nuevo ? ' · cambió a ' + esc(EST[r.estado_nuevo][0]) : ''}</div>${esc(r.texto)}</div>`).join('') : '<p class="mut">Sin respuestas.</p>'}
+  ${has('revisor', 'tesorero', 'secretario', 'aprobador', 'receptor') ? `<form data-f="obs-resp" data-id="${esc(id)}"><label>Respuesta</label><textarea name="texto" required></textarea>${has('revisor') ? `<label>Cambiar estado</label>${sel('estado', { pendiente: 'Pendiente', aclarada: 'Aclarada', por_ajustar: 'Por ajustar' }, '', 'Sin cambio')}` : ''}<button style="margin-top:10px">Responder</button></form>` : ''}`; };
+MODALS['custodia'] = (id, m) => { const c = S.custodias.find(x => x.id === +id); m.form = true; return `<h2>${c ? 'Editar' : 'Agregar'} custodia</h2><form data-f="custodia" data-id="${esc(id || '')}"><label>Nombre</label><input name="nombre" required value="${esc(c?.nombre || '')}" placeholder="Caja tesorería, Cuenta RUT de…"><label>Tipo</label>${sel('tipo', CUSTODIA_T, c?.tipo || 'caja')}<label>Responsable</label>${sel('responsable', personasOpts(p => p.tipo === 'persona'), c?.responsable_id || '', 'Ninguno')}<label>Notas</label><input name="notas" value="${esc(c?.notas || '')}">${c ? `<label class="chk"><input type="checkbox" name="activo" ${c.activo ? 'checked' : ''}> Activa</label>` : ''}<button style="margin-top:10px">Guardar</button></form>`; };
+MODALS['fondo'] = (id, m) => { const f = S.fondos.find(x => x.id === +id); m.form = true; return `<h2>${f ? 'Editar' : 'Agregar'} fondo</h2><form data-f="fondo" data-id="${esc(id || '')}"><label>Nombre</label><input name="nombre" required value="${esc(f?.nombre || '')}"><label class="chk"><input type="checkbox" name="sec" ${f?.permite_secretario ? 'checked' : ''}> El secretario registra este fondo</label>${f ? `<label class="chk"><input type="checkbox" name="activo" ${f.activo ? 'checked' : ''}> Activo</label>` : ''}<button style="margin-top:10px">Guardar</button></form>`; };
+MODALS['categoria'] = (id, m) => { const c = S.cats.find(x => x.id === +id); m.form = true; return `<h2>${c ? 'Editar' : 'Agregar'} categoría</h2><form data-f="categoria" data-id="${esc(id || '')}">${c ? '' : `<label>Tipo</label>${sel('tipo', { ingreso: 'Ingreso', egreso: 'Egreso' }, 'egreso')}`}<label>Nombre</label><input name="nombre" required value="${esc(c?.nombre || '')}"><label class="chk"><input type="checkbox" name="entrega" ${c?.entrega ? 'checked' : ''}> Entrega con destinatario (pide acuerdo y confirmación de quien recibe)</label><label class="chk"><input type="checkbox" name="renta" ${c?.posible_renta ? 'checked' : ''}> Posible renta (revisar con el contador)</label>${c ? `<label class="chk"><input type="checkbox" name="activo" ${c.activo ? 'checked' : ''}> Activa</label>` : ''}<button style="margin-top:10px">Guardar</button></form>`; };
+MODALS['apertura'] = (_, m) => { m.form = true; return `<h2>Saldo de apertura</h2><p class="small mut">Según el acta de traspaso de tesorería, por fondo y custodia. Fecha anterior al inicio del registro oficial (${fdate(S.cfg.fecha_inicio)}).</p><form data-f="apertura"><div class="f2"><div><label>Fondo</label>${sel('fondo', S.fondos.map(f => [f.id, f.nombre]))}</div><div><label>Custodia</label>${sel('custodia', custOpts(), '', 'Elige…', true)}</div><div><label>Monto (negativo si es deuda)</label><input name="monto" inputmode="numeric" required></div><div><label>Fecha</label><input type="date" name="fecha" required value="${S.cfg.fecha_inicio ? addDays(S.cfg.fecha_inicio, -1) : ''}"></div></div><button style="margin-top:10px">Cargar</button></form>`; };
+MODALS['historia'] = (_, m) => { m.form = true; return `<h2>Importar historia</h2><p class="small mut">Archivo CSV o Excel con columnas: fecha, fondo, tipo (ingreso o egreso), categoria, monto, glosa, medio, custodia, folio_original. Se marcan como importados y no se editan. Volver a importar la misma fila no la duplica.</p><form data-f="historia"><input type="file" name="f" accept=".csv,.xlsx,.xls,text/csv" required><button style="margin-top:10px">Importar</button></form><div id="hist-res"></div>`; };
+MODALS['cartola-imp'] = (_, m) => { m.form = true; return `<h2>Importar cartola</h2><form data-f="cartola"><label>Cuenta</label>${sel('custodia', custOpts(['cuenta_iglesia', 'cuenta_personal']), '', 'Elige…', true)}<label>Archivo del banco (CSV o Excel)</label><input type="file" name="f" accept=".csv,.xlsx,.xls,text/csv" required><button style="margin-top:10px">Importar</button></form>`; };
+MODALS['ignorar'] = (id, m) => { m.form = true; return `<h2>Ignorar línea</h2><form data-f="ignorar" data-id="${esc(id)}"><label>Motivo</label><input name="nota" required minlength="5"><button style="margin-top:10px">Ignorar</button></form>`; };
+MODALS['mfa'] = (_, m) => { m.form = true; return `<h2>Activar segundo factor</h2><p>Escanea el código con tu aplicación de autenticación y escribe el código de 6 dígitos que muestra.</p>${m.qr ? `<img src="${esc(m.qr)}" alt="Código QR para la aplicación" style="width:200px;height:200px;background:#fff;border-radius:8px">` : ''}${m.secret ? `<p class="small">Clave manual: <code>${esc(m.secret)}</code></p>` : ''}<form data-f="mfa-enroll"><label>Código</label><input name="c" inputmode="numeric" pattern="\\d{6}" required><button style="margin-top:10px">Verificar y activar</button></form>`; };
+
+/* ---------- firma en pantalla ---------- */
+function iniciarFirma() {
+  const c = $('#firma'); if (!c) return; const x = c.getContext('2d'); x.lineWidth = 3; x.lineCap = 'round'; x.strokeStyle = '#10201c'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); c.dataset.vacia = '1';
+  let on = false; const pos = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); x.beginPath(); x.moveTo(...pos(e)); };
+  c.onpointermove = e => { if (!on) return; x.lineTo(...pos(e)); x.stroke(); c.dataset.vacia = ''; };
+  c.onpointerup = () => { on = false; };
 }
 
-MODALS.acta = id => {
-  const a = S.actas.find(x => x.id === id); if (!a) return null; const f = S.firmas.filter(x => x.acta_id === id), p = me(), mine = f.some(x => x.persona_id === p.id);
-  const canSign = (has('contador') || isT()) && !mine && a.estado === 'borrador', papel = isT() && a.estado === 'borrador', den = a.denominaciones || {};
-  return `<h2>Acta N° ${a.numero} · ${esc(a.culto)}</h2><p class="mut">${fdate(a.fecha)} · ${est(a.estado)} ${a.revisado_por ? tag('Revisada por ' + pname(a.revisado_por), 't-ok') : ''}</p>
- <div class="row sp"><span>Total contado</span><span class="tot">${clp(a.total)}</span></div>
- <table style="margin:10px 0"><tbody>${DENOM.filter(d => +den[d]).map(d => `<tr><td>${clp(d)} × ${+den[d]}</td><td class="n">${clp(d * den[d])}</td></tr>`).join('')}<tr><td>Diezmos</td><td class="n">${clp(a.diezmos)}</td></tr><tr><td>Ofrenda general</td><td class="n">${clp(a.ofrenda)}</td></tr>${+a.especial ? `<tr><td>Ofrenda especial${a.especial_motivo ? ' · ' + esc(a.especial_motivo) : ''}</td><td class="n">${clp(a.especial)}</td></tr>` : ''}</tbody></table>
- ${a.observaciones ? `<p><b>Observaciones:</b> ${esc(a.observaciones)}</p>` : ''}
- <h3>Firmas</h3><div class="sig">${[0, 1].map(i => f[i] ? `<div class="s done"><b>${esc(pname(f[i].persona_id))}</b><div class="small mut">${f[i].via === 'papel' ? 'Firma en papel registrada por ' + esc(pname(f[i].registrado_por)) : 'Firmó con su usuario'} · ${fts(f[i].firmado_at)}</div></div>` : `<div class="s mut">Contador ${i + 1}: pendiente</div>`).join('')}</div>
- <div class="row" style="margin-top:12px">${canSign ? `<button data-a="firmar" data-id="${esc(a.id)}">Firmar como contador</button>` : ''}${papel ? `<button class="sec" data-a="papel" data-id="${esc(a.id)}">Registrar firma en papel</button>` : ''}</div>
- <h3>Respaldos del conteo</h3>${atts(adjDe('acta', a.id))}<form data-f="adj" data-id="acta|${esc(a.id)}" class="row">${fileIn()}<button class="sec">Subir</button></form>
- ${a.estado === 'depositada' ? `<h3>Depósito</h3><dl class="dl"><dt>Fecha</dt><dd>${fdate(a.deposito_fecha)}</dd><dt>Monto</dt><dd>${clp(a.deposito_monto)}${+a.deposito_monto !== +a.total ? ' <b style="color:var(--co2)">difiere del conteo</b>' : ''}</dd><dt>Comprobante</dt><dd>${esc(a.deposito_comprobante || '—')}</dd><dt>Registró</dt><dd>${esc(pname(a.depositado_por))} · ${fts(a.depositado_at)}</dd></dl>${atts(adjDe('deposito', a.id))}${isT() ? `<form data-f="adj" data-id="deposito|${esc(a.id)}" class="row">${fileIn('adj', 'Comprobante de depósito')}<button class="sec">Subir</button></form>` : ''}` : ''}
- ${a.estado === 'firmada' && isT() ? `<h3>Registrar depósito</h3><form data-f="dep" data-id="${esc(a.id)}"><div class="f2"><div><label for="dfe">Fecha del depósito</label><input type="date" id="dfe" name="fecha" value="${hoy()}" max="${hoy()}" required></div><div><label for="dmo">Monto depositado</label><input id="dmo" name="monto" inputmode="numeric" value="${a.total}" required></div><div><label for="dre">N° de comprobante</label><input id="dre" name="ref"></div></div>${fileIn('adj', 'Foto del comprobante')}<button style="margin-top:12px">Registrar depósito y crear ingresos</button></form>` : ''}
- ${a.estado !== 'borrador' && !a.revisado_por && has('revisor') ? `<div class="row" style="margin-top:14px"><button class="sec" data-a="revisar" data-id="${esc(a.id)}">Marcar como revisada</button></div>` : ''}
- <p class="small mut" style="margin-top:18px">Creada por ${esc(pname(a.created_by))} · ${fts(a.created_at)}</p>`;
+/* ---------- formularios dinámicos ---------- */
+function formDinamico() {
+  const f = $('#md form'); if (!f || !S.modal) return;
+  const p = f.querySelector('[name=persona]'), av = $('#aviso-persona');
+  if (p && av) { const upd = () => { const x = S.personas.find(y => y.id === p.value); av.textContent = x && (x.directorio || x.familiar_directorio) ? 'Esta persona integra el directorio o es familiar directo: el pago necesita el acuerdo que lo respalda y la aprobación de otra persona.' : ''; }; p.onchange = upd; upd(); }
+}
+const NO_RESTAURAR = { persona: ['clase', 'compromiso', 'monto', 'periodo'], clase: ['monto', 'compromiso'], tipo: ['categoria', 'persona'], cust: [] };
+function rehacerModal(cambios) { const vals = Object.fromEntries(new FormData($('#md form'))); Object.keys(cambios).forEach(k => (NO_RESTAURAR[k] || []).forEach(x => delete vals[x])); Object.assign(S.modal, cambios); renderModal(true); const f = $('#md form'); if (!f) return; for (const [k, v] of Object.entries(vals)) { const el = f.elements[k]; if (el && v !== '' && el.type !== 'file' && el.type !== 'radio' && el.type !== 'checkbox' && !(k in cambios)) el.value = v; } }
+
+/* =========================== acciones =========================== */
+const A = {};
+A.close = closeM;
+A.m = arg => { const i = arg.indexOf(':'); const k = i < 0 ? arg : arg.slice(0, i), id = i < 0 ? null : arg.slice(i + 1); openM({ k, id }); };
+A.authmode = id => { S.authMode = id; draw(); };
+A.recargar = () => refresh();
+A.sync = () => sincronizar();
+A.abrir = async id => { const a = S.adj.find(x => x.id === id); const { data, error } = await sb.storage.from('respaldos').createSignedUrl(a.path, 600); if (error) return toast(errMsg(error), true); open(data.signedUrl, '_blank', 'noopener'); };
+A.imprimir = () => print();
+A['persona-editar'] = id => openM({ k: 'persona', id, editar: true });
+A.aprobar = id => run(() => rpc('aprobar_movimiento', { p_mov: id, p_aprobar: true }), 'Aprobado.').then(ok => ok && closeM());
+A['anul-ok'] = id => run(() => rpc('resolver_anulacion', { p_id: id, p_aprobar: true }), 'Anulación aprobada. El registro queda visible como anulado.');
+A['arqueo-ok'] = id => run(() => rpc('confirmar_arqueo', { p_id: id }), 'Arqueo confirmado.');
+A['entrega-usuario'] = id => run(() => rpc('confirmar_entrega', { p_mov: id, p_via: 'usuario' }), 'Gracias, quedó confirmada la entrega.').then(ok => ok && closeM());
+A['entrega-enlace'] = async id => {
+  const mv = S.movs.find(x => x.id === id), p = S.personas.find(x => x.id === mv.persona_id);
+  const tok = await run(() => rpc('generar_enlace_entrega', { p_mov: id })); if (!tok || tok === true) return;
+  const url = (S.cfg.url_publica || location.origin + location.pathname).replace(/#.*$/, '').replace(/\/?$/, '/') + '#e=' + tok;
+  const txt = `${S.cfg.iglesia}: por favor confirma que recibiste ${clp(mv.monto)} (${mv.glosa}): ${url}`, tel = (p?.telefono || '').replace(/\D/g, '');
+  open(tel ? `https://wa.me/${tel.length === 9 ? '56' + tel : tel}?text=${encodeURIComponent(txt)}` : `https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank', 'noopener');
+  try { await navigator.clipboard.writeText(url); toast('Enlace copiado. Envíalo a quien recibe.'); } catch { }
 };
-MODALS.papel = id => { const ya = S.firmas.filter(f => f.acta_id === id).map(f => f.persona_id); const o = S.personas.filter(p => p.activo && !p.user_id && p.roles.includes('contador') && !ya.includes(p.id));
-  return `<h2>Registrar firma en papel</h2><p>Para un contador sin cuenta que firmó el acta en papel. Adjunta la foto del acta firmada.</p>${o.length ? `<form data-f="papel" data-id="${esc(id)}"><label for="pp">Contador</label><select id="pp" name="pid">${o.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('')}</select>${fileIn('adj', 'Foto del acta firmada')}<button style="margin-top:12px">Registrar firma</button></form>` : '<p class="note">No hay contadores sin cuenta disponibles. Agrégalos en Equipo con rol de contador y sin correo.</p>'}`; };
-
-MODALS['mov-form'] = arg => {
-  const [tipo, lid] = String(arg).split('|'), e = tipo === 'egreso', l = lid ? S.cartola.find(x => x.id === lid) : null;
-  return `<h2>${e ? (isT() ? 'Registrar egreso' : 'Solicitar egreso') : 'Registrar ingreso'}</h2>${l ? `<p class="note ok">Desde la cartola: ${fdate(l.fecha)} · ${esc(l.descripcion)} · ${clp(l.monto)}. Quedará conciliado.</p>` : ''}<form data-f="mov" data-id="${esc(arg)}"><div class="f2"><div><label for="mf">Fecha</label><input type="date" id="mf" name="fecha" value="${l ? l.fecha : hoy()}" required></div><div><label for="mm">Monto</label><input id="mm" name="monto" inputmode="numeric" required placeholder="0" value="${l ? Math.abs(l.monto) : ''}" ${l ? 'readonly' : ''}></div><div><label for="mc">Categoría</label><select id="mc" name="cat">${catOpts(tipo)}</select></div><div><label for="mme">Medio</label><select id="mme" name="medio">${opts(MEDIOS, l ? (e ? 'Transferencia' : 'Transferencia') : undefined)}</select></div></div>
- <label for="md2">Descripción</label><input id="md2" name="desc" required minlength="3" value="${l ? esc(l.descripcion) : ''}" placeholder="${e ? 'Ej. cuenta de luz noviembre' : 'Ej. transferencia de ofrenda'}">
- <div class="f2"><div><label for="mb">${e ? 'Proveedor o beneficiario' : 'Origen (opcional)'}</label><input id="mb" name="benef"></div><div><label for="mdoc">N° boleta, factura o comprobante</label><input id="mdoc" name="doc" value="${l?.documento ? esc(l.documento) : ''}"></div>${e ? `<div><label for="ms">Solicitado por</label><select id="ms" name="sol">${perOpts(me().id)}</select></div>` : ''}</div>
- ${fileIn()}${e && !l ? '<p class="small mut">Quedará pendiente hasta que un pastor o revisor lo apruebe.</p>' : ''}<button style="margin-top:12px">${e ? (l ? 'Registrar egreso' : 'Enviar a aprobación') : 'Registrar ingreso'}</button></form>`;
+A['firma-borrar'] = () => iniciarFirma();
+A['firma-ok'] = async id => {
+  const c = $('#firma'); if (c.dataset.vacia) return toast('Falta la firma.', true);
+  const b = await new Promise(r => c.toBlob(r, 'image/png')); const f = new File([b], 'firma.png', { type: 'image/png' });
+  const ok = await run(async () => { await subirArchivo(f, 'movimiento', id, { tipo_doc: 'firma' }); await rpc('confirmar_entrega', { p_mov: id, p_via: 'firma' }); }, 'Entrega confirmada con firma.'); if (ok) closeM();
 };
-
-MODALS.mov = id => {
-  const m = S.movs.find(x => x.id === id); if (!m) return null; const p = me();
-  const canAp = m.estado === 'pendiente' && (has('revisor') || isT()) && p.id !== m.created_by && p.id !== m.solicitado_por;
-  const why = m.estado === 'pendiente' && (has('revisor') || isT()) && !canAp ? '<p class="small mut">No puedes aprobar este egreso porque lo pediste o registraste tú.</p>' : '';
-  const linea = S.cartola.find(l => l.movimiento_id === m.id || (m.acta_id && l.acta_id === m.acta_id)), acta = m.acta_id && S.actas.find(a => a.id === m.acta_id);
-  return `<h2>${m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'} · ${clp(m.monto)}</h2><p class="mut">${est(m.estado)} ${counted(m) ? (m.conciliado ? tag('Conciliado', 't-ok') : tag('Sin conciliar', 't-gr')) : ''}</p>
- <dl class="dl"><dt>Fecha</dt><dd>${fdate(m.fecha)}</dd><dt>Categoría</dt><dd>${esc(cat(m.categoria_id).nombre)}</dd><dt>Descripción</dt><dd>${esc(m.descripcion)}</dd><dt>Medio</dt><dd>${esc(m.medio)}</dd>${m.beneficiario ? `<dt>${m.tipo === 'egreso' ? 'Beneficiario' : 'Origen'}</dt><dd>${esc(m.beneficiario)}</dd>` : ''}${m.documento ? `<dt>Documento</dt><dd>${esc(m.documento)}</dd>` : ''}${m.solicitado_por ? `<dt>Solicitado por</dt><dd>${esc(pname(m.solicitado_por))}</dd>` : ''}${acta ? `<dt>Origen</dt><dd><button class="lnk" data-a="acta" data-id="${esc(acta.id)}">Acta N° ${acta.numero}</button></dd>` : ''}${m.rendicion_id ? `<dt>Rendición</dt><dd><button class="lnk" data-a="rend" data-id="${esc(m.rendicion_id)}">Ver rendición</button></dd>` : ''}
- <dt>Registrado por</dt><dd>${esc(pname(m.created_by))} · ${fts(m.created_at)}</dd>${m.aprobado_at ? `<dt>${m.estado === 'rechazado' ? 'Rechazado' : 'Aprobado'} por</dt><dd>${m.aprobacion_auto ? 'Aprobación automática bajo el monto límite' : esc(pname(m.aprobado_por))} · ${fts(m.aprobado_at)}${m.nota_aprobacion ? '<br>' + esc(m.nota_aprobacion) : ''}</dd>` : ''}${m.anulado_at ? `<dt>Anulado por</dt><dd>${esc(pname(m.anulado_por))} · ${fts(m.anulado_at)}<br>${esc(m.motivo_anulacion)}</dd>` : ''}${linea ? `<dt>Cartola</dt><dd>${fdate(linea.fecha)} · ${esc(linea.descripcion)}</dd>` : ''}${m.conciliado_nota ? `<dt>Conciliación</dt><dd>${esc(m.conciliado_nota)}</dd>` : ''}</dl>
- <h3>Respaldos</h3>${atts(adjDe('movimiento', m.id))}${m.estado !== 'anulado' ? `<form data-f="adj" data-id="movimiento|${esc(m.id)}" class="row">${fileIn()}<button class="sec">Subir</button></form>` : ''}
- ${canAp ? `<h3>Aprobación</h3><form data-f="aprob" data-id="${esc(m.id)}"><label for="an">Nota (obligatoria si rechazas)</label><input id="an" name="nota"><div class="row" style="margin-top:10px"><button name="ok" value="1">Aprobar</button><button class="warn" name="ok" value="0">Rechazar</button></div></form>` : why}
- <div class="row" style="margin-top:16px">${isT() && m.conciliado ? `<button class="sec" data-a="desconc" data-id="${esc(m.id)}">Quitar conciliación</button>` : ''}${isT() && !['anulado', 'rechazado'].includes(m.estado) && !m.acta_id ? `<button class="sec" data-a="anular" data-id="${esc(m.id)}">Anular</button>` : ''}</div>`;
+A['comp-fin'] = id => run(() => rpc('guardar_compromiso', { p_id: id, p_persona: null, p_fondo: null, p_cuota: null, p_periodicidad: null, p_inicio: null, p_fin: hoy(), p_activo: false }), 'Compromiso terminado.');
+A['estado-cuenta'] = async id => { try { const ec = await rpc('estado_cuenta', { p_persona: id }); $('#ec').innerHTML = `<h3>Estado de cuenta</h3>${tbl(['$Cuota', 'Desde', '$Esperado', '$Pagado', '$Diferencia'], (ec.compromisos || []).map(c => ({ cells: [clp(c.cuota), fdate(c.inicio), clp(c.esperado), clp(c.pagado), sclp(c.pagado - c.esperado)] })), 'Sin compromisos.')}<p class="small mut">${(ec.recibos || []).length} recibos · total vigente ${clp((ec.recibos || []).filter(r => r.estado === 'vigente').reduce((s, r) => s + +r.monto, 0))}</p>`; } catch (e) { toast(errMsg(e), true); } };
+A.pendientes = async () => { try { S.pend[S.cierreP] = await rpc('pendientes', { p_periodo: S.cierreP }); draw(); } catch (e) { toast(errMsg(e), true); } };
+A.preparar = async () => { const ok = await run(() => rpc('preparar_cierre', { p_periodo: S.cierreP }), 'Cierre preparado. Ahora lo cierra un aprobador.'); if (!ok) A.pendientes(); else delete S.pend[S.cierreP]; };
+A.cerrar = () => { if (confirm(`¿Cerrar ${fmes(S.cierreP)}? Después ya no se podrá registrar ni cambiar nada en ese mes.`)) run(() => rpc('cerrar_mes', { p_periodo: S.cierreP }), 'Mes cerrado y sellado.'); };
+A.publicar = () => run(() => rpc('publicar_cierre', { p_periodo: S.cierreP }), 'Resumen publicado.');
+A['ver-sello'] = async () => { try { const r = await rpc('verificar_sello', { p_periodo: S.cierreP }); toast(r.coincide ? 'El sello recalculado coincide: nada cambió desde el cierre.' : 'ATENCIÓN: el sello no coincide. Algo cambió en el período.', !r.coincide); } catch (e) { toast(errMsg(e), true); } };
+A['ir-cierre'] = p => { S.cierreP = p; draw(); };
+A.integridad = async () => {
+  const box = $('#integ'); box.innerHTML = '<p class="mut">Verificando…</p>';
+  try { const r = await rpc('verificar_integridad', {}); box.innerHTML = r.length ? `<div class="note"><b>Se encontraron ${r.length} problema(s).</b>${tbl(['Problema', 'Tabla', 'Registro', 'Detalle'], r.map(x => ({ cells: [esc(x.problema), esc(x.tabla), esc(x.registro), esc(x.detalle)] })))}</div>` : '<div class="note ok">Huellas verificadas: la bitácora está intacta y cada registro coincide con su historia.</div>'; }
+  catch (e) { box.innerHTML = `<div class="note">${esc(errMsg(e))}</div>`; }
 };
-MODALS.motivo = arg => { const [k, id] = arg.split('|'); const T = { anular: ['Anular movimiento', 'El movimiento no se borra: queda visible como anulado con tu nombre y el motivo.', 'Anular'], ignorar: ['Ignorar línea de cartola', 'Por ejemplo, un traspaso entre cuentas propias. Queda registrado con el motivo.', 'Ignorar'], efectivo: ['Conciliar sin cartola', 'Para gastos pagados en efectivo que no pasan por el banco.', 'Conciliar'], anon: ['Anonimizar aportante', 'Se borran nombre, RUT y contacto. Los montos se conservan sin identidad. No se puede deshacer.', 'Anonimizar'] }[k];
-  return `<h2>${T[0]}</h2><p>${T[1]}</p><form data-f="motivo" data-id="${esc(arg)}"><label for="mo">Motivo</label><input id="mo" name="motivo" required minlength="5"><button class="${k === 'anon' || k === 'anular' ? 'warn' : ''}" style="margin-top:12px">${T[2]}</button></form>`; };
-
-MODALS['rend-form'] = () => `<h2>Entregar fondo por rendir</h2><form data-f="rend"><div class="f2"><div><label for="rf">Fecha</label><input type="date" id="rf" name="fecha" value="${hoy()}" required></div><div><label for="rr">Responsable</label><select id="rr" name="resp">${perOpts()}</select></div><div><label for="rmo">Monto entregado</label><input id="rmo" name="monto" inputmode="numeric" required></div><div><label for="rme">Medio</label><select id="rme" name="medio">${opts(MEDIOS)}</select></div></div><label for="rp">Propósito</label><input id="rp" name="prop" required placeholder="Ej. compras para escuela dominical"><p class="small mut">Se crea un egreso en Fondos por rendir que debe aprobar un revisor.</p><button style="margin-top:8px">Entregar fondo</button></form>`;
-MODALS.rend = id => {
-  const r = S.rends.find(x => x.id === id); if (!r) return null; const p = me(), gs = S.gastos.filter(g => g.rendicion_id === id), g = gastado(id), dif = r.monto - g;
-  const canAdd = r.estado === 'abierta' && (p.id === r.responsable || isT()), canRev = r.estado === 'presentada' && has('revisor') && p.id !== r.responsable && p.id !== r.created_by;
-  return `<h2>${esc(r.proposito)}</h2><p class="mut">${est(r.estado)} · ${esc(pname(r.responsable))} · entregado el ${fdate(r.fecha)}</p>
- <dl class="dl"><dt>Entregado</dt><dd>${clp(r.monto)}</dd><dt>Gastado</dt><dd>${clp(g)}</dd><dt>${dif >= 0 ? 'Por devolver' : 'Por reembolsar'}</dt><dd class="tot">${clp(Math.abs(dif))}</dd></dl>
- <h3>Gastos rendidos</h3>${gs.length ? `<table class="stack"><thead><tr><th>Fecha</th><th>Detalle</th><th>Boleta</th><th class="n">Monto</th></tr></thead><tbody>${gs.map(x => `<tr><td class="d">${fdate(x.fecha)}</td><td>${esc(x.descripcion)}<div class="small mut">${esc(pname(x.created_by))}</div></td><td>${atts(adjDe('gasto', x.id))}</td><td class="n">${clp(x.monto)}</td></tr>`).join('')}</tbody></table>` : '<p class="mut">Aún no hay gastos.</p>'}
- ${canAdd ? `<form data-f="gasto" data-id="${esc(r.id)}" class="card" style="margin-top:12px"><b>Agregar gasto</b><div class="f2"><div><label for="gf">Fecha</label><input type="date" id="gf" name="fecha" value="${hoy()}"></div><div><label for="gm">Monto</label><input id="gm" name="monto" inputmode="numeric" required></div></div><label for="gd">Detalle</label><input id="gd" name="desc" required>${fileIn('adj', 'Foto de la boleta')}<button style="margin-top:10px">Agregar gasto</button></form><div class="row" style="margin-top:12px"><button data-a="presentar" data-id="${esc(r.id)}" ${gs.length ? '' : 'disabled'}>Presentar rendición</button></div>` : ''}
- ${canRev ? `<div class="row" style="margin-top:14px"><button data-a="cerrar" data-id="${esc(r.id)}|1">Aprobar y cerrar</button><button class="warn" data-a="cerrar" data-id="${esc(r.id)}|0">Devolver para corregir</button></div><p class="small mut">${dif > 0 ? 'Al cerrar se registra un ingreso por la devolución de ' + clp(dif) + '.' : dif < 0 ? 'Al cerrar se crea un egreso de reembolso por ' + clp(-dif) + ' que deberá aprobarse.' : ''}</p>` : ''}
- ${r.cerrado_at ? `<p class="small mut">Cerrada por ${esc(pname(r.cerrado_por))} · ${fts(r.cerrado_at)}</p>` : ''}`;
+A['bit-mas'] = () => cargarBitacora(true);
+A['cerrar-historia'] = () => { if (confirm('¿Cerrar la carga histórica? Ya no se podrán importar movimientos ni saldos de apertura.')) run(() => rpc('cerrar_historia', {}), 'Carga histórica cerrada.'); };
+A.conc = id => { const [m, l] = id.split('|'); run(() => rpc('conciliar', { p_mov: m, p_linea: l }), 'Conciliado.'); };
+A.desconc = id => run(() => rpc('desconciliar', { p_linea: id }), 'Conciliación deshecha.');
+A['pub-confirmar'] = async () => { try { S.pub.hecho = await rpc('confirmar_entrega_enlace', { p_token: S.pub.r.v }); } catch (e) { S.pub.err = errMsg(e); } draw(); };
+A['mfa-enroll'] = async () => {
+  try { const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Tesorería ' + new Date().toISOString().slice(0, 10) }); if (error) throw error; openM({ k: 'mfa', factor: data.id, qr: data.totp?.qr_code, secret: data.totp?.secret }); }
+  catch (e) { toast(errMsg(e), true); }
 };
+A.exportar = async () => {
+  toast('Preparando la exportación…');
+  try {
+    await cargarXLSX();
+    const tablas = ['v_movimientos', 'v_asientos', 'conteos', 'recibos', 'compromisos', 'personas', 'acuerdos', 'obligaciones', 'v_cuotas', 'anulaciones', 'arqueos', 'cierres', 'observaciones', 'observacion_respuestas', 'adjuntos', 'cartola_lineas', 'fondos', 'custodias', 'categorias', 'config'];
+    const wb = XLSX.utils.book_new();
+    for (const t of tablas) {
+      let rows; try { rows = await all(t, t === 'config' ? 'id' : t === 'v_asientos' ? 'folio' : t === 'cierres' ? 'periodo' : t.startsWith('v_cuotas') ? 'vencimiento' : 'id'); } catch { rows = []; }
+      const plano = rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v && typeof v === 'object' ? JSON.stringify(v) : v])));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(plano.length ? plano : [{ sin_datos: '' }]), t.replace(/^v_/, '').slice(0, 31));
+    }
+    if (has('admin', 'tesorero', 'aprobador', 'revisor')) { const bit = await all('bitacora'); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(bit.map(b => ({ ...b, datos: JSON.stringify(b.datos) }))), 'bitacora'); }
+    XLSX.writeFile(wb, `tesoreria-exportacion-${hoy()}.xlsx`);
+    toast('Exportación descargada.');
+  } catch (e) { toast(errMsg(e), true); }
+};
+A['exportar-adj'] = async () => {
+  toast('Descargando adjuntos…');
+  try {
+    const { zipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js');
+    const files = {}, lista = await all('adjuntos', 'subido_at');
+    for (let i = 0; i < lista.length; i += 50) {
+      const parte = lista.slice(i, i + 50), { data } = await sb.storage.from('respaldos').createSignedUrls(parte.map(a => a.path), 600);
+      for (const [j, d] of (data || []).entries()) { if (!d?.signedUrl) continue; const r = await fetch(d.signedUrl); files[parte[j].path] = new Uint8Array(await r.arrayBuffer()); }
+    }
+    files['indice.csv'] = new TextEncoder().encode('path;entidad;entidad_id;tipo_doc;numero;emisor;fecha_doc;sha256;subido_at\n' + lista.map(a => [a.path, a.entidad, a.entidad_id, a.tipo_doc, a.numero, a.emisor, a.fecha_doc, a.sha256, a.subido_at].map(x => String(x ?? '').replace(/;/g, ',')).join(';')).join('\n'));
+    bajar(zipSync(files), `tesoreria-adjuntos-${hoy()}.zip`, 'application/zip');
+  } catch (e) { toast(errMsg(e), true); }
+};
+async function cargarXLSX() { if (window.XLSX) return; await new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = () => ko(new Error('No se pudo cargar el lector de Excel.')); document.head.append(s); }); }
+function bajar(data, name, type) { const u = URL.createObjectURL(new Blob([data], { type })); const a = document.createElement('a'); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
 
-MODALS['per-form'] = id => { const p = S.personas.find(x => x.id === id) || { roles: [] };
-  return `<h2>${id ? 'Editar persona' : 'Agregar persona'}</h2><form data-f="per" data-id="${esc(id || '')}"><label for="pn">Nombre completo</label><input id="pn" name="nombre" required value="${esc(p.nombre || '')}"><div class="f2"><div><label for="pr">RUT (opcional)</label><input id="pr" name="rut" value="${esc(fmtRut(p.rut))}" placeholder="12.345.678-5"></div><div><label for="pe">Correo para entrar</label><input id="pe" name="email" type="email" value="${esc(p.email || '')}" placeholder="Vacío si firma solo en papel"></div></div><label for="pc">Cargo (opcional)</label><input id="pc" name="cargo" value="${esc(p.cargo || '')}" placeholder="Pastor, diácono, comisión revisora…"><label>Roles</label>${Object.entries(ROLES).map(([k, t]) => `<label class="chk"><input type="checkbox" name="r_${k}" ${p.roles.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}
-  ${id ? `<label class="chk" style="margin-top:12px"><input type="checkbox" name="activo" ${p.activo ? 'checked' : ''}> Activo</label>` : ''}<p class="small mut">Si cambias el correo, la cuenta anterior queda desvinculada.</p><button style="margin-top:8px">Guardar</button></form>`; };
-MODALS.cfg = () => { const c = S.cfg; return `<h2>Configuración</h2><form data-f="cfg"><label for="ci">Nombre de la iglesia</label><input id="ci" name="iglesia" value="${esc(c.iglesia)}"><div class="f2"><div><label for="crut">RUT de la iglesia</label><input id="crut" name="rut" value="${esc(fmtRut(c.rut))}"></div><div><label for="cs">Saldo inicial según cartola</label><input id="cs" name="saldo" inputmode="numeric" value="${+c.saldo_inicial || 0}"></div><div><label for="cf">Fecha de ese saldo</label><input type="date" id="cf" name="fecha" value="${esc(c.fecha_saldo || '')}"></div><div><label for="cu">Autoaprobar egresos del tesorero hasta</label><input id="cu" name="umbral" inputmode="numeric" value="${+c.umbral_autoaprobacion || 0}"></div><div><label for="cd">Avisar donaciones desde</label><input id="cd" name="udon" inputmode="numeric" value="${+c.umbral_donacion || 0}"></div></div><p class="small mut">El saldo cuenta los movimientos posteriores a la fecha del saldo inicial.</p><button style="margin-top:12px">Guardar configuración</button></form>`; };
-MODALS.cats = () => `<h2>Categorías</h2><table><thead><tr><th>Tipo</th><th>Nombre</th><th>Podría ser renta</th><th>Activa</th><th></th></tr></thead><tbody>${S.cats.slice().sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nombre.localeCompare(b.nombre)).map(c => `<tr><td>${c.tipo}</td><td>${esc(c.nombre)}${c.sistema ? ' <span class="small mut">(sistema)</span>' : ''}</td><td>${c.posible_renta ? 'Sí' : ''}</td><td>${c.activo ? 'Sí' : 'No'}</td><td><button class="lnk" data-a="cat-tog" data-id="${c.id}">${c.activo ? 'Desactivar' : 'Activar'}</button></td></tr>`).join('')}</tbody></table>
- <form data-f="cat" class="card" style="margin-top:14px"><b>Nueva categoría</b><div class="f2"><div><label for="ct">Tipo</label><select id="ct" name="tipo"><option value="egreso">Egreso</option><option value="ingreso">Ingreso</option></select></div><div><label for="cn">Nombre</label><input id="cn" name="nombre" required></div></div><label class="chk"><input type="checkbox" name="renta"> Podría ser renta tributable (arriendos, ventas, intereses)</label><button style="margin-top:10px">Agregar</button></form>`;
-
-MODALS['apo-form'] = id => { const a = S.apor.find(x => x.id === id) || {};
-  return `<h2>${id ? 'Editar aportante' : 'Agregar aportante'}</h2><form data-f="apo" data-id="${esc(id || '')}"><label for="on">Nombre completo</label><input id="on" name="nombre" required value="${esc(a.nombre || '')}"><div class="f2"><div><label for="or">RUT</label><input id="or" name="rut" value="${esc(fmtRut(a.rut))}" placeholder="12.345.678-5"></div><div><label for="oe">Correo</label><input id="oe" name="email" type="email" value="${esc(a.email || '')}"></div><div><label for="ot">Teléfono</label><input id="ot" name="tel" value="${esc(a.telefono || '')}"></div></div>
-  <h3>Consentimiento</h3><label class="chk"><input type="checkbox" name="cons" ${a.consentimiento ? 'checked' : ''} required> La persona autorizó registrar sus datos y aportes para la tesorería</label><div class="f2"><div><label for="ocf">Fecha</label><input type="date" id="ocf" name="cfecha" value="${esc(a.consentimiento_fecha || hoy())}" required></div><div><label for="ocm">Cómo lo autorizó</label><input id="ocm" name="cmedio" value="${esc(a.consentimiento_medio || '')}" placeholder="Ficha firmada, correo, formulario" required></div></div>${fileIn('adj', 'Ficha o autorización firmada (opcional)')}
-  <label for="ono">Notas</label><input id="ono" name="notas" value="${esc(a.notas || '')}">${id ? `<label class="chk" style="margin-top:10px"><input type="checkbox" name="activo" ${a.activo ? 'checked' : ''}> Activo</label>` : ''}<button style="margin-top:12px">Guardar</button></form>`; };
-MODALS['aporte-form'] = () => { const act = S.apor.filter(a => a.activo && !a.anonimizado), actas = S.actas.filter(a => a.estado !== 'borrador').slice(0, 30), movs = S.movs.filter(m => m.tipo === 'ingreso' && m.estado === 'registrado' && !m.acta_id).sort(cmpF).slice(0, 40);
-  return `<h2>Registrar aporte identificado</h2>${act.length ? `<form data-f="aporte"><div class="f2"><div><label for="xa">Aportante</label><select id="xa" name="apo">${act.map(a => `<option value="${esc(a.id)}">${esc(a.nombre)}</option>`).join('')}</select></div><div><label for="xt">Tipo</label><select id="xt" name="tipo"><option value="diezmo">Diezmo</option><option value="ofrenda">Ofrenda</option><option value="donacion">Donación</option></select></div><div><label for="xm">Monto</label><input id="xm" name="monto" inputmode="numeric" required></div><div><label for="xf">Fecha</label><input type="date" id="xf" name="fecha" value="${hoy()}" required></div></div>
-  <label for="xo">Origen del dinero</label><select id="xo" name="origen"><option value="">Sin vincular</option><optgroup label="Sobre en un acta">${actas.map(a => `<option value="a|${esc(a.id)}">Acta N° ${a.numero} · ${fdate(a.fecha)}</option>`).join('')}</optgroup><optgroup label="Transferencia registrada">${movs.map(m => `<option value="m|${esc(m.id)}">${fdate(m.fecha)} · ${esc(m.descripcion.slice(0, 40))} · ${clp(m.monto)}</option>`).join('')}</optgroup></select><p class="small mut">Vincularlo evita contar dos veces: el sistema no deja identificar más dinero del que entró.</p><button style="margin-top:10px">Registrar</button></form>` : '<p class="note">Primero agrega aportantes con su consentimiento.</p>'}`; };
-MODALS.cert = id => { const a = S.apor.find(x => x.id === id); if (!a) return null; const y = S.apoAnio, l = S.aportes.filter(x => x.aportante_id === id && !x.anulado && x.fecha.startsWith(y)).sort((p, q) => p.fecha.localeCompare(q.fecha)); const t = l.reduce((s, x) => s + +x.monto, 0);
-  return `<div class="row no-print" style="padding-right:96px"><span class="mut">Vista para imprimir o guardar como PDF</span><button data-a="print">Imprimir</button></div><h2 style="margin-top:12px">Certificado de aportes ${esc(y)}</h2><p>${esc(S.cfg.iglesia)}${S.cfg.rut ? ', RUT ' + esc(fmtRut(S.cfg.rut)) : ''}, certifica que <b>${esc(a.nombre)}</b>${a.rut ? ', RUT ' + esc(fmtRut(a.rut)) : ''}, realizó durante ${esc(y)} los siguientes aportes voluntarios:</p>
-  <table><thead><tr><th>Fecha</th><th>Tipo</th><th class="n">Monto</th></tr></thead><tbody>${l.map(x => `<tr><td>${fdate(x.fecha)}</td><td>${x.tipo}</td><td class="n">${clp(x.monto)}</td></tr>`).join('')}<tr><td colspan="2"><b>Total</b></td><td class="n"><b>${clp(t)}</b></td></tr></tbody></table>
-  <p class="small" style="margin-top:24px">Emitido el ${fdate(hoy())} por ${esc(me().nombre)}, tesorero. Documento informativo; no constituye certificado de donación con beneficio tributario.</p><p style="margin-top:48px">_____________________________<br>Firma y timbre</p>`; };
-MODALS.cartola = () => `<h2>Importar cartola</h2><p>Descarga desde el banco los movimientos de la cuenta en CSV o Excel y súbelos aquí. Las líneas repetidas no se duplican.</p><form data-f="cartola-file"><input type="file" name="f" accept=".csv,.txt,.xls,.xlsx" required><div id="cprev"></div><button id="cbtn" style="margin-top:12px">Leer archivo</button></form>`;
-
-/* ---------- lectura de cartola ---------- */
+/* ---------- lectura de archivos (cartola e historia) ---------- */
 const parseMonto = v => { if (typeof v === 'number') return Math.round(v); let s = String(v ?? '').trim(); if (!s) return 0; const neg = /^-|\(.*\)|-$/.test(s); s = s.replace(/[^\d,.]/g, ''); if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/[.,]/g, ''); const n = Math.round(parseFloat(s) || 0); return neg ? -n : n; };
 const parseFecha = v => { if (v instanceof Date) return v.getFullYear() + '-' + pad(v.getMonth() + 1) + '-' + pad(v.getDate()); if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 864e5)); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); } const s = String(v ?? '').trim(); let m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/); if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return y + '-' + pad(m[2]) + '-' + pad(m[1]); } m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : null; };
 function csvRows(text) { const first = text.split(/\r?\n/).find(l => l.trim()) || ''; const sep = [';', '\t', ','].sort((a, b) => first.split(b).length - first.split(a).length)[0]; const rows = []; let row = [], cur = '', q = false;
   for (let i = 0; i < text.length; i++) { const c = text[i]; if (q) { if (c === '"' && text[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; } else if (c === '"') q = true; else if (c === sep) { row.push(cur); cur = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; } else cur += c; }
   if (cur || row.length) { row.push(cur); rows.push(row); } return rows.filter(r => r.some(x => String(x).trim())); }
 async function leerArchivo(file) {
-  if (/\.xlsx?$/i.test(file.name)) { if (!window.XLSX) await new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = () => ko(new Error('No se pudo cargar el lector de Excel.')); document.head.append(s); });
-    const wb = window.XLSX.read(await file.arrayBuffer(), { cellDates: true }); return window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); }
+  if (/\.xlsx?$/i.test(file.name)) { await cargarXLSX(); const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true }); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); }
   const buf = await file.arrayBuffer(); let text = new TextDecoder('utf-8').decode(buf); if (text.includes('�')) text = new TextDecoder('windows-1252').decode(buf); return csvRows(text);
 }
-const CAMPOS = [['fecha', 'Fecha', /fecha/], ['descripcion', 'Descripción', /descrip|glosa|detalle|concepto|movimiento/], ['documento', 'N° documento', /docum|n[°º]|operaci|serie/], ['cargo', 'Cargos (salidas)', /cargo|giro|d[ée]bito|egreso/], ['abono', 'Abonos (entradas)', /abono|dep[óo]sito|cr[ée]dito|ingreso/], ['monto', 'Monto con signo', /^monto|importe/], ['saldo', 'Saldo', /saldo/]];
-function mapear(rows) {
+function lineasCartola(rows) {
   let hi = rows.findIndex(r => r.some(c => /fecha/i.test(String(c))) && r.some(c => /saldo|monto|cargo|abono|glosa|descrip/i.test(String(c)))); if (hi < 0) hi = 0;
-  const head = rows[hi].map(c => String(c).trim()), map = {};
-  CAMPOS.forEach(([k, , re]) => { const i = head.findIndex((h, j) => re.test(h.toLowerCase()) && !Object.values(map).includes(j)); if (i >= 0) map[k] = i; });
-  return { hi, head, map };
-}
-function lineasDe(rows, hi, map) {
+  const head = rows[hi].map(c => String(c).trim().toLowerCase()), col = re => head.findIndex(h => re.test(h));
+  const iF = col(/fecha/), iD = col(/descrip|glosa|detalle|concepto|movimiento/), iN = col(/docum|n[°º]|operaci|serie/), iC = col(/cargo|giro|d[ée]bito|egreso/), iA = col(/abono|dep[óo]sito|cr[ée]dito|ingreso/), iM = col(/^monto|importe/), iS = col(/saldo/);
   const out = [], seen = {};
   for (const r of rows.slice(hi + 1)) {
-    const fecha = parseFecha(r[map.fecha]); if (!fecha) continue;
-    let monto = map.monto != null ? parseMonto(r[map.monto]) : parseMonto(r[map.abono]) - Math.abs(parseMonto(r[map.cargo]));
-    if (!monto) continue;
-    const l = { fecha, descripcion: String(r[map.descripcion] ?? '').trim().slice(0, 300), documento: map.documento != null ? String(r[map.documento] ?? '').trim().slice(0, 60) : '', monto, saldo: map.saldo != null && String(r[map.saldo]).trim() !== '' ? parseMonto(r[map.saldo]) : '' };
-    const k = [l.fecha, l.descripcion, l.documento, l.monto, l.saldo].join('|'); l.n = seen[k] = (seen[k] ?? -1) + 1; out.push(l);
+    const fecha = parseFecha(r[iF]); if (!fecha) continue;
+    const monto = iM >= 0 ? parseMonto(r[iM]) : parseMonto(r[iA]) - Math.abs(parseMonto(r[iC])); if (!monto) continue;
+    const descripcion = String(r[iD] ?? '').trim(), documento = iN >= 0 ? String(r[iN] ?? '').trim() : '', k = [fecha, monto, descripcion, documento].join('|');
+    seen[k] = (seen[k] || 0) + 1; out.push({ fecha, monto, descripcion, documento, saldo: iS >= 0 ? parseMonto(r[iS]) : null, n: seen[k] });
   }
   return out;
 }
 
-/* ---------- acciones ---------- */
-const A = {};
-A.close = closeM;
-A.mipass = () => openM({ k: 'mipass', form: true });
-A.authmode = m => { S.authMode = m; draw(); };
-A.recargar = async () => { await rpc('vincular_usuario').catch(() => { }); await refresh(); };
-A.abrir = async id => { const a = S.adj.find(x => x.id === id); if (!a) return; const w = window.open('', '_blank'); const { data, error } = await sb.storage.from('respaldos').createSignedUrl(a.path, 600); if (error || !data?.signedUrl) { w?.close(); toast('No se pudo abrir el archivo.', true); return; } if (w) w.location = data.signedUrl; else location.href = data.signedUrl; };
-A['new-acta'] = () => openM({ k: 'acta-form', form: true });
-A['new-mov'] = t => openM({ k: 'mov-form', id: t, form: true });
-A['desde-linea'] = lid => { const l = S.cartola.find(x => x.id === lid); openM({ k: 'mov-form', id: (l.monto > 0 ? 'ingreso' : 'egreso') + '|' + lid, form: true }); };
-A['new-rend'] = () => openM({ k: 'rend-form', form: true });
-A['new-per'] = () => openM({ k: 'per-form', form: true });
-A['edit-per'] = id => openM({ k: 'per-form', id, form: true });
-A['new-apo'] = () => openM({ k: 'apo-form', form: true });
-A['edit-apo'] = id => openM({ k: 'apo-form', id, form: true });
-A['new-aporte'] = () => openM({ k: 'aporte-form', form: true });
-A.cert = id => openM({ k: 'cert', id });
-A.cfg = () => openM({ k: 'cfg', form: true });
-A.cats = () => openM({ k: 'cats' });
-A['imp-cartola'] = () => openM({ k: 'cartola', form: true });
-A.acta = id => openM({ k: 'acta', id }); A.mov = id => openM({ k: 'mov', id }); A.rend = id => openM({ k: 'rend', id });
-A.papel = id => openM({ k: 'papel', id, form: true });
-A.anular = id => openM({ k: 'motivo', id: 'anular|' + id, form: true });
-A.ignorar = id => openM({ k: 'motivo', id: 'ignorar|' + id, form: true });
-A['conc-efectivo'] = id => openM({ k: 'motivo', id: 'efectivo|' + id, form: true });
-A.anon = id => openM({ k: 'motivo', id: 'anon|' + id, form: true });
-A['mes-todo'] = () => { S.f.mes = ''; draw(); };
-A.print = () => window.print();
-A.firmar = id => run(() => rpc('firmar_acta', { p_acta: id }), 'Firma registrada');
-A.revisar = id => run(() => rpc('revisar_acta', { p_acta: id }), 'Acta marcada como revisada');
-A.conc = v => { const [m, l] = v.split('|'); run(() => rpc('conciliar', { p_mov: m, p_linea: l }), 'Conciliado'); };
-A['conc-acta'] = v => { const [a, l] = v.split('|'); run(() => rpc('conciliar_acta', { p_acta: a, p_linea: l }), 'Depósito conciliado'); };
-A.desconc = id => run(() => rpc('desconciliar', { p_mov: id }), 'Conciliación quitada');
-A.presentar = id => run(() => rpc('presentar_rendicion', { p_rend: id }), 'Rendición presentada');
-A.cerrar = v => { const [id, ok] = v.split('|'); run(() => rpc('cerrar_rendicion', { p_rend: id, p_aprobar: ok === '1' }), ok === '1' ? 'Rendición cerrada' : 'Rendición devuelta'); };
-A['cat-tog'] = id => { const c = S.cats.find(x => x.id === +id); run(() => rpc('guardar_categoria', { p_id: c.id, p_tipo: c.tipo, p_nombre: c.nombre, p_renta: c.posible_renta, p_activo: !c.activo })); };
-A.verificar = () => run(async () => { const [r] = await rpc('verificar_bitacora'); openM({ k: 'txt', id: `<h2>Verificación de la bitácora</h2><p class="note ${r.intacta ? 'ok' : ''}">${r.intacta ? `Los ${r.registros} registros están intactos: ninguno fue alterado después de escribirse.` : `Se detectó una alteración desde el registro N° ${r.primer_error}. Avisa al pastor o revisor.`}</p>`, form: true }); });
-A.csv = () => { const r = periodo(S.rep), q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"'; const txt = '﻿' + ['fecha;tipo;categoria;descripcion;medio;documento;monto;estado;conciliado;registrado_por;aprobado_por', ...r.l.slice().sort((a, b) => a.fecha.localeCompare(b.fecha)).map(m => [m.fecha, m.tipo, cat(m.categoria_id).nombre, m.descripcion, m.medio, m.documento, signed(m), m.estado, m.conciliado ? 'si' : 'no', pname(m.created_by), m.aprobacion_auto ? 'automático' : pname(m.aprobado_por)].map(q).join(';'))].join('\r\n'); bajar(txt, `tesoreria-${S.rep}.csv`, 'text/csv'); };
-A.respaldo = () => { const d = { exportado: new Date().toISOString(), config: S.cfg, personas: S.personas, categorias: S.cats, presupuestos: S.pres, actas: S.actas, acta_firmas: S.firmas, movimientos: S.movs, rendiciones: S.rends, rendicion_gastos: S.gastos, adjuntos: S.adj, cartola_lineas: S.cartola, aportantes: S.apor, aportes: S.aportes }; bajar(JSON.stringify(d, null, 1), `respaldo-tesoreria-${hoy()}.json`, 'application/json'); toast('Respaldo descargado. Guárdalo en un lugar seguro: contiene datos personales.'); };
-function bajar(txt, name, type) { const u = URL.createObjectURL(new Blob([txt], { type })); const a = document.createElement('a'); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
-
-/* ---------- formularios ---------- */
+/* =========================== envío de formularios =========================== */
 const F = {};
-F.auth = (f, mode) => run(async () => {
-  const e = f.e.value.trim().toLowerCase();
-  if (mode === 'reset') { const { error } = await sb.auth.resetPasswordForEmail(e, { redirectTo: location.origin + location.pathname }); if (error) throw error; toast('Si el correo existe, te llegó un enlace para cambiar la contraseña.'); return; }
-  const { error } = await sb.auth.signInWithPassword({ email: e, password: f.p.value }); if (error) throw new Error(/Invalid login/i.test(error.message) ? 'Correo o contraseña incorrectos.' : /not confirmed/i.test(error.message) ? 'Confirma tu correo antes de entrar.' : error.message);
-});
-F.newpass = f => run(async () => { const { error } = await sb.auth.updateUser({ password: f.p.value }); if (error) throw error; S.recovery = false; closeM(); }, 'Contraseña actualizada');
-F.init = f => run(() => rpc('inicializar', { p_nombre: f.n.value, p_rut: f.r.value }), 'Listo, quedaste como tesorero');
-F.acta = f => run(async () => {
-  const r = calcActa(); if (!r.t) throw new Error('Ingresa el conteo de billetes y monedas.'); if (r.t !== r.ds) throw new Error('El desglose no cuadra con el total contado.');
-  const den = {}; DENOM.forEach(d => { const n = num(f['d' + d].value); if (n) den[d] = n; });
-  const id = await rpc('crear_acta', { p_fecha: f.fecha.value, p_culto: f.culto.value, p_den: den, p_diezmos: num(f.diezmos.value), p_ofrenda: num(f.ofrenda.value), p_especial: num(f.especial.value), p_motivo: f.motivo.value, p_obs: f.obs.value });
-  await subir(f.adj, 'acta', id); S.modal = { k: 'acta', id };
-}, 'Acta guardada. Ahora deben firmar dos contadores.');
-F.adj = f => { const [ent, id] = f.dataset.id.split('|'); return run(async () => { if (!f.adj.files.length) throw new Error('Elige un archivo.'); await subir(f.adj, ent, id); }, 'Respaldo subido'); };
-F.papel = f => { const id = f.dataset.id; return run(async () => { await rpc('firmar_acta_papel', { p_acta: id, p_persona: f.pid.value }); await subir(f.adj, 'acta', id); S.modal = { k: 'acta', id }; }, 'Firma registrada'); };
-F.dep = f => { const id = f.dataset.id; return run(async () => { await rpc('depositar_acta', { p_acta: id, p_fecha: f.fecha.value, p_monto: num(f.monto.value), p_comprobante: f.ref.value }); await subir(f.adj, 'deposito', id); }, 'Depósito registrado e ingresos creados'); };
-F.mov = f => { const [tipo, lid] = f.dataset.id.split('|'); return run(async () => {
-  const id = await rpc('crear_movimiento', { p_tipo: tipo, p_fecha: f.fecha.value, p_monto: num(f.monto.value), p_categoria: +f.cat.value, p_desc: f.desc.value, p_medio: f.medio.value, p_benef: f.benef.value, p_doc: f.doc.value, p_solicitado: tipo === 'egreso' ? f.sol.value : null, p_cartola: lid || null });
-  await subir(f.adj, 'movimiento', id); closeM(); }, tipo === 'ingreso' ? 'Ingreso registrado' : lid ? 'Egreso registrado y conciliado; queda por aprobar' : 'Egreso enviado a aprobación'); };
-F.aprob = (f, ev) => run(() => rpc('aprobar_egreso', { p_mov: f.dataset.id, p_aprobar: ev.submitter?.value !== '0', p_nota: f.nota.value }), 'Listo');
-F.motivo = f => { const [k, id] = f.dataset.id.split('|'), m = f.motivo.value; const fn = { anular: ['anular_movimiento', { p_mov: id, p_motivo: m }], ignorar: ['ignorar_linea', { p_linea: id, p_nota: m }], efectivo: ['conciliar_sin_cartola', { p_mov: id, p_nota: m }], anon: ['anonimizar_aportante', { p_id: id, p_motivo: m }] }[k];
-  return run(async () => { await rpc(...fn); closeM(); }, 'Hecho'); };
-F.rend = f => run(async () => { const id = await rpc('crear_rendicion', { p_fecha: f.fecha.value, p_responsable: f.resp.value, p_proposito: f.prop.value, p_monto: num(f.monto.value), p_medio: f.medio.value }); S.modal = { k: 'rend', id }; }, 'Fondo registrado; el egreso queda por aprobar');
-F.gasto = f => run(async () => { const id = await rpc('agregar_gasto', { p_rend: f.dataset.id, p_fecha: f.fecha.value, p_desc: f.desc.value, p_monto: num(f.monto.value) }); await subir(f.adj, 'gasto', id); }, 'Gasto agregado');
-F.per = f => run(async () => { const roles = Object.keys(ROLES).filter(k => f['r_' + k].checked); if (!roles.length) throw new Error('Elige al menos un rol.');
-  await rpc('guardar_persona', { p_id: f.dataset.id || null, p_nombre: f.nombre.value, p_rut: f.rut.value, p_email: f.email.value, p_roles: roles, p_cargo: f.cargo.value, p_activo: f.activo ? f.activo.checked : true }); closeM(); }, 'Equipo actualizado');
-F.cfg = f => run(async () => { await rpc('guardar_config', { p_iglesia: f.iglesia.value, p_rut: f.rut.value, p_saldo: num(f.saldo.value), p_fecha: f.fecha.value || null, p_umbral: num(f.umbral.value), p_umbral_donacion: num(f.udon.value) }); closeM(); }, 'Configuración guardada');
-F.cat = f => run(() => rpc('guardar_categoria', { p_id: null, p_tipo: f.tipo.value, p_nombre: f.nombre.value, p_renta: f.renta.checked, p_activo: true }), 'Categoría agregada');
-F.apo = f => run(async () => { const id = await rpc('guardar_aportante', { p_id: f.dataset.id || null, p_nombre: f.nombre.value, p_rut: f.rut.value, p_email: f.email.value, p_telefono: f.tel.value, p_consentimiento: f.cons.checked, p_fecha: f.cfecha.value, p_medio: f.cmedio.value, p_notas: f.notas.value, p_activo: f.activo ? f.activo.checked : true }); await subir(f.adj, 'aportante', id); closeM(); }, 'Aportante guardado');
-F.aporte = f => { const [t, oid] = (f.origen.value || '|').split('|'); return run(async () => { await rpc('registrar_aporte', { p_aportante: f.apo.value, p_fecha: f.fecha.value, p_monto: num(f.monto.value), p_tipo: f.tipo.value, p_acta: t === 'a' ? oid : null, p_mov: t === 'm' ? oid : null }); closeM(); }, 'Aporte registrado'); };
-F['cartola-file'] = async f => {
+const fv = f => Object.fromEntries(new FormData(f));
+F.auth = async (f, mode) => {
+  const v = fv(f);
+  if (mode === 'reset') { const { error } = await sb.auth.resetPasswordForEmail(v.e, { redirectTo: location.origin + location.pathname }); toast(error ? errMsg(error) : 'Si el correo existe, te llegará un enlace.', !!error); return; }
+  const { error } = await sb.auth.signInWithPassword({ email: v.e, password: v.p }); if (error) return toast(/Invalid/i.test(error.message) ? 'Correo o contraseña incorrectos.' : errMsg(error), true);
+  await revisarMfa();
+};
+F.mfa = async f => {
+  const { data } = await sb.auth.mfa.listFactors(); const fac = (data?.totp || []).find(x => x.status === 'verified');
+  const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: fac.id, code: fv(f).c }); if (error) return toast('Código incorrecto.', true);
+  S.mfa = null; rpc('registrar_sesion', {}).catch(() => { }); refresh();
+};
+F['mfa-enroll'] = async f => { const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: S.modal.factor, code: fv(f).c }); if (error) return toast('Código incorrecto.', true); closeM(); toast('Segundo factor activado.'); draw(); };
+F.newpass = async f => { const { error } = await sb.auth.updateUser({ password: fv(f).p }); if (error) return toast(errMsg(error), true); S.recovery = false; toast('Contraseña actualizada.'); f.reset(); draw(); };
+F.init = f => run(() => rpc('inicializar', { p_nombre: fv(f).n }), 'Listo. Ahora configura la fecha de inicio y las custodias.').then(() => { location.hash = 'config'; });
+F.mov = async (f) => {
+  const v = fv(f), [k, id] = (f.dataset.id || '').split(':');
+  const args = { p_tipo: v.tipo, p_fondo: +v.fondo, p_monto: num(v.monto), p_fecha: v.fecha, p_custodia: +v.custodia || null, p_glosa: v.glosa, p_categoria: +v.categoria || null, p_medio: v.medio,
+    p_persona: v.persona || null, p_acuerdo: v.acuerdo || null, p_fondo_destino: +v.fondo_destino || null, p_custodia_destino: +v.custodia_destino || null, p_signo: v.signo ? +v.signo : null,
+    p_corrige: k === 'corrige' || k === 'ajuste' ? id : null, p_cuota: k === 'cuota' ? id : null, p_obligacion: null, p_conteo: S.modal.conteo?.id || null, p_cliente: uuid() };
+  const ok = await run(async () => { const mid = await rpc('registrar_movimiento', args); await subir(f, 'movimiento', mid); }, 'Movimiento registrado.'); if (ok) closeM();
+};
+F['gasto-dia'] = async (f) => {
+  const v = fv(f), c = S.modal.conteo;
+  const ok = await run(async () => { const mid = await rpc('registrar_movimiento', { p_tipo: 'egreso', p_fondo: c.fondo_id, p_monto: num(v.monto), p_fecha: c.fecha, p_custodia: +v.custodia, p_glosa: v.glosa, p_categoria: +v.categoria, p_medio: 'efectivo', p_persona: v.persona || null, p_conteo: c.id, p_cliente: uuid() }); await subir(f, 'movimiento', mid); }, 'Gasto registrado aparte de la ofrenda.'); if (ok) closeM();
+};
+F.conteo = async f => {
+  const v = fv(f), hubo = !!v.hubo;
+  const args = { p_fecha: v.fecha, p_reunion: v.reunion, p_hubo: hubo, p_efectivo: hubo ? num(v.efectivo) : 0, p_transferencias: hubo ? num(v.transferencias) : 0, p_destino: v.destino || 'general', p_destinatario: v.destinatario || null, p_observaciones: v.obs || null, p_cliente: uuid() };
+  try { const r = await enviarOEncolar('crear_conteo', args, `Conteo ${v.reunion} ${fdate(v.fecha)}`); closeM(); toast(r.ok ? 'Conteo guardado. Falta que el segundo contador lo confirme.' : 'Sin señal: el conteo quedó guardado en este teléfono y se enviará solo.'); if (r.ok) { await load(); } draw(); }
+  catch (e) { toast(errMsg(e), true); }
+};
+F['conteo-ok'] = (f, e) => { const v = fv(f); run(() => rpc('confirmar_conteo', { p_id: f.dataset.id, p_efectivo: num(v.efectivo), p_transferencias: num(v.transferencias) }), 'Conteo confirmado. Ahora el tesorero confirma que recibió el dinero.'); };
+F['conteo-recibir'] = f => { const v = fv(f); run(() => rpc('recibir_conteo', { p_id: f.dataset.id, p_caja: +v.caja || null, p_cuenta: +v.cuenta || null, p_acuerdo: v.acuerdo || null }), 'Recibido. Los ingresos quedaron en el libro.'); };
+F.recibo = async f => {
+  const v = fv(f), cli = uuid(), adj = f.querySelector('input[type=file]')?.files?.length;
+  const args = { p_persona: v.persona, p_clase: v.clase, p_monto: num(v.monto), p_medio: v.medio, p_custodia: +v.custodia, p_fecha: v.fecha || null, p_compromiso: v.compromiso || null, p_periodo: v.clase === 'cuota' ? v.periodo : null, p_glosa: null, p_cliente: cli, p_capturado: new Date().toISOString() };
   try {
-    if (!S.cimp) { const rows = await leerArchivo(f.f.files[0]); const { hi, head, map } = mapear(rows); S.cimp = { rows, hi, head, map }; }
-    const c = S.cimp; c.map = {}; CAMPOS.forEach(([k]) => { const s = f['m_' + k]; if (s && s.value !== '') c.map[k] = +s.value; else if (!s) c.map = mapear(c.rows).map; });
-    if (f.dataset.ready === '1') { const ls = lineasDe(c.rows, c.hi, c.map); if (!ls.length) throw new Error('No encontré líneas válidas con esas columnas.'); S.cimp = null;
-      await run(async () => { const n = await rpc('importar_cartola', { p_lineas: ls }); closeM(); toast(`${n} líneas nuevas importadas${ls.length - n ? ', ' + (ls.length - n) + ' ya existían' : ''}.`); }); return; }
-    const ls = lineasDe(c.rows, c.hi, c.map);
-    $('#cprev').innerHTML = `<h3>Revisa las columnas</h3><div class="f2">${CAMPOS.map(([k, t]) => `<div><label>${t}</label><select name="m_${k}"><option value="">—</option>${c.head.map((h, i) => `<option value="${i}" ${c.map[k] === i ? 'selected' : ''}>${esc(h || 'Columna ' + (i + 1))}</option>`).join('')}</select></div>`).join('')}</div>
-     <p class="small mut">Usa Cargos y Abonos si el banco los separa, o Monto con signo si viene en una sola columna.</p><p><b>${ls.length}</b> líneas reconocidas${ls.length ? `: de ${fdate(ls[ls.length - 1].fecha)} a ${fdate(ls[0].fecha)}` : ''}.</p>
-     <table class="small"><tbody>${ls.slice(0, 6).map(l => `<tr><td class="d">${fdate(l.fecha)}</td><td>${esc(l.descripcion)}</td><td class="n">${sclp(l.monto)}</td></tr>`).join('')}</tbody></table>`;
-    f.dataset.ready = '1'; $('#cbtn').textContent = 'Importar ' + ls.length + ' líneas'; f.f.required = false;
+    const r = await enviarOEncolar('registrar_recibo', args, `Recibo de ${pname(v.persona)} por ${clp(num(v.monto))}`);
+    if (!r.ok) { closeM(); toast('Sin señal: el recibo quedó guardado en este teléfono. Al sincronizar se le asigna el folio.'); draw(); return; }
+    if (adj) await subir(f, 'recibo', r.data.id);
+    await load(); draw(); openM({ k: 'recibo', id: r.data.id }); toast('Recibo ' + fol('R', r.data.folio) + ' emitido.');
   } catch (e) { toast(errMsg(e), true); }
 };
+F.anular = async f => { const [ent, id] = f.dataset.id.split(':'); const ok = await run(() => rpc('solicitar_anulacion', { p_entidad: ent, p_id: id, p_motivo: fv(f).motivo }), 'Solicitud enviada. Un aprobador debe resolverla.'); if (ok) closeM(); };
+F['anul-no'] = async f => { const ok = await run(() => rpc('resolver_anulacion', { p_id: f.dataset.id, p_aprobar: false, p_nota: fv(f).nota }), 'Anulación rechazada.'); if (ok) closeM(); };
+F.rechazar = async f => { const ok = await run(() => rpc('aprobar_movimiento', { p_mov: f.dataset.id, p_aprobar: false, p_nota: fv(f).nota }), 'Rechazado.'); if (ok) closeM(); };
+F.justificar = async f => { const ok = await run(() => rpc('justificar', { p_mov: f.dataset.id, p_texto: fv(f).t }), 'Justificación guardada.'); if (ok) { closeM(); if (S.pend[S.cierreP]) A.pendientes(); } };
+F['asignar-acuerdo'] = async f => { const ok = await run(() => rpc('asignar_acuerdo', { p_mov: f.dataset.id, p_acuerdo: fv(f).acuerdo }), 'Acuerdo asignado.'); if (ok) openM({ k: 'mov', id: f.dataset.id }); };
+F.adjuntar = async f => { const [ent, id] = f.dataset.id.split(':'); const ok = await run(async () => { if (!await subir(f, ent, id)) throw new Error('Elige un archivo.'); }, 'Comprobante adjunto.'); if (ok) closeM(); };
+F['entrega-foto'] = async f => { const id = f.dataset.id; const ok = await run(async () => { if (!await subir(f, 'movimiento', id)) throw new Error('Adjunta la foto.'); await rpc('confirmar_entrega', { p_mov: id, p_via: 'foto', p_nota: fv(f).nota || null }); }, 'Entrega confirmada.'); if (ok) closeM(); };
+F.persona = async f => {
+  const v = fv(f), id = f.dataset.id || null;
+  const ok = await run(() => rpc('guardar_persona', { p_id: id, p_nombre: v.nombre, p_tipo: v.tipo, p_email: v.email || null, p_telefono: v.telefono || null, p_rut: v.rut || null, p_cargo: v.cargo || null, p_directorio: !!v.directorio, p_familiar_directorio: !!v.familiar, p_familia: v.familia || null, p_consentimiento: !!v.consent, p_consentimiento_fecha: v.consent_fecha || null, p_consentimiento_medio: v.consent_medio || null, p_activo: id ? !!v.activo : true }), 'Ficha guardada.');
+  if (ok) { if (S.modal?.k === 'persona-nueva' && $('#md form[data-f=recibo]') == null) closeM(); else closeM(); }
+};
+F.roles = async f => { const roles = new FormData(f).getAll('r'), t = fv(f).tope; const ok = await run(() => rpc('asignar_roles', { p_persona: f.dataset.id, p_roles: roles, p_tope: t === '' ? null : num(t) }), 'Roles actualizados.'); if (ok) closeM(); };
+F.anonimizar = async f => { const ok = await run(() => rpc('anonimizar_persona', { p_id: f.dataset.id, p_motivo: fv(f).motivo }), 'Datos retirados.'); if (ok) closeM(); };
+F.compromiso = async f => { const v = fv(f); const ok = await run(() => rpc('guardar_compromiso', { p_id: null, p_persona: f.dataset.id, p_fondo: S.fondos.find(x => x.clave === 'templo')?.id, p_cuota: num(v.cuota), p_periodicidad: v.periodicidad, p_inicio: v.inicio, p_fin: v.fin || null, p_activo: true }), 'Compromiso guardado.'); if (ok) openM({ k: 'persona', id: f.dataset.id }); };
+F.acuerdo = async f => { const v = fv(f); const ok = await run(async () => { const id = await rpc('registrar_acuerdo', { p_fecha: v.fecha, p_organo: v.organo, p_numero: v.numero || null, p_materia: v.materia, p_vigente_hasta: v.hasta || null }); await subir(f, 'acuerdo', id); }, 'Acuerdo registrado.'); if (ok) closeM(); };
+F.oblig = async f => { const v = fv(f); const ok = await run(() => rpc('guardar_obligacion', { p_tipo: v.tipo, p_nombre: v.nombre, p_acreedor: v.acreedor, p_persona: v.persona || null, p_documento: v.documento || null, p_fondo: +v.fondo, p_monto: num(v.monto), p_inicio: v.inicio, p_dia_pago: num(v.dia) || null, p_notas: null }), 'Obligación guardada. Ahora carga el calendario.'); if (ok) closeM(); };
+F.cuotas = async f => {
+  const v = fv(f); let cuotas = [];
+  if (v.tabla.trim()) cuotas = v.tabla.trim().split(/\n/).map(l => l.split(/[;\t]/).map(x => x.trim())).filter(r => r.length >= 3).map(r => ({ numero: num(r[0]), vencimiento: parseFecha(r[1]), monto: parseMonto(r[2]), capital: r[3] ? parseMonto(r[3]) : parseMonto(r[2]) }));
+  else if (num(v.n) && v.primero && num(v.monto)) for (let i = 0; i < num(v.n); i++) { const d = new Date(v.primero + 'T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + i); cuotas.push({ numero: i + 1, vencimiento: d.toISOString().slice(0, 10), monto: num(v.monto), capital: num(v.capital) || num(v.monto) }); }
+  if (!cuotas.length || cuotas.some(c => !c.vencimiento || !c.monto)) return toast('Revisa la tabla: cada línea necesita número, vencimiento y monto.', true);
+  const ok = await run(async () => { const n = await rpc('cargar_cuotas', { p_obligacion: f.dataset.id, p_cuotas: cuotas }); toast(n + ' cuotas cargadas.'); }); if (ok) closeM();
+};
+F.arqueo = async f => { const v = fv(f); const ok = await run(() => rpc('registrar_arqueo', { p_fecha: v.fecha, p_custodia: +v.custodia, p_contado: num(v.contado), p_nota: v.nota || null }), 'Arqueo registrado. Falta la confirmación de la segunda persona.'); if (ok) closeM(); };
+F.obs = async f => { const v = fv(f); const ok = await run(() => rpc('crear_observacion', { p_entidad: v.entidad, p_referencia: v.ref || null, p_texto: v.texto, p_prioridad: v.prioridad, p_responsable: v.responsable || null, p_fecha_limite: v.limite || null }), 'Observación registrada.'); if (ok) closeM(); };
+F['obs-resp'] = async f => { const v = fv(f); const ok = await run(() => rpc('responder_observacion', { p_id: f.dataset.id, p_texto: v.texto, p_estado: v.estado || null }), 'Respuesta guardada.'); if (ok) openM({ k: 'obs', id: f.dataset.id }); };
+F.config = async f => { const v = fv(f); await run(() => rpc('guardar_config', { p_iglesia: v.iglesia, p_rut: v.rut || null, p_fecha_inicio: v.fecha_inicio || null, p_plazo: num(v.plazo), p_tope: num(v.tope), p_2fa: !!v.mfa, p_dias_gracia: num(v.gracia), p_url: v.url || null }), 'Configuración guardada.'); };
+F.custodia = async f => { const v = fv(f), id = f.dataset.id; const ok = await run(() => rpc('guardar_custodia', { p_id: id ? +id : null, p_nombre: v.nombre, p_tipo: v.tipo, p_responsable: v.responsable || null, p_notas: v.notas || null, p_activo: id ? !!v.activo : true }), 'Custodia guardada.'); if (ok) closeM(); };
+F.fondo = async f => { const v = fv(f), id = f.dataset.id; const ok = await run(() => rpc('guardar_fondo', { p_id: id ? +id : null, p_nombre: v.nombre, p_permite_secretario: !!v.sec, p_activo: id ? !!v.activo : true }), 'Fondo guardado.'); if (ok) closeM(); };
+F.categoria = async f => { const v = fv(f), id = f.dataset.id, c = S.cats.find(x => x.id === +id); const ok = await run(() => rpc('guardar_categoria', { p_id: id ? +id : null, p_tipo: c?.tipo || v.tipo, p_nombre: v.nombre, p_entrega: !!v.entrega, p_renta: !!v.renta, p_activo: id ? !!v.activo : true }), 'Categoría guardada.'); if (ok) closeM(); };
+F.apertura = async f => { const v = fv(f); const ok = await run(() => rpc('cargar_apertura', { p_fondo: +v.fondo, p_custodia: +v.custodia, p_monto: parseMonto(v.monto), p_fecha: v.fecha }), 'Saldo de apertura cargado.'); if (ok) closeM(); };
+F.historia = async f => {
+  try {
+    const rows = await leerArchivo(f.querySelector('input[type=file]').files[0]), head = rows[0].map(h => String(h).trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '_'));
+    const filas = rows.slice(1).map(r => Object.fromEntries(head.map((h, i) => [h, r[i]]))).filter(x => x.fecha && x.monto).map(x => ({ ...x, fecha: parseFecha(x.fecha), monto: Math.abs(parseMonto(x.monto)), tipo: String(x.tipo || '').toLowerCase().trim() }));
+    let n = 0; for (let i = 0; i < filas.length; i += 200) n += await rpc('importar_historia', { p_filas: filas.slice(i, i + 200) });
+    toast(`${n} movimientos importados (${filas.length - n} ya estaban).`); await load(); closeM(); draw();
+  } catch (e) { toast(errMsg(e), true); }
+};
+F.cartola = async f => { const v = fv(f); try { const l = lineasCartola(await leerArchivo(f.querySelector('input[type=file]').files[0])); if (!l.length) throw new Error('No se encontraron líneas con fecha y monto.'); const n = await rpc('importar_cartola', { p_custodia: +v.custodia, p_lineas: l }); toast(`${n} líneas nuevas (${l.length - n} ya estaban).`); await load(); closeM(); draw(); } catch (e) { toast(errMsg(e), true); } };
+F.ignorar = async f => { const ok = await run(() => rpc('ignorar_linea', { p_linea: f.dataset.id, p_nota: fv(f).nota }), 'Línea ignorada.'); if (ok) closeM(); };
 
 /* ---------- eventos ---------- */
-document.addEventListener('click', e => { if (e.target.id === 'ov') { closeM(); return; } const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; e.preventDefault(); A[b.dataset.a]?.(b.dataset.id, b); });
+document.addEventListener('click', e => {
+  if (e.target.id === 'ov') { closeM(); return; }
+  const env = e.target.closest('[data-enviado]'); if (env && env.dataset.enviado) rpc('marcar_recibo_enviado', { p_id: env.dataset.enviado }).catch(() => { });
+  const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; e.preventDefault(); A[b.dataset.a]?.(b.dataset.id, b);
+});
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; F[f.dataset.f]?.(f, f.dataset.f === 'auth' ? f.dataset.id : e); });
-document.addEventListener('input', e => { const t = e.target; if (t.closest('form[data-f=acta]')) calcActa(); if (t.dataset.flt && t.tagName === 'INPUT') { S.f[t.dataset.flt] = t.value; draw(); } if (t.dataset.rep && t.value) { S.rep = t.value; draw(); } });
-document.addEventListener('change', e => { const t = e.target; if (t.dataset.flt && t.tagName === 'SELECT') { S.f[t.dataset.flt] = t.value; draw(); } if (t.dataset.pry) { S.anioP = t.value; draw(); } if (t.dataset.apy) { S.apoAnio = t.value; draw(); }
-  if (t.dataset.pres) { const v = num(t.value); run(() => rpc('guardar_presupuesto', { p_anio: +S.anioP, p_categoria: +t.dataset.pres, p_monto: v }), 'Presupuesto guardado'); }
-  if (t.name === 'f' && t.closest('form[data-f=cartola-file]')) { S.cimp = null; const f = t.form; f.dataset.ready = ''; $('#cprev').innerHTML = ''; $('#cbtn').textContent = 'Leer archivo'; } });
+document.addEventListener('input', e => { const t = e.target; if (t.dataset.flt && t.tagName === 'INPUT') { S.f[t.dataset.flt] = t.value; draw(); } });
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.flt && t.tagName === 'SELECT') { S.f[t.dataset.flt] = t.value; draw(); }
+  if (t.dataset.saldof) { S.saldoF = t.value || hoy(); draw(); }
+  if (t.dataset.cierrep && t.value) { S.cierreP = t.value; draw(); }
+  if (t.dataset.dyn && S.modal) { const k = t.dataset.dyn, val = t.type === 'checkbox' ? t.checked : t.value; rehacerModal({ [k]: k === 'fondo' ? +val : val, ...(k === 'persona' ? { clase: undefined, compromiso: undefined } : {}) }); }
+});
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.modal) closeM(); });
-addEventListener('hashchange', () => { closeM(); draw(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { const r = rutaPublica(); if (r) { cargarPublica(r); return; } if (S.pub) { S.pub = null; } closeM(); draw(); scrollTo(0, 0); });
 $('#salir').addEventListener('click', async () => { await sb.auth.signOut(); });
 
 /* ---------- sesión ---------- */
+async function revisarMfa() {
+  try { const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel(); if (data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2') { S.mfa = 'verificar'; draw(); return false; } } catch { }
+  S.mfa = null; rpc('registrar_sesion', {}).catch(() => { }); return true;
+}
 let lastUser = null;
 sb.auth.onAuthStateChange((ev, session) => {
   S.session = session;
@@ -493,7 +915,12 @@ sb.auth.onAuthStateChange((ev, session) => {
   const uid = session?.user?.id || null;
   if (uid === lastUser && ev !== 'SIGNED_IN') { draw(); return; }
   lastUser = uid;
-  if (!session) { Object.assign(S, { loaded: false, personas: [] }); draw(); return; }
-  setTimeout(async () => { try { await rpc('vincular_usuario'); } catch { } await refresh(); }, 0);
+  if (!session) { Object.assign(S, { loaded: false, personas: [], mfa: null }); draw(); return; }
+  setTimeout(async () => {
+    try { const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel(); if (data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2') { S.mfa = 'verificar'; draw(); return; } } catch { }
+    try { await rpc('vincular_usuario'); } catch { } await refresh();
+  }, 0);
 });
+const rp = rutaPublica(); if (rp) cargarPublica(rp);
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 draw();

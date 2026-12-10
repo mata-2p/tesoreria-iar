@@ -29,41 +29,51 @@ Unos 30 minutos. Necesitas un computador y el correo de la iglesia (o el tuyo) p
 ## 3. Primer ingreso
 
 1. Abre la dirección de Cloudflare y entra con el usuario que creaste.
-2. Escribe tu nombre y RUT: quedas como **tesorero**. Esto solo funciona una vez, para la primera persona, así que hazlo apenas publiques.
-3. En **Equipo → Editar configuración** pon el nombre y RUT de la iglesia, y el **saldo inicial** con la fecha de la cartola desde la que empiezas.
-4. Revisa las **categorías** y carga el **presupuesto** del año.
+2. Escribe tu nombre: quedas como **administrador técnico y tesorero**. Solo funciona una vez, para la primera persona, así que hazlo apenas publiques. Cuando el directorio nombre al administrador (decisión 7), dale ese rol y quítatelo.
+3. En **Configuración**:
+   - Nombre y RUT de la iglesia, y la **dirección pública** de la app (la de Cloudflare): va en los recibos verificables.
+   - **Inicio del registro oficial** (decisión 8). Antes de esa fecha solo se carga historia; después, todo se registra en el sistema.
+   - **Egresos sin aprobación hasta**: con 0, todo egreso lo aprueba otra persona (decisión 2).
+   - **Custodias**: una por cada lugar donde hay dinero (caja de tesorería, cada cuenta personal que se usa, y la cuenta de la iglesia cuando exista).
+4. **Carga inicial** (en Configuración): saldos de apertura del acta de traspaso por fondo y custodia, y la historia de la planilla «Detalle auditoría tesorería IAR» como CSV o Excel con columnas `fecha, fondo, tipo, categoria, monto, glosa, medio, custodia, folio_original`. Un aprobador presiona **Cerrar carga histórica** cuando esté completa.
+5. Registra los **acuerdos** que respaldan las entregas habituales (ofrenda pastoral, ofrendas de amor, predicadores) y las **obligaciones** (hipoteca con su calendario de cuotas, préstamo interno).
 
 ## 4. Sumar al equipo
 
 Para cada persona:
 
-1. En la app, **Equipo → Agregar persona**, con su nombre, correo y rol.
-2. En Supabase, **Authentication → Users → Add user**, con el mismo correo, una contraseña temporal y **Auto Confirm User**.
-3. Entrégale la dirección y la contraseña temporal en persona. Al entrar queda habilitada con su rol y puede cambiar su contraseña en **Equipo**.
+1. En la app, **Personas → Agregar persona**, con nombre, correo, teléfono y su consentimiento. Marca si integra el directorio o es familiar directo de alguien del directorio, y su grupo familiar.
+2. Con el rol de administrador, abre su ficha → **Roles y acceso** y asigna los roles: contador de ofrenda, receptor de aportes, tesorero, secretario, aprobador (con su tope), comisión revisora o aportante.
+3. En Supabase, **Authentication → Users → Add user**, con el mismo correo, una contraseña temporal y **Auto Confirm User**.
+4. Entrégale la dirección y la contraseña en persona. Al entrar queda habilitada; en **Mi cuenta** cambia su contraseña y activa el segundo factor.
 
-Los contadores que no usarán el sistema se agregan sin correo: firman el acta en papel y el tesorero registra su firma con la foto.
+Cuando todos los que registran o aprueban tengan su segundo factor, marca **Exigir segundo factor** en Configuración. El segundo factor (TOTP) está incluido en el plan gratuito de Supabase.
 
-Si alguien olvida su contraseña, el tesorero le asigna una nueva desde Supabase. Para que llegue un enlace por correo, Supabase exige configurar un servicio de correo propio (SMTP), por ejemplo Brevo, que tiene plan gratuito. Es opcional.
+Si alguien olvida su contraseña, el administrador le asigna una nueva desde Supabase. Para enviar enlaces por correo, Supabase exige un servicio de correo propio (SMTP), por ejemplo Brevo, con plan gratuito. Es opcional.
 
-## 5. Respaldo semanal y proyecto siempre activo
+## 5. Respaldo diario y proyecto siempre activo
 
-El plan gratuito de Supabase **no incluye respaldos** y **pausa el proyecto tras 7 días sin uso**. El flujo `Respaldo semanal cifrado` de GitHub Actions resuelve ambas cosas. En GitHub, **Settings → Secrets and variables → Actions → New repository secret**, crea:
+El plan gratuito de Supabase **no incluye respaldos** y **pausa el proyecto tras 7 días sin uso**. El flujo `Respaldo diario cifrado` de GitHub Actions resuelve ambas cosas. En GitHub, **Settings → Secrets and variables → Actions → New repository secret**, crea:
 
 | Secreto | Valor |
 |---|---|
 | `SUPABASE_DB_URL` | En Supabase, **Connect → Session pooler**, la cadena `postgresql://…` con tu contraseña de base de datos |
 | `RESPALDO_CLAVE` | Una frase larga (20 caracteres o más) que solo conozcan el tesorero y el pastor. Anótala en papel y guárdala en la iglesia |
 
-Cada lunes queda un respaldo cifrado en la pestaña **Actions** durante 90 días. Sin la clave nadie puede leerlo, aunque el repositorio sea público. Descarga uno al mes y guárdalo fuera de GitHub.
+Opcional, para que el respaldo incluya también las fotos y PDF adjuntos: `SUPABASE_URL` (la Project URL) y `SUPABASE_SERVICE_KEY` (la clave secreta de servicio, solo como secreto de GitHub, nunca en el código ni en Cloudflare).
 
-Para restaurar un respaldo:
+Cada día queda un respaldo cifrado en la pestaña **Actions** durante 90 días, con la base de datos y los adjuntos. Sin la clave nadie puede leerlo, aunque el repositorio sea público. Descarga uno al mes y guárdalo fuera de GitHub (en un computador o disco de la iglesia).
+
+**Prueba de restauración, una vez al año** (prueba de aceptación 13): crea un proyecto Supabase nuevo y vacío, y restaura ahí.
 
 ```sh
-gpg --decrypt tesoreria-AAAA-MM-DD.dump.gpg > respaldo.dump
-pg_restore --no-owner --clean --if-exists -d "postgresql://…" respaldo.dump
+gpg --decrypt tesoreria-AAAA-MM-DD.dump.gpg > respaldo.tar && tar -xf respaldo.tar
+pg_restore --no-owner --clean --if-exists -d "postgresql://…proyecto-nuevo…" tesoreria-AAAA-MM-DD/base.dump
 ```
 
-Las fotos de los respaldos no van en ese archivo. Una vez al año, descárgalas desde **Storage → respaldos** en Supabase. Además, desde **Equipo → Descargar respaldo completo** el tesorero puede bajar todos los registros en un archivo.
+Luego sube la carpeta `adjuntos` al bucket `respaldos` del proyecto nuevo (Storage → Upload, respetando las carpetas), entra con un usuario de la comisión revisora y presiona **Revisión → Verificar huellas**: debe decir que la bitácora está intacta. Las pruebas automáticas del repositorio ya repiten esta restauración en cada cambio.
+
+Además, en **Revisión → Exportar todo (Excel)** y **Descargar adjuntos (zip)** cualquier tesorero, aprobador o integrante de la comisión puede bajar todo en formatos abiertos.
 
 GitHub desactiva las tareas programadas de un repositorio público después de 60 días sin cambios y avisa por correo; basta con reactivarlas en la pestaña Actions.
 
@@ -71,9 +81,13 @@ GitHub desactiva las tareas programadas de un repositorio público después de 6
 
 | Cuándo | Quién | Qué |
 |---|---|---|
-| Después de cada culto | Dos contadores | Crean el acta, la firman y suben la foto del acta en papel |
-| Al depositar | Tesorero | Registra el depósito con la foto del comprobante |
-| Al gastar | Quien compra | Solicita el egreso con la foto de la boleta; el pastor o revisor aprueba |
-| Cada mes | Tesorero | Importa la cartola, concilia y revisa los pendientes |
-| Cada mes | Pastor o revisor | Revisa el reporte, marca actas revisadas y verifica la bitácora |
-| Cada año | Tesorero | Informe a la asamblea, presupuesto nuevo y certificados a quien los pida |
+| En cada culto | Dos contadores | Uno registra el conteo desde su teléfono; el otro anota el suyo sin ver el primero y confirma. También si no hubo ofrenda |
+| Después del culto | Tesorero | Confirma que recibió el dinero y dónde quedó; registra aparte los gastos pagados ese día |
+| Al recibir una cuota | Receptor de aportes | Emite el recibo desde el teléfono (funciona sin señal) y lo envía por WhatsApp o correo |
+| Al pagar | Tesorero o secretario | Registra el egreso con la foto de la boleta; un aprobador lo aprueba |
+| Entregas | Tesorero | Quien recibe confirma con su usuario, firma en pantalla, foto del recibo firmado o enlace a su teléfono |
+| Antes del día 5 | Tesorero | Paga la cuota de la hipoteca (la app avisa una semana antes) |
+| Cada mes | Dos personas | Arqueo de caja y cuentas |
+| Cada mes | Tesorero y un aprobador | El tesorero revisa pendientes y prepara el cierre; el aprobador cierra y publica el resumen |
+| Todo el año | Comisión revisora | Revisa, deja observaciones y verifica huellas |
+| Cada año | Tesorero y comisión | Prueba de restauración del respaldo y certificado de pagos del acreedor adjunto a la hipoteca |

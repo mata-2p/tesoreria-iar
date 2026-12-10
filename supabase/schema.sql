@@ -1652,6 +1652,13 @@ begin
         from recibos r where r.persona_id = t));
 end $$;
 
+-- Entregas a mi nombre que esperan mi confirmación (quien recibe puede no tener acceso al libro)
+create or replace function public.mis_entregas() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'folio', m.folio, 'fecha', m.fecha, 'monto', m.monto, 'glosa', m.glosa) order by m.fecha), '[]')
+  from movimientos m where m.persona_id = mi_persona() and m.entrega_estado = 'por_confirmar' and m.estado in ('vigente','por_aprobar')
+$$;
+
 -- Resumen publicado: solo cifras agregadas, sin nombres
 create or replace function public.resumen_publico() returns jsonb
 language sql stable security definer set search_path = public as $$

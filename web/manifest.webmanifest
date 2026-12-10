@@ -1,0 +1,2 @@
+{ "name": "Tesorería", "short_name": "Tesorería", "start_url": "./", "display": "standalone", "background_color": "#00463c", "theme_color": "#00463c", "lang": "es-CL",
+  "icons": [{ "src": "icono.svg", "sizes": "any", "type": "image/svg+xml" }] }

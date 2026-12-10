@@ -1,12 +1,13 @@
-name: Respaldo semanal cifrado
-# Copia cifrada de la base de datos, cada lunes. También mantiene activo el proyecto
+name: Respaldo diario cifrado
+# Copia cifrada de la base de datos y de los archivos adjuntos, cada día. También mantiene activo el proyecto
 # gratuito de Supabase (se pausa tras 7 días sin uso).
 # Requiere secretos del repositorio: SUPABASE_DB_URL y RESPALDO_CLAVE.
+# Para incluir los adjuntos: SUPABASE_URL y SUPABASE_SERVICE_KEY (opcionales).
 # El respaldo queda cifrado con AES-256: sin RESPALDO_CLAVE nadie puede leerlo,
 # aunque el repositorio sea público.
 on:
   schedule:
-    - cron: "17 9 * * 1"
+    - cron: "17 7 * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +17,10 @@ jobs:
     env:
       DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       CLAVE: ${{ secrets.RESPALDO_CLAVE }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
     steps:
+      - uses: actions/checkout@v4
       - name: Revisar configuración
         id: cfg
         run: |
@@ -38,9 +42,13 @@ jobs:
           set -euo pipefail
           umask 077
           f="tesoreria-$(date -u +%Y-%m-%d)"
-          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --schema=public --no-owner --no-privileges -Fc -f "$f.dump"
-          gpg --batch --yes --pinentry-mode loopback --passphrase "$CLAVE" --symmetric --cipher-algo AES256 -o "$f.dump.gpg" "$f.dump"
-          shred -u "$f.dump"
+          mkdir "$f"
+          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --schema=public --no-owner --no-privileges -Fc -f "$f/base.dump"
+          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --table=storage.objects --data-only --no-owner -Fc -f "$f/archivos-indice.dump" || true
+          node scripts/descargar-adjuntos.mjs "$f/adjuntos"
+          tar -cf "$f.tar" "$f"
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$CLAVE" --symmetric --cipher-algo AES256 -o "$f.dump.gpg" "$f.tar"
+          rm -rf "$f" "$f.tar"
           ls -l "$f.dump.gpg" | awk '{print "Respaldo cifrado:", $5, "bytes"}'
       - name: Guardar respaldo (90 días)
         if: steps.cfg.outputs.listo == 'si'
