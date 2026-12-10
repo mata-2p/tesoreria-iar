@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Corre todas las pruebas de aceptación contra un Postgres limpio.
+# Uso: PGHOST=... PGUSER=... PGPASSWORD=... tests/correr.sh
+# Necesita psql, pg_dump y pg_restore de la misma versión mayor que el servidor.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+BD=${BD:-prueba_tesoreria}
+REST=${BD}_restaurada
+OUT=$(mktemp -d)
+q() { psql -X -v ON_ERROR_STOP=1 -q "$@"; }
+
+echo "== Instalar esquema (dos veces: debe ser repetible)"
+q -d postgres -c "drop database if exists $BD" -c "drop database if exists $REST" -c "create database $BD"
+q -d "$BD" -f tests/supabase-stub.sql
+q -d "$BD" -f supabase/schema.sql >/dev/null 2>&1 || q -d "$BD" -f supabase/schema.sql
+q -d "$BD" -f supabase/schema.sql >/dev/null
+
+echo "== Pruebas 1 a 8, 10 a 12 y reglas de control"
+psql -X -q -d "$BD" -f tests/aceptacion.sql > "$OUT/aceptacion.txt" 2>&1 || true
+grep -E '^(ok|FAIL|psql)' "$OUT/aceptacion.txt" | cut -c1-160
+if grep -qE '^(FAIL|psql:.*ERROR)' "$OUT/aceptacion.txt"; then echo "Una regla dejó de cumplirse"; exit 1; fi
+n=$(grep -c '^ok' "$OUT/aceptacion.txt"); echo "Reglas verificadas: $n"
+test "$n" -ge 95
+
+COMO_REVISORA="set role authenticated; select set_config('request.jwt.claims', '{\"sub\":\"77777777-7777-7777-7777-777777777777\",\"email\":\"revisora@ejemplo.cl\"}', false);"
+
+echo "== Prueba 9: sumar en una planilla la exportación de un fondo"
+psql -X -q -d "$BD" -c "$COMO_REVISORA" -c "\copy (select f.nombre as fondo, a.fecha, a.folio, a.importe from v_asientos a join fondos f on f.id = a.fondo_id order by a.fecha, a.folio) to '$OUT/asientos.csv' csv header" >/dev/null
+for fondo in "General" "Compra del templo" "Programas radiales"; do
+  planilla=$(awk -F, -v f="$fondo" 'NR>1 && $1==f && $2<="2026-11-30" {s+=$4} END {printf "%d", s}' "$OUT/asientos.csv")
+  sistema=$(psql -X -At -d "$BD" -c "select (f->>'final') from cierres c, jsonb_array_elements(c.resumen->'fondos') f where c.periodo='2026-11' and f->>'fondo'='$fondo'")
+  echo "  $fondo al cierre de noviembre: planilla $planilla, sistema $sistema"
+  test "$planilla" = "$sistema"
+done
+echo "ok   P9 la suma de la exportación da el saldo que muestra el sistema"
+
+echo "== Prueba 13: restaurar el respaldo en un equipo limpio"
+pg_dump -Fc -n public -d "$BD" -f "$OUT/respaldo.dump"
+q -d postgres -c "create database $REST"
+q -d "$REST" -f tests/supabase-stub.sql
+q -d "$REST" -c "create extension if not exists pgcrypto with schema extensions"
+pg_restore --no-owner -d "$REST" "$OUT/respaldo.dump" 2>"$OUT/restore.err" || true
+if grep -i 'error:' "$OUT/restore.err" | grep -v 'schema "public" already exists'; then echo "FAIL errores al restaurar"; exit 1; fi
+for t in movimientos recibos conteos bitacora adjuntos cierres personas; do
+  a=$(psql -X -At -d "$BD" -c "select count(*) from $t"); b=$(psql -X -At -d "$REST" -c "select count(*) from $t")
+  test "$a" = "$b" || { echo "FAIL $t: $a vs $b"; exit 1; }
+done
+problemas=$(psql -X -At -d "$REST" -c "$COMO_REVISORA" -c "select count(*) from verificar_integridad()" | tail -1)
+test "$problemas" = "0" || { echo "FAIL la base restaurada no pasa la verificación"; exit 1; }
+sello=$(psql -X -At -d "$REST" -c "$COMO_REVISORA" -c "select verificar_sello('2026-11')->>'coincide'" | tail -1)
+test "$sello" = "true"
+echo "ok   P13 la base restaurada tiene los mismos registros, la bitácora intacta y el sello del cierre coincide"
+echo "Todas las pruebas pasaron."

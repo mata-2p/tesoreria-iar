@@ -1,5 +1,9 @@
-create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
 -- Simula lo mínimo de Supabase (roles, auth.uid, storage) para probar el esquema en un Postgres limpio.
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+  if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin bypassrls; end if;
+end $$;
 
 create schema extensions; create schema auth; create schema storage;
 grant usage on schema public, auth, storage, extensions to anon, authenticated;

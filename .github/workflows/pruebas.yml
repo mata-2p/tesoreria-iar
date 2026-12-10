@@ -21,21 +21,8 @@ jobs:
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
-      - name: Crear base de prueba
-        run: |
-          psql -v ON_ERROR_STOP=1 -q -c 'create database prueba'
-          psql -d prueba -v ON_ERROR_STOP=1 -q -f tests/supabase-stub.sql
-      - name: Instalar esquema (dos veces, debe ser repetible)
-        run: |
-          psql -d prueba -v ON_ERROR_STOP=1 -q -f supabase/schema.sql
-          psql -d prueba -v ON_ERROR_STOP=1 -q -f supabase/schema.sql
-      - name: Probar reglas
-        run: |
-          psql -d prueba -q -f tests/reglas.sql | tee salida.txt
-          if grep -q 'FAIL' salida.txt; then echo "Una regla dejó de cumplirse"; exit 1; fi
-          ok=$(grep -c '^ok' salida.txt); echo "Reglas verificadas: $ok"
-          test "$ok" -ge 20
-          grep -q 'tras alteracion: intacta=false' salida.txt
+      - name: Pruebas de aceptación (1 a 13) y reglas de control
+        run: tests/correr.sh
   app:
     runs-on: ubuntu-latest
     steps:
