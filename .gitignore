@@ -1,0 +1,9 @@
+# Nunca subir datos ni claves
+.env
+.env.*
+*.dump
+*.sql.gz
+*.gpg
+respaldo-*.json
+node_modules/
+.DS_Store

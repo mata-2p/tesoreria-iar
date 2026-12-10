@@ -1,0 +1,51 @@
+name: Pruebas
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  base-de-datos:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Crear base de prueba
+        run: |
+          psql -v ON_ERROR_STOP=1 -q -c 'create database prueba'
+          psql -d prueba -v ON_ERROR_STOP=1 -q -f tests/supabase-stub.sql
+      - name: Instalar esquema (dos veces, debe ser repetible)
+        run: |
+          psql -d prueba -v ON_ERROR_STOP=1 -q -f supabase/schema.sql
+          psql -d prueba -v ON_ERROR_STOP=1 -q -f supabase/schema.sql
+      - name: Probar reglas
+        run: |
+          psql -d prueba -q -f tests/reglas.sql | tee salida.txt
+          if grep -q 'FAIL' salida.txt; then echo "Una regla dejó de cumplirse"; exit 1; fi
+          ok=$(grep -c '^ok' salida.txt); echo "Reglas verificadas: $ok"
+          test "$ok" -ge 20
+          grep -q 'tras alteracion: intacta=false' salida.txt
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Revisar sintaxis de la app
+        run: node --check web/app.js
+      - name: Verificar que no haya datos ni claves en el repositorio
+        run: |
+          if grep -rEn 'eyJhbGciOi|postgres(ql)?://[^ ]*:[^ ]*@' --include='*.js' --include='*.sql' --include='*.html' --include='*.yml' . | grep -v 'grep -rEn'; then
+            echo "Posible clave o dato privado en el repositorio"; exit 1; fi
