@@ -3,6 +3,8 @@
 # Uso: PGHOST=... PGUSER=... PGPASSWORD=... tests/correr.sh
 # Necesita psql, pg_dump y pg_restore de la misma versión mayor que el servidor.
 set -euo pipefail
+# current_date de las pruebas debe ser la fecha de Chile, igual que _hoy() en la base.
+export PGTZ=America/Santiago
 cd "$(dirname "$0")/.."
 BD=${BD:-prueba_tesoreria}
 REST=${BD}_restaurada
