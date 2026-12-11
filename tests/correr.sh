@@ -42,7 +42,8 @@ q -d postgres -c "create database $REST"
 q -d "$REST" -f tests/supabase-stub.sql
 q -d "$REST" -c "create extension if not exists pgcrypto with schema extensions"
 pg_restore --no-owner -d "$REST" "$OUT/respaldo.dump" 2>"$OUT/restore.err" || true
-if grep -i 'error:' "$OUT/restore.err" | grep -v 'schema "public" already exists'; then echo "FAIL errores al restaurar"; exit 1; fi
+# Se toleran: el esquema public que ya crea el stub, y el SET transaction_timeout que agrega un pg_dump más nuevo que el servidor.
+if grep -i 'error:' "$OUT/restore.err" | grep -vE 'schema "public" already exists|unrecognized configuration parameter "transaction_timeout"'; then echo "FAIL errores al restaurar"; exit 1; fi
 for t in movimientos recibos conteos bitacora adjuntos cierres personas; do
   a=$(psql -X -At -d "$BD" -c "select count(*) from $t"); b=$(psql -X -At -d "$REST" -c "select count(*) from $t")
   test "$a" = "$b" || { echo "FAIL $t: $a vs $b"; exit 1; }
