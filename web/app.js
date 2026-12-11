@@ -1,6 +1,7 @@
 // Tesorería IAR · app web (HTML + JS sin compilar). Toda escritura pasa por funciones de la base (RPC).
 // Lógica de negocio y controles: supabase/schema.sql. Este archivo solo muestra datos y llama esas funciones.
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1/+esm';
+// S14: las librerías se sirven desde el propio sitio (web/vendor), con la huella publicada por npm verificada al copiarlas
+const { createClient } = window.supabase;
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
@@ -47,6 +48,9 @@ const me = () => S.personas.find(p => S.session && p.user_id === S.session.user.
 const has = (...r) => !!me() && r.some(x => me().roles.includes(x));
 const staff = () => has('admin', 'tesorero', 'contador', 'receptor', 'secretario', 'aprobador', 'revisor');
 const veAportes = () => has('tesorero', 'receptor', 'aprobador', 'revisor');
+const veTes = () => has('admin', 'tesorero', 'receptor', 'secretario', 'aprobador', 'revisor');
+// D6 y S9: quien solo cuenta ofrendas ve una pantalla con lo suyo, y la base no le entrega el libro ni los saldos
+const soloConteo = () => staff() && !veTes();
 const pname = id => S.personas.find(p => p.id === id)?.nombre || '—';
 const fname = id => S.fondos.find(f => f.id === id)?.nombre || '—';
 const cname = id => S.custodias.find(c => c.id === id)?.nombre || '—';
@@ -65,6 +69,7 @@ const sign = m => m.tipo === 'ingreso' ? +m.monto : m.tipo === 'egreso' ? -m.mon
 
 const VIEWS = () => {
   if (!staff()) return [['mios', 'Mis aportes'], ['cuenta', 'Mi cuenta']];
+  if (soloConteo()) return [['inicio', 'Inicio'], ['ofrendas', 'Ofrendas'], ['cuenta', 'Mi cuenta']];
   return [['inicio', 'Inicio'], ['ofrendas', 'Ofrendas'], ...(veAportes() ? [['recibos', 'Recibos del templo']] : []), ['libro', 'Libro'], ['saldos', 'Saldos y arqueo'],
     ...(has('aprobador') ? [['aprobar', 'Por aprobar']] : []), ['cierre', 'Cierre mensual'], ['obligaciones', 'Obligaciones'], ['personas', 'Personas'], ['acuerdos', 'Acuerdos'],
     ['revision', 'Revisión'], ...(has('tesorero') ? [['cartola', 'Cartola']] : []), ...(has('admin', 'tesorero', 'aprobador', 'revisor') ? [['bitacora', 'Bitácora']] : []),
@@ -86,13 +91,26 @@ async function load() {
   Object.assign(S, { cfg, personas });
   if (!me()) { S.loaded = true; return; }
   if (!staff()) { const [ec, ent, fondos] = await Promise.all([rpc('estado_cuenta', {}), rpc('mis_entregas', {}), all('fondos')]); Object.assign(S, { ec, entregas: ent || [], fondos, loaded: true }); return; }
-  const [fondos, custodias, cats, acuerdos, movs, conteos, recibos, compromisos, obligs, cuotas, anuls, arqueos, cierres, obs, resp, adj, cartola] = await Promise.all([
+  const pc = rpc('conteos_por_confirmar', {});
+  if (soloConteo()) {
+    const [fondos, custodias, cats, conteos, anuls, adj, ciegos, arqueos, eq] = await Promise.all([all('fondos'), all('custodias'), all('categorias', 'nombre'),
+      all('conteos', 'folio', false), all('anulaciones', 'solicitado_at', false), all('adjuntos', 'subido_at'), pc, rpc('arqueos_por_confirmar', {}), rpc('equipo', {})]);
+    Object.assign(S, { fondos, custodias, cats, conteos: unirCiegos(conteos, ciegos), anuls, adj, arqueos: arqueos || [], acuerdos: [], movs: [], recibos: [], compromisos: [], obligs: [], cuotas: [],
+      cierres: [], obs: [], resp: [], cartola: [], personas: [...personas, ...(eq || []).filter(x => !personas.some(p => p.id === x.id)).map(x => ({ ...x, roles: [], activo: true }))], loaded: true });
+    guardarCache(); return;
+  }
+  const [fondos, custodias, cats, acuerdos, movs, conteos, recibos, compromisos, obligs, cuotas, anuls, arqueos, cierres, obs, resp, adj, cartola, ciegos] = await Promise.all([
     all('fondos'), all('custodias'), all('categorias', 'nombre'), all('acuerdos', 'fecha', false), all('v_movimientos', 'folio', false), all('conteos', 'folio', false),
     all('recibos', 'folio', false), all('compromisos', 'inicio'), all('obligaciones', 'created_at'), all('v_cuotas', 'vencimiento'), all('anulaciones', 'solicitado_at', false),
     all('arqueos', 'folio', false), all('cierres', 'periodo', false), all('observaciones', 'created_at', false), all('observacion_respuestas', 'created_at'), all('adjuntos', 'subido_at'),
-    has('tesorero') ? all('cartola_lineas', 'fecha', false) : []]);
-  Object.assign(S, { fondos, custodias, cats, acuerdos, movs, conteos, recibos, compromisos, obligs, cuotas, anuls, arqueos, cierres, obs, resp, adj, cartola, loaded: true });
+    has('tesorero') ? all('cartola_lineas', 'fecha', false) : [], pc]);
+  Object.assign(S, { fondos, custodias, cats, acuerdos, movs, conteos: unirCiegos(conteos, ciegos), recibos, compromisos, obligs, cuotas, anuls, arqueos, cierres, obs, resp, adj, cartola, loaded: true });
   guardarCache();
+}
+// S8: los conteos por confirmar de otra persona llegan sin montos (la base no los entrega)
+function unirCiegos(conteos, ciegos) {
+  const l = [...conteos, ...(ciegos || []).filter(x => !conteos.some(c => c.id === x.id)).map(x => ({ ...x, estado: 'por_confirmar', efectivo: null, transferencias: null, ciego: true }))];
+  return l.sort((a, b) => b.folio - a.folio);
 }
 async function refresh() {
   try { await load(); S.offline = false; }
@@ -111,15 +129,26 @@ async function run(fn, ok) {
 }
 
 /* ---------- sin conexión: copia local de listas y cola de registros ---------- */
-const CK = 'tes-cache', QK = 'tes-cola';
+const CK = 'tes-cache', QK = 'tes-cola', RK = 'tes-rechazados';
+// S13: en el teléfono queda solo lo necesario para registrar sin señal, y se borra al salir
 function guardarCache() {
-  try { const uid = S.session?.user?.id; localStorage.setItem(CK, JSON.stringify({ uid, cfg: S.cfg, personas: S.personas.map(p => ({ id: p.id, nombre: p.nombre, user_id: p.user_id, roles: p.roles, activo: p.activo, tipo: p.tipo, consentimiento: p.consentimiento, anonimizado: p.anonimizado })), fondos: S.fondos, custodias: S.custodias, cats: S.cats, compromisos: veAportes() ? S.compromisos : [] })); } catch { }
+  try {
+    const uid = S.session?.user?.id, yo = me(), emite = has('receptor', 'tesorero');
+    const comps = emite ? S.compromisos.filter(c => c.activo).map(c => ({ id: c.id, persona_id: c.persona_id, cuota: c.cuota, periodicidad: c.periodicidad, inicio: c.inicio, activo: true })) : [];
+    const personas = S.personas.filter(p => p.id === yo?.id || (emite && p.tipo === 'persona' && p.consentimiento && !p.anonimizado))
+      .map(p => p.id === yo?.id ? { id: p.id, nombre: p.nombre, user_id: p.user_id, roles: p.roles, activo: p.activo, tipo: p.tipo, consentimiento: p.consentimiento } : { id: p.id, nombre: p.nombre, roles: [], activo: true, tipo: p.tipo, consentimiento: true });
+    localStorage.setItem(CK, JSON.stringify({ uid, cfg: S.cfg, personas, fondos: S.fondos, custodias: S.custodias, cats: S.cats, compromisos: comps }));
+  } catch { }
 }
 function leerCache() {
   try { const c = JSON.parse(localStorage.getItem(CK) || 'null'); if (!c || c.uid !== S.session?.user?.id) return false; Object.assign(S, { cfg: c.cfg, personas: c.personas, fondos: c.fondos, custodias: c.custodias, cats: c.cats, compromisos: c.compromisos }); return true; } catch { return false; }
 }
+function borrarCopiaLocal() { try { [CK, QK, RK].forEach(k => localStorage.removeItem(k)); } catch { } }
 const cola = () => { try { return JSON.parse(localStorage.getItem(QK) || '[]'); } catch { return []; } };
 const setCola = q => localStorage.setItem(QK, JSON.stringify(q));
+// S11: lo que la base rechaza al sincronizar queda a la vista hasta que alguien lo resuelva
+const rechazados = () => { try { return JSON.parse(localStorage.getItem(RK) || '[]'); } catch { return []; } };
+const setRechazados = q => localStorage.setItem(RK, JSON.stringify(q));
 // Guarda en el teléfono si no hay señal. El id de cliente evita duplicados al sincronizar (prueba 12).
 async function enviarOEncolar(fn, args, etiqueta) {
   try { return { ok: true, data: await rpc(fn, args) }; }
@@ -136,10 +165,11 @@ async function sincronizar() {
   try {
     for (const item of cola()) {
       try { await rpc(item.fn, item.args); n++; setCola(cola().filter(x => x.args.p_cliente !== item.args.p_cliente)); }
-      catch (e) { if (esRed(e)) break; toast(`No se pudo enviar «${item.etiqueta}»: ${errMsg(e)}`, true); setCola(cola().filter(x => x.args.p_cliente !== item.args.p_cliente)); }
+      catch (e) { if (esRed(e)) break; setRechazados([...rechazados(), { ...item, error: errMsg(e), rechazado_at: new Date().toISOString() }]); setCola(cola().filter(x => x.args.p_cliente !== item.args.p_cliente)); toast(`«${item.etiqueta}» no se pudo registrar. Quedó en la lista de registros rechazados.`, true); }
     }
   } finally { sincronizando = false; }
-  if (n) { toast(`${n} registro(s) guardados sin señal se enviaron.`); await load().catch(() => { }); S.offline = false; draw(); }
+  if (n) { toast(`${n} registro(s) guardados sin señal se enviaron.`); await load().catch(() => { }); S.offline = false; }
+  draw();
 }
 addEventListener('online', () => { S.offline = false; refresh(); });
 addEventListener('offline', () => { S.offline = true; draw(); });
@@ -249,7 +279,8 @@ function draw() {
   $('#who').textContent = p ? p.nombre + ' · ' + p.roles.map(r => ROLES[r]).join(', ') : logged ? S.session.user.email : '';
   $('#salir').hidden = !logged;
   const q = cola().length;
-  $('#net').innerHTML = S.offline || q ? `<div class="netbar">${S.offline ? 'Sin conexión. ' : ''}${q ? `${q} registro(s) guardado(s) en este teléfono, se enviarán al volver la señal. <button class="lnk" data-a="sync">Enviar ahora</button>` : 'Puedes registrar ofrendas y recibos; se enviarán después.'}</div>` : '';
+  const rz = rechazados().length;
+  $('#net').innerHTML = (rz ? `<div class="netbar err">${rz} registro(s) guardado(s) sin señal fueron rechazados al enviarlos y no quedaron en la tesorería. <button class="lnk" data-a="m" data-id="rechazados">Ver y resolver</button></div>` : '') + (S.offline || q ? `<div class="netbar">${S.offline ? 'Sin conexión. ' : ''}${q ? `${q} registro(s) guardado(s) en este teléfono, se enviarán al volver la señal. <button class="lnk" data-a="sync">Enviar ahora</button>` : 'Puedes registrar ofrendas y recibos; se enviarán después.'}</div>` : '');
   if (S.pub) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#view').innerHTML = publicaView(); return; }
   if (!logged || S.recovery) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#view').innerHTML = authView(); return; }
   if (S.mfa === 'verificar') { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#view').innerHTML = mfaView(); return; }
@@ -269,7 +300,19 @@ const nAprobar = () => S.movs.filter(m => m.estado === 'por_aprobar').length + S
 const V = {};
 
 /* ----- inicio ----- */
+// D6: quien solo cuenta ofrendas ve dos acciones: contar y confirmar el conteo de otra persona
+function inicioContador() {
+  const p = me(), mios = S.conteos.filter(c => c.contador1_id === p.id).slice(0, 5);
+  const porConf = S.conteos.filter(c => c.estado === 'por_confirmar' && c.contador1_id !== p.id), arq = S.arqueos.filter(a => a.estado === 'por_confirmar' && a.persona1_id !== p.id);
+  return `<div class="row sp" style="margin-bottom:14px"><h2 style="margin:0">Hola, ${esc(p.nombre.split(' ')[0])}</h2><span class="small mut">Hoy ${fdate(hoy())}</span></div>
+  <div class="acts"><button class="big-act" data-a="m" data-id="conteo-nuevo">Contar ofrenda</button></div>
+  <h3>Conteos que esperan tu confirmación</h3>
+  ${porConf.length ? porConf.map(c => `<div class="card row sp"><div><b>${esc(c.reunion)}</b> · ${fdate(c.fecha)}<div class="small mut">Contó ${esc(pname(c.contador1_id))}. Cuenta tú el dinero sin mirar su registro y anota lo que te dé.</div></div><button data-a="m" data-id="conteo:${esc(c.id)}">Confirmar mi conteo</button></div>`).join('') : '<div class="empty">No hay conteos esperando a un segundo contador.</div>'}
+  ${arq.length ? `<h3>Arqueos que esperan una segunda firma</h3>${arq.map(a => `<div class="card row sp"><div><b>${esc(cname(a.custodia_id))}</b> · ${fdate(a.fecha)} · contado ${clp(a.contado)}<div class="small mut">Registró ${esc(pname(a.persona1_id))}. Firma solo si estuviste en el conteo.</div></div><button class="sec" data-a="arqueo-ok" data-id="${esc(a.id)}">Confirmar como segunda persona</button></div>`).join('')}` : ''}
+  <h3>Tus últimos conteos</h3>${tbl(['Folio', 'Fecha', 'Reunión', 'Estado'], mios.map(c => ({ attrs: `class="clk" data-a="m" data-id="conteo:${esc(c.id)}"`, cells: [fol('C', c.folio), fdate(c.fecha), esc(c.reunion), est(c.estado)] })), 'Aún no registras conteos.')}`;
+}
 V.inicio = () => {
+  if (soloConteo()) return inicioContador();
   const p = me(), mo = hoy().slice(0, 7), lim = addDays(hoy(), 7);
   const sinResp = S.movs.filter(m => cuenta(m) && ['ingreso', 'egreso'].includes(m.tipo) && !m.con_respaldo && !m.justificacion);
   const porConf = S.conteos.filter(c => c.estado === 'por_confirmar'), porRecibir = S.conteos.filter(c => c.estado === 'confirmado');
@@ -568,7 +611,7 @@ MODALS['conteo'] = id => {
   const ciego = c.estado === 'por_confirmar' && c.contador1_id !== me().id, movs = S.movs.filter(m => m.conteo_id === c.id);
   const anP = S.anuls.find(a => a.entidad === 'conteo' && a.registro === c.id && a.estado === 'solicitada');
   return `<h2>${fol('C', c.folio)} · ${esc(c.reunion)} ${fdate(c.fecha)}</h2><div class="row">${est(c.estado)}${c.tardio ? tag('Registro tardío', 't-pe') : ''}${!c.hubo_ofrenda ? tag('Sin ofrenda', 't-gr') : ''}</div>
-  <dl class="dl"><dt>Efectivo</dt><dd>${ciego ? '••• (oculto hasta que confirmes tu conteo)' : clp(c.efectivo)}</dd><dt>Transferencias</dt><dd>${ciego ? '•••' : clp(c.transferencias)}</dd>${!ciego ? `<dt>Total</dt><dd class="tot">${clp(+c.efectivo + +c.transferencias)}</dd>` : ''}
+  <dl class="dl"><dt>Efectivo</dt><dd>${ciego ? '••• (oculto hasta que lo confirme el segundo contador)' : clp(c.efectivo)}</dd><dt>Transferencias</dt><dd>${ciego ? '•••' : clp(c.transferencias)}</dd>${!ciego ? `<dt>Total</dt><dd class="tot">${clp(+c.efectivo + +c.transferencias)}</dd>` : ''}
   <dt>Destino</dt><dd>${esc(DESTINOS[c.destino])}${c.destinatario_id ? ' · ' + esc(pname(c.destinatario_id)) : ''}</dd><dt>Primer contador</dt><dd>${esc(pname(c.contador1_id))} · ${fts(c.contador1_at)}</dd>
   <dt>Segundo contador</dt><dd>${c.contador2_id ? esc(pname(c.contador2_id)) + ' · ' + fts(c.contador2_at) : '—'}</dd><dt>Recibió (tesorero)</dt><dd>${c.recibido_por ? esc(pname(c.recibido_por)) + ' · ' + fts(c.recibido_at) : '—'}</dd>
   <dt>Registrado</dt><dd>${fts(c.registrado_at)}</dd>${c.observaciones ? `<dt>Observaciones</dt><dd>${esc(c.observaciones)}</dd>` : ''}</dl>
@@ -685,6 +728,13 @@ MODALS['historia'] = (_, m) => {
   ${tbl(['Fondo', 'Filas nuevas', 'Desde', 'Hasta', 'Ingresos', 'Egresos', 'Neto'], (r.fondos || []).map(f => ({ cells: [esc(f.fondo), String(f.filas), fdate(f.desde), fdate(f.hasta), clp(f.ingresos), clp(f.egresos), sclp(f.neto)] })), 'No hay filas nuevas.')}
   ${!err && r.nuevas ? `<p class="small mut">Compara estos totales con la planilla antes de importar. Después no se pueden corregir sino con un ajuste.</p><div class="row"><button data-a="historia-importar">Importar ${r.nuevas} movimientos</button><button class="sec" data-a="historia-otro">Elegir otro archivo</button></div>` : `<div class="row"><button class="sec" data-a="historia-otro">Elegir otro archivo</button></div>`}`;
 };
+MODALS['rechazados'] = () => {
+  const l = rechazados(); if (!l.length) return null;
+  const det = a => [a.p_fecha && fdate(a.p_fecha), a.p_reunion, a.p_persona && pname(a.p_persona), a.p_monto != null && clp(a.p_monto), a.p_efectivo != null && 'efectivo ' + clp(a.p_efectivo), a.p_transferencias ? 'transferencias ' + clp(a.p_transferencias) : ''].filter(Boolean).map(esc).join(' · ');
+  return `<h2>Registros rechazados</h2><p class="small mut">Se guardaron en este teléfono sin señal y la base no los aceptó al enviarlos, así que no están en la tesorería. Corrige la causa y vuelve a intentarlo, o regístralo de nuevo a mano y descártalo aquí.</p>
+  ${l.map((x, i) => `<div class="card"><b>${esc(x.etiqueta)}</b><div class="small">${det(x.args)}</div><div class="small mut">Guardado ${fts(x.at)} · rechazado ${fts(x.rechazado_at)}</div><p class="small">Motivo: ${esc(x.error)}</p>
+  <div class="row"><button class="sec" data-a="rechazado-reintentar" data-id="${i}">Volver a intentar</button><button class="sec" data-a="rechazado-descartar" data-id="${i}">Ya lo resolví, descartar</button></div></div>`).join('')}`;
+};
 MODALS['cerrar-historia'] = (_, m) => {
   m.form = true;
   const imp = S.movs.filter(x => (x.origen === 'importado' || x.origen === 'apertura') && cuenta(x)), mias = imp.some(x => x.created_by === me().id);
@@ -758,6 +808,16 @@ A.integridad = async () => {
 };
 A['bit-mas'] = () => cargarBitacora(true);
 A['cerrar-historia'] = () => openM({ k: 'cerrar-historia' });
+A['rechazado-reintentar'] = async id => {
+  const l = rechazados(), x = l[+id]; if (!x) return;
+  try { await rpc(x.fn, x.args); setRechazados(l.filter((_, i) => i !== +id)); toast(`«${x.etiqueta}» quedó registrado.`); await refresh(); }
+  catch (e) { if (!esRed(e)) { l[+id] = { ...x, error: errMsg(e), rechazado_at: new Date().toISOString() }; setRechazados(l); } toast(errMsg(e), true); }
+  if (rechazados().length) renderModal(true); else closeM(); draw();
+};
+A['rechazado-descartar'] = id => {
+  const l = rechazados(), x = l[+id]; if (!x || !confirm(`¿Descartar «${x.etiqueta}»? Hazlo solo si ya lo registraste de otra forma o no corresponde.`)) return;
+  setRechazados(l.filter((_, i) => i !== +id)); if (rechazados().length) renderModal(true); else closeM(); draw();
+};
 A['historia-otro'] = () => { Object.assign(S.modal, { rev: null, filas: null, archivo: null }); renderModal(true); };
 A['historia-importar'] = async () => {
   const m = S.modal; if (!m?.filas) return;
@@ -790,7 +850,7 @@ A.exportar = async () => {
 A['exportar-adj'] = async () => {
   toast('Descargando adjuntos…');
   try {
-    const { zipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js');
+    const { zipSync } = await import('./vendor/fflate-0.8.2.js');
     const files = {}, lista = await all('adjuntos', 'subido_at');
     for (let i = 0; i < lista.length; i += 50) {
       const parte = lista.slice(i, i + 50), { data } = await sb.storage.from('respaldos').createSignedUrls(parte.map(a => a.path), 600);
@@ -800,7 +860,7 @@ A['exportar-adj'] = async () => {
     bajar(zipSync(files), `tesoreria-adjuntos-${hoy()}.zip`, 'application/zip');
   } catch (e) { toast(errMsg(e), true); }
 };
-async function cargarXLSX() { if (window.XLSX) return; await new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = () => ko(new Error('No se pudo cargar el lector de Excel.')); document.head.append(s); }); }
+async function cargarXLSX() { if (window.XLSX) return; await new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'vendor/xlsx-0.18.5.full.min.js'; s.onload = ok; s.onerror = () => ko(new Error('No se pudo cargar el lector de Excel.')); document.head.append(s); }); }
 function bajar(data, name, type) { const u = URL.createObjectURL(new Blob([data], { type })); const a = document.createElement('a'); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
 
 /* ---------- lectura de archivos (cartola e historia) ---------- */
@@ -940,7 +1000,11 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.modal) closeM(); });
 addEventListener('hashchange', () => { const r = rutaPublica(); if (r) { cargarPublica(r); return; } if (S.pub) { S.pub = null; } closeM(); draw(); scrollTo(0, 0); });
-$('#salir').addEventListener('click', async () => { await sb.auth.signOut(); });
+$('#salir').addEventListener('click', async () => {
+  const n = cola().length + rechazados().length;
+  if (n && !confirm(`Hay ${n} registro(s) guardados en este teléfono que no se han registrado. Si sales, se borran del teléfono. ¿Salir igual?`)) return;
+  borrarCopiaLocal(); await sb.auth.signOut();
+});
 
 /* ---------- sesión ---------- */
 async function revisarMfa() {

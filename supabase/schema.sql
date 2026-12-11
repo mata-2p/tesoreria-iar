@@ -472,6 +472,20 @@ language sql stable security definer set search_path = public as $$
                  and roles && array['admin','tesorero','contador','receptor','secretario','aprobador','revisor'])
 $$;
 
+-- S8: un conteo por confirmar es ciego para todos menos quien lo registró (también en la bitácora)
+create or replace function public._conteo_oculto(p_registro text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from conteos c where c.id::text = p_registro and c.estado = 'por_confirmar'
+                 and c.contador1_id is distinct from (select id from personas where user_id = auth.uid() and activo))
+$$;
+
+-- S9: el libro, los saldos y las fichas de personas: todo el equipo menos quien solo cuenta ofrendas
+create or replace function public.ve_tesoreria() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from personas where user_id = auth.uid() and activo
+                 and roles && array['admin','tesorero','receptor','secretario','aprobador','revisor'])
+$$;
+
 -- Aportes individuales: solo quien los registra, quien aprueba y la comisión revisora
 create or replace function public.ve_aportes() returns boolean
 language sql stable security definer set search_path = public as $$
@@ -736,18 +750,23 @@ begin
   foreach t in array array['config','fondos','custodias','categorias'] loop
     execute format('create policy leer on public.%I for select to authenticated using (public.es_miembro())', t);
   end loop;
-  foreach t in array array['folios','acuerdos','obligaciones','cuotas_obligacion','anulaciones','conteos','movimientos','arqueos','cierres',
+  foreach t in array array['folios','acuerdos','obligaciones','cuotas_obligacion','movimientos','arqueos','cierres',
                            'observaciones','observacion_respuestas','cartola_lineas'] loop
-    execute format('create policy leer on public.%I for select to authenticated using (public.es_staff())', t);
+    execute format('create policy leer on public.%I for select to authenticated using (public.ve_tesoreria())', t);
   end loop;
 end $$;
-create policy leer on public.personas for select to authenticated using (public.es_staff() or user_id = auth.uid());
+-- S8: los montos de un conteo por confirmar solo los ve quien lo registró; el resto lo ve sin montos con conteos_por_confirmar()
+create policy leer on public.conteos for select to authenticated
+  using (public.es_staff() and (estado <> 'por_confirmar' or contador1_id = public.mi_persona()));
+create policy leer on public.anulaciones for select to authenticated using (public.ve_tesoreria() or (public.es_staff() and entidad = 'conteo'));
+create policy leer on public.personas for select to authenticated using (public.ve_tesoreria() or user_id = auth.uid());
 create policy leer on public.compromisos for select to authenticated using (public.ve_aportes() or persona_id = public.mi_persona());
 create policy leer on public.recibos for select to authenticated using (public.ve_aportes() or persona_id = public.mi_persona());
 create policy leer on public.adjuntos for select to authenticated
-  using (public.es_staff() and (entidad not in ('recibo','persona') or public.ve_aportes()));
+  using ((public.ve_tesoreria() or (public.es_staff() and entidad = 'conteo')) and (entidad not in ('recibo','persona') or public.ve_aportes()));
 create policy leer on public.bitacora for select to authenticated
-  using (public.ve_bitacora() and (not restringido or public.ve_aportes()));
+  using (public.ve_bitacora() and (not restringido or public.ve_aportes())
+         and not (tabla = 'conteos' and public._conteo_oculto(registro)));
 revoke all on public.v_asientos, public.v_cuotas, public.v_movimientos from anon;
 grant select on public.v_asientos, public.v_cuotas, public.v_movimientos to authenticated;
 
@@ -761,7 +780,7 @@ create policy respaldos_subir on storage.objects for insert to authenticated
               and (split_part(name, '/', 1) not in ('recibo','persona') or public.ve_aportes()));
 drop policy if exists respaldos_leer on storage.objects;
 create policy respaldos_leer on storage.objects for select to authenticated
-  using (bucket_id = 'respaldos' and public.es_staff()
+  using (bucket_id = 'respaldos' and (public.ve_tesoreria() or (public.es_staff() and split_part(name, '/', 1) = 'conteo'))
          and (split_part(name, '/', 1) not in ('recibo','persona') or public.ve_aportes()));
 
 -- =====================================================================
@@ -1346,7 +1365,7 @@ end $$;
 -- ---------- custodia y arqueo ----------
 create or replace function public.saldo_custodia(p_custodia int, p_fecha date) returns bigint
 language sql stable security definer set search_path = public as $$
-  select coalesce(sum(importe), 0)::bigint from v_asientos where custodia_id = p_custodia and fecha <= p_fecha and es_staff()
+  select coalesce(sum(importe), 0)::bigint from v_asientos where custodia_id = p_custodia and fecha <= p_fecha and ve_tesoreria()
 $$;
 
 create or replace function public.registrar_arqueo(p_fecha date, p_custodia int, p_contado bigint, p_nota text default null) returns uuid
@@ -1447,12 +1466,39 @@ begin
   return r;
 end $$;
 
+-- ---------- lectura mínima (S8, S9) ----------
+-- Conteos esperando al segundo contador, sin montos: el segundo cuenta a ciegas
+create or replace function public.conteos_por_confirmar()
+returns table (id uuid, folio int, fecha date, reunion text, hubo_ofrenda boolean, destino text, destinatario_id uuid,
+               fondo_id int, contador1_id uuid, contador1_at timestamptz, registrado_at timestamptz, tardio boolean)
+language sql stable security definer set search_path = public as $$
+  select c.id, c.folio, c.fecha, c.reunion, c.hubo_ofrenda, c.destino, c.destinatario_id, c.fondo_id, c.contador1_id, c.contador1_at, c.registrado_at, c.tardio
+    from conteos c where c.estado = 'por_confirmar' and es_staff() order by c.folio desc
+$$;
+
+-- Arqueos que esperan a la segunda persona, sin el saldo del sistema: quien solo cuenta ofrendas no ve saldos
+create or replace function public.arqueos_por_confirmar()
+returns table (id uuid, folio int, fecha date, custodia_id int, contado bigint, nota text, persona1_id uuid, estado text, registrado_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select a.id, a.folio, a.fecha, a.custodia_id, a.contado, a.nota, a.persona1_id, a.estado, a.registrado_at
+    from arqueos a where a.estado = 'por_confirmar' and es_staff() order by a.folio desc
+$$;
+
+-- Nombres del equipo (sin correo, RUT ni roles) para quien no ve las fichas de personas
+create or replace function public.equipo() returns table (id uuid, nombre text)
+language sql stable security definer set search_path = public as $$
+  select p.id, p.nombre from personas p
+   where es_staff() and (p.roles && array['admin','tesorero','contador','receptor','secretario','aprobador','revisor']
+                         or exists (select 1 from conteos c where c.destinatario_id = p.id))
+   order by p.nombre
+$$;
+
 -- ---------- cierre mensual (principio 6, A3) ----------
 create or replace function public.pendientes(p_periodo text)
 returns table (tipo text, entidad text, id uuid, folio int, fecha date, detalle text, monto bigint, justificacion text)
 language plpgsql stable security definer set search_path = public as $$
 begin
-  perform _exigir(es_staff(), 'Sin acceso.');
+  perform _exigir(ve_tesoreria(), 'Sin acceso.');
   return query
     select 'sin_respaldo', 'movimiento', m.id, m.folio, m.fecha, m.glosa, m.monto, m.justificacion
       from movimientos m where to_char(m.fecha, 'YYYY-MM') = p_periodo and m.estado in ('vigente','por_aprobar')
@@ -1464,7 +1510,8 @@ begin
     select 'sin_confirmacion', 'movimiento', m.id, m.folio, m.fecha, m.glosa, m.monto, m.justificacion
       from movimientos m where to_char(m.fecha, 'YYYY-MM') = p_periodo and m.estado in ('vigente','por_aprobar') and m.entrega_estado = 'por_confirmar'
     union all
-    select 'conteo_abierto', 'conteo', c.id, c.folio, c.fecha, c.reunion, c.efectivo + c.transferencias, null
+    select 'conteo_abierto', 'conteo', c.id, c.folio, c.fecha, c.reunion,
+           case when c.estado = 'por_confirmar' and c.contador1_id is distinct from mi_persona() then null else c.efectivo + c.transferencias end, null
       from conteos c where to_char(c.fecha, 'YYYY-MM') = p_periodo and c.estado in ('por_confirmar','confirmado')
     union all
     select 'anulacion_pendiente', a.entidad, a.registro, null::int, a.solicitado_at::date, a.motivo, null::bigint, null
@@ -1557,7 +1604,7 @@ create or replace function public.verificar_sello(p_periodo text) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare c cierres; s text;
 begin
-  perform _exigir(es_staff(), 'Sin acceso.');
+  perform _exigir(ve_tesoreria(), 'Sin acceso.');
   select * into c from cierres where periodo = p_periodo;
   perform _exigir(found, 'Ese mes no tiene cierre.');
   s := _sello(p_periodo);

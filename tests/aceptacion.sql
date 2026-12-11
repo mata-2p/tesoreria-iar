@@ -187,9 +187,15 @@ select t_as(:C);
 insert into t_ids select 'c1', crear_conteo(current_date, 'Culto de domingo', true, 120000, 35000);
 select t_fail($q$select confirmar_conteo(t_id('c1'), 120000, 35000)$q$, 'el mismo contador no confirma su conteo');
 select t_fail($q$select crear_conteo(current_date, 'culto de domingo', true, 1000, 0)$q$, 'un registro por culto');
+select t_ok((select efectivo = 120000 from conteos where id = t_id('c1')), 'S8 quien registró el conteo ve sus montos');
 select t_as(:T);
 select t_fail($q$select recibir_conteo(t_id('c1'), 1, 2)$q$, 'tesorero no recibe sin dos confirmaciones');
+select t_ok((select count(*) from conteos where id = t_id('c1')) = 0, 'S8 el tesorero (también contador) no lee los montos de un conteo por confirmar');
+select t_ok((select count(*) from bitacora where tabla = 'conteos' and registro = t_id('c1')::text) = 0, 'S8 ni en la bitácora');
+select t_ok((select monto is null from pendientes(to_char(current_date,'YYYY-MM')) where id = t_id('c1')), 'S8 ni en los pendientes del cierre');
 select t_as(:D);
+select t_ok((select count(*) from conteos where id = t_id('c1')) = 0, 'S8 el segundo contador no lee el primer conteo en la base');
+select t_ok((select count(*) = 1 and bool_and(reunion = 'Culto de domingo') from conteos_por_confirmar() where id = t_id('c1')), 'S8 el segundo contador ve el conteo pendiente, sin montos');
 select t_fail($q$select confirmar_conteo(t_id('c1'), 119000, 35000)$q$, 'el segundo conteo debe coincidir');
 select confirmar_conteo(t_id('c1'), 120000, 35000);
 select t_fail($q$update conteos set efectivo = 1 where id = t_id('c1')$q$, 'un conteo confirmado no cambia');
@@ -272,6 +278,15 @@ select t_fail($q$select estado_cuenta(t_id('P2'))$q$, 'P11 no ve el estado de cu
 select t_fail($q$select registrar_recibo(t_id('P'), 'aporte', 1000, 'efectivo', 1)$q$, 'aportante no emite recibos');
 select t_as(:C);
 select t_ok((select count(*) from recibos) = 0, 'un contador no ve los aportes individuales');
+select t_ok((select count(*) from movimientos) = 0 and (select count(*) from v_movimientos) = 0 and (select count(*) from cierres) = 0,
+            'S9 un contador no ve el libro');
+select t_ok((select count(*) from personas) = 1 and (select count(*) from equipo()) >= 5 and not exists (select 1 from equipo() where nombre = 'Aportante Ejemplo'),
+            'S9 un contador ve solo los nombres del equipo, sin correos ni aportantes');
+select t_ok(saldo_custodia(1, current_date) = 0, 'S9 un contador no consulta saldos');
+select t_fail($q$select * from pendientes(to_char(current_date,'YYYY-MM'))$q$, 'S9 un contador no ve los pendientes del cierre');
+select t_ok((select count(*) from conteos) > 0, 'S9 un contador sí ve los conteos');
+select t_as(:T);
+select t_ok((select count(*) from movimientos) > 0 and (select count(*) from personas) > 5, 'S9 el tesorero sigue viendo el libro y las personas');
 select t_as(:V);
 select t_ok((select count(*) from recibos) > 0 and (select count(*) from bitacora) > 0, 'A10 la comisión revisora ve aportes y bitácora');
 select t_fail($q$select registrar_movimiento('ingreso', 1, 1000, current_date, 1, 'Intento de revisora', (select id from categorias where clave='ofrenda_culto'))$q$, 'la comisión revisora no crea movimientos');
@@ -290,6 +305,9 @@ select t_ok(saldo_custodia(1, current_date) = (select sum(importe) from v_asient
 insert into t_ids select 'arq', registrar_arqueo(current_date, 1, saldo_custodia(1, current_date) - 500, 'Faltan 500');
 select t_ok((select diferencia from arqueos where id = t_id('arq')) = -500, 'el arqueo registra la diferencia con el saldo calculado');
 select t_fail($q$select confirmar_arqueo(t_id('arq'))$q$, 'el arqueo lo confirma una segunda persona');
+select t_as(:C);
+select t_ok((select count(*) from arqueos) = 0 and (select count(*) = 1 from arqueos_por_confirmar() where id = t_id('arq') and contado >= 0),
+            'S9 un contador ve el arqueo que puede confirmar, sin el saldo del sistema');
 select t_as(:V); select confirmar_arqueo(t_id('arq')); select t_as(:T);
 insert into t_ids select 'tr', registrar_movimiento('traspaso', 1, 50000, current_date, 1, 'Depósito de efectivo en la cuenta', null, 'deposito', null, null, null, 2);
 select t_ok((select estado from movimientos where id = t_id('tr')) = 'vigente', 'traspaso entre custodias del mismo fondo');
