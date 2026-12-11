@@ -11,6 +11,8 @@ REST=${BD}_restaurada
 OUT=$(mktemp -d)
 q() { psql -X -v ON_ERROR_STOP=1 -q "$@"; }
 
+echo "== Revisar que todo UPDATE/DELETE tenga WHERE (Supabase usa pg_safeupdate)"
+python3 tests/sin-update-masivo.py supabase/schema.sql
 echo "== Instalar esquema (dos veces: debe ser repetible)"
 q -d postgres -c "drop database if exists $BD" -c "drop database if exists $REST" -c "create database $BD"
 q -d "$BD" -f tests/supabase-stub.sql

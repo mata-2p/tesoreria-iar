@@ -779,7 +779,7 @@ begin
   insert into personas (nombre, email, user_id, roles, cargo, consentimiento, consentimiento_fecha, consentimiento_medio)
   values (trim(p_nombre), e, auth.uid(), array['admin','tesorero'], 'Tesorero', true, _hoy(), 'Usuario propio')
   returning id into r;
-  update config set inicializado = true, updated_at = now();
+  update config set inicializado = true, updated_at = now() where id = 1;
   return r;
 end $$;
 
@@ -816,7 +816,7 @@ begin
   end if;
   update config set iglesia = trim(p_iglesia), rut = normalizar_rut(p_rut), fecha_inicio = p_fecha_inicio,
     plazo_registro_dias = coalesce(p_plazo, 7), tope_sin_aprobacion = coalesce(p_tope, 0), exigir_2fa = coalesce(p_2fa, false),
-    dias_gracia_cierre = coalesce(p_dias_gracia, 10), url_publica = nullif(trim(p_url), ''), updated_at = now();
+    dias_gracia_cierre = coalesce(p_dias_gracia, 10), url_publica = nullif(trim(p_url), ''), updated_at = now() where id = 1;
 end $$;
 
 create or replace function public.guardar_fondo(p_id int, p_nombre text, p_permite_secretario boolean, p_activo boolean default true) returns int
@@ -1623,7 +1623,7 @@ create or replace function public.cerrar_historia() returns void
 language plpgsql security definer set search_path = public as $$
 begin
   perform _actor(array['aprobador']);
-  update config set historia_cerrada = true, updated_at = now();
+  update config set historia_cerrada = true, updated_at = now() where id = 1;
 end $$;
 
 -- ---------- aportante y congregación ----------
