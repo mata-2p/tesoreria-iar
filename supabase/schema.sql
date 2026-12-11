@@ -776,8 +776,9 @@ begin
   perform _exigir(auth.uid() is not null, 'Debes iniciar sesión.');
   perform pg_advisory_xact_lock(7312);
   perform _exigir(not (select inicializado from config), 'La tesorería ya fue inicializada.');
+  -- S4: el primer usuario administra y revisa; el rol de tesorero se asigna a quien asuma la tesorería
   insert into personas (nombre, email, user_id, roles, cargo, consentimiento, consentimiento_fecha, consentimiento_medio)
-  values (trim(p_nombre), e, auth.uid(), array['admin','tesorero'], 'Tesorero', true, _hoy(), 'Usuario propio')
+  values (trim(p_nombre), e, auth.uid(), array['admin','revisor'], 'Administrador técnico', true, _hoy(), 'Usuario propio')
   returning id into r;
   update config set inicializado = true, updated_at = now() where id = 1;
   return r;
@@ -813,6 +814,8 @@ begin
   if p_fecha_inicio is distinct from c.fecha_inicio then
     perform _exigir(not exists (select 1 from movimientos where origen not in ('importado','apertura'))
                     and not exists (select 1 from cierres), 'La fecha de inicio ya no se puede cambiar: hay registros o cierres.');
+    perform _exigir(p_fecha_inicio is not null and p_fecha_inicio > coalesce((select max(fecha) from movimientos where origen in ('importado','apertura')), '-infinity'),
+                    'La fecha de inicio debe ser posterior a la historia ya cargada.');
   end if;
   update config set iglesia = trim(p_iglesia), rut = normalizar_rut(p_rut), fecha_inicio = p_fecha_inicio,
     plazo_registro_dias = coalesce(p_plazo, 7), tope_sin_aprobacion = coalesce(p_tope, 0), exigir_2fa = coalesce(p_2fa, false),
@@ -895,17 +898,27 @@ begin
   return r;
 end $$;
 
--- Cambio de permisos: solo el administrador; queda en la bitácora (A1)
+-- Cambio de permisos: solo el administrador; queda en la bitácora (A1).
+-- S3: nadie se agrega roles ni sube su tope a sí mismo (sí puede quitárselos); no se puede dejar sin administrador o tesorero a quien ya los tenía.
 create or replace function public.asignar_roles(p_persona uuid, p_roles text[], p_tope bigint default null) returns void
 language plpgsql security definer set search_path = public as $$
+declare me uuid; antes personas; nuevos text[] := coalesce(p_roles, '{}');
 begin
-  perform _actor(array['admin']);
-  perform _exigir(exists (select 1 from personas where id = p_persona and not anonimizado), 'Persona no encontrada.');
-  perform _exigir(p_roles is null or cardinality(p_roles) = 0 or exists (select 1 from personas where id = p_persona and email is not null),
-    'Para dar acceso, la persona necesita un correo.');
-  update personas set roles = coalesce(p_roles, '{}'), tope_aprobacion = p_tope where id = p_persona;
+  me := _actor(array['admin']);
+  select * into antes from personas where id = p_persona and not anonimizado;
+  perform _exigir(antes.id is not null, 'Persona no encontrada.');
+  perform _exigir(cardinality(nuevos) = 0 or antes.email is not null, 'Para dar acceso, la persona necesita un correo.');
+  perform _exigir(nuevos <@ array['admin','tesorero','contador','receptor','secretario','aprobador','revisor','aportante'], 'Rol desconocido.');
+  if p_persona = me then
+    perform _exigir(nuevos <@ antes.roles, 'No puedes agregarte roles a ti mismo. Pídeselo a otro administrador.');
+    perform _exigir(not ('aprobador' = any(nuevos)) or p_tope is not distinct from antes.tope_aprobacion
+                    or (p_tope is not null and antes.tope_aprobacion is not null and p_tope < antes.tope_aprobacion),
+                    'No puedes subir tu propio tope de aprobación. Pídeselo a otro administrador.');
+  end if;
+  update personas set roles = nuevos, tope_aprobacion = p_tope where id = p_persona;
   perform _exigir(exists (select 1 from personas where activo and 'admin' = any(roles)), 'Debe quedar al menos un administrador activo.');
-  perform _exigir(exists (select 1 from personas where activo and 'tesorero' = any(roles)), 'Debe quedar al menos un tesorero activo.');
+  perform _exigir(not ('tesorero' = any(antes.roles)) or exists (select 1 from personas where activo and 'tesorero' = any(roles)),
+    'Debe quedar al menos un tesorero activo. Asigna el rol a otra persona antes de quitarlo.');
 end $$;
 
 -- Derecho a retirar datos sin romper la regla de no borrar: los montos quedan, se retira el vínculo con la persona
@@ -1579,50 +1592,125 @@ end $$;
 -- ---------- carga inicial ----------
 -- p_filas: [{"fecha":"2024-11-03","fondo":"General","tipo":"ingreso","categoria":"Ofrenda del culto","monto":85000,
 --            "glosa":"...","medio":"efectivo","custodia":"Caja tesorería","folio_original":"OF-123"}, ...]
-create or replace function public.importar_historia(p_filas jsonb) returns int
-language plpgsql security definer set search_path = public, extensions as $$
-declare me uuid; x jsonb; n int := 0; i int := 0; f int; cat int; cu int; t text; cli uuid;
+-- Valida una fila de la historia y la devuelve normalizada. Lanza el error de la fila si no sirve.
+create or replace function public._fila_historia(x jsonb, i int) returns jsonb
+language plpgsql stable security definer set search_path = public, extensions as $$
+declare c config; f int; fn text; t text; cat int; cu int; d date; m numeric; ap date; med text;
 begin
-  me := _actor(array['tesorero']);
+  select * into c from config;
+  perform _exigir(jsonb_typeof(x) = 'object', 'Fila ' || i || ': no tiene el formato de una fila.');
+  t := lower(trim(coalesce(x ->> 'tipo', '')));
+  select id, nombre into f, fn from fondos where lower(nombre) = lower(trim(x ->> 'fondo')) or clave = lower(trim(x ->> 'fondo'));
+  perform _exigir(f is not null, 'Fila ' || i || ': fondo desconocido «' || coalesce(x ->> 'fondo', '') || '».');
+  perform _exigir(t in ('ingreso','egreso'), 'Fila ' || i || ': el tipo debe ser ingreso o egreso.');
+  select id into cat from categorias where tipo = t and lower(nombre) = lower(trim(x ->> 'categoria'));
+  perform _exigir(cat is not null, 'Fila ' || i || ': categoría desconocida «' || coalesce(x ->> 'categoria', '') || '».');
+  if coalesce(trim(x ->> 'custodia'), '') <> '' then
+    select id into cu from custodias where lower(nombre) = lower(trim(x ->> 'custodia'));
+    perform _exigir(cu is not null, 'Fila ' || i || ': custodia desconocida «' || (x ->> 'custodia') || '». Créala antes de importar.');
+  end if;
+  med := lower(coalesce(nullif(trim(x ->> 'medio'), ''), 'otro'));
+  perform _exigir(med in ('efectivo','transferencia','deposito','cheque','otro'), 'Fila ' || i || ': medio desconocido «' || (x ->> 'medio') || '».');
+  begin d := (x ->> 'fecha')::date; exception when others then d := null; end;
+  perform _exigir(d is not null, 'Fila ' || i || ': falta la fecha o no es una fecha válida.');
+  perform _exigir(c.fecha_inicio is not null, 'Falta fijar la fecha de inicio del sistema en Configuración.');
+  perform _exigir(d < c.fecha_inicio, 'Fila ' || i || ': la fecha ' || to_char(d, 'DD-MM-YYYY') || ' no es anterior al inicio del registro oficial ('
+                  || to_char(c.fecha_inicio, 'DD-MM-YYYY') || ').');
+  -- S2: la historia parte después del saldo de apertura de su fondo; si no, el mismo dinero se cuenta dos veces
+  select max(fecha) into ap from movimientos where origen = 'apertura' and fondo_id = f and estado <> 'anulado';
+  perform _exigir(ap is null or d > ap, 'Fila ' || i || ': el fondo ' || fn || ' tiene saldo de apertura al ' || to_char(ap, 'DD-MM-YYYY')
+                  || '. La historia debe ser posterior a esa fecha para no contar dos veces el mismo dinero.');
+  begin m := (x ->> 'monto')::numeric; exception when others then m := null; end;
+  perform _exigir(m is not null and m <> 0, 'Fila ' || i || ': el monto falta o no es un número.');
+  perform _exigir(m = round(m), 'Fila ' || i || ': el monto debe ser en pesos, sin decimales.');
+  return jsonb_build_object('fondo', f, 'fondo_nombre', fn, 'tipo', t, 'categoria', cat, 'custodia', cu, 'fecha', d, 'monto', abs(m)::bigint,
+    'medio', med, 'glosa', coalesce(nullif(trim(x ->> 'glosa'), ''), 'Historia importada'), 'folio_original', x ->> 'folio_original',
+    'cliente', md5('hist|' || x::text)::uuid);   -- volver a importar la misma fila no la duplica
+end $$;
+
+-- D10 y S10: revisa el archivo completo sin escribir nada. Devuelve filas nuevas, repetidas, errores y totales por fondo.
+create or replace function public.revisar_historia(p_filas jsonb) returns jsonb
+language plpgsql stable security definer set search_path = public, extensions as $$
+declare x jsonb; r jsonb; i int := 0; errores jsonb := '[]'; validas jsonb := '[]'; vistos uuid[] := '{}'; rep int := 0; k uuid;
+begin
+  perform _actor(array['tesorero']);
+  perform _exigir(jsonb_typeof(p_filas) = 'array' and jsonb_array_length(p_filas) > 0, 'El archivo no tiene filas.');
+  perform _exigir(not (select historia_cerrada from config), 'La carga histórica ya se cerró.');
   for x in select * from jsonb_array_elements(p_filas) loop
     i := i + 1;
-    t := lower(x ->> 'tipo');
-    select id into f from fondos where lower(nombre) = lower(x ->> 'fondo') or clave = lower(x ->> 'fondo');
-    perform _exigir(f is not null, 'Fila ' || i || ': fondo desconocido «' || coalesce(x ->> 'fondo', '') || '».');
-    perform _exigir(t in ('ingreso','egreso'), 'Fila ' || i || ': el tipo debe ser ingreso o egreso.');
-    select id into cat from categorias where tipo = t and lower(nombre) = lower(x ->> 'categoria');
-    perform _exigir(cat is not null, 'Fila ' || i || ': categoría desconocida «' || coalesce(x ->> 'categoria', '') || '».');
-    cu := null;
-    if coalesce(x ->> 'custodia', '') <> '' then
-      select id into cu from custodias where lower(nombre) = lower(x ->> 'custodia');
-      perform _exigir(cu is not null, 'Fila ' || i || ': custodia desconocida.');
-    end if;
-    cli := md5('hist|' || x::text)::uuid;   -- volver a importar la misma fila no la duplica
+    begin
+      r := _fila_historia(x, i);
+      k := (r ->> 'cliente')::uuid;
+      if k = any(vistos) or exists (select 1 from movimientos where cliente_id = k) then rep := rep + 1;
+      else vistos := vistos || k; validas := validas || r;
+      end if;
+    exception when sqlstate 'P0001' then
+      errores := errores || jsonb_build_object('fila', i, 'mensaje', sqlerrm);
+    end;
+  end loop;
+  return jsonb_build_object('filas', i, 'nuevas', jsonb_array_length(validas), 'repetidas', rep,
+    'total_errores', jsonb_array_length(errores),
+    'errores', coalesce((select jsonb_agg(e) from (select e from jsonb_array_elements(errores) e limit 50) z), '[]'),
+    'fondos', coalesce((select jsonb_agg(jsonb_build_object('fondo', fn, 'filas', n, 'ingresos', ing, 'egresos', egr, 'neto', ing - egr,
+                                                            'desde', desde, 'hasta', hasta) order by fn)
+                        from (select v ->> 'fondo_nombre' as fn, count(*) as n,
+                                     coalesce(sum((v ->> 'monto')::bigint) filter (where v ->> 'tipo' = 'ingreso'), 0) as ing,
+                                     coalesce(sum((v ->> 'monto')::bigint) filter (where v ->> 'tipo' = 'egreso'), 0) as egr,
+                                     min((v ->> 'fecha')::date) as desde, max((v ->> 'fecha')::date) as hasta
+                              from jsonb_array_elements(validas) v group by 1) z), '[]'));
+end $$;
+
+-- p_filas: [{"fecha":"2024-11-03","fondo":"General","tipo":"ingreso","categoria":"Ofrenda del culto","monto":85000,
+--            "glosa":"...","medio":"efectivo","custodia":"Caja tesorería","folio_original":"OF-123"}, ...]
+-- S10: todo o nada. Si una fila tiene error no se escribe ninguna. S1: el folio se pide solo para filas nuevas, así reimportar no deja huecos.
+create or replace function public.importar_historia(p_filas jsonb) returns int
+language plpgsql security definer set search_path = public, extensions as $$
+declare me uuid; x jsonb; r jsonb; n int := 0; i int := 0; rev jsonb;
+begin
+  me := _actor(array['tesorero']);
+  perform pg_advisory_xact_lock(7313);   -- una importación a la vez
+  rev := revisar_historia(p_filas);
+  perform _exigir((rev ->> 'total_errores')::int = 0, 'No se importó nada: ' || (rev ->> 'total_errores') || ' fila(s) con error. La primera: '
+                  || coalesce(rev -> 'errores' -> 0 ->> 'mensaje', ''));
+  for x in select * from jsonb_array_elements(p_filas) loop
+    i := i + 1;
+    r := _fila_historia(x, i);
+    continue when exists (select 1 from movimientos where cliente_id = (r ->> 'cliente')::uuid);
     insert into movimientos (folio, fondo_id, tipo, categoria_id, monto, fecha, medio, custodia_id, glosa, origen, folio_original, estado, created_by, cliente_id)
-    values (_folio('movimiento'), f, t, cat, abs((x ->> 'monto')::bigint), (x ->> 'fecha')::date, coalesce(nullif(x ->> 'medio', ''), 'otro'), cu,
-            coalesce(nullif(x ->> 'glosa', ''), 'Historia importada'), 'importado', x ->> 'folio_original', 'vigente', me, cli)
-    on conflict (cliente_id) do nothing;
-    if found then n := n + 1; end if;
+    values (_folio('movimiento'), (r ->> 'fondo')::int, r ->> 'tipo', (r ->> 'categoria')::int, (r ->> 'monto')::bigint, (r ->> 'fecha')::date,
+            r ->> 'medio', (r ->> 'custodia')::int, r ->> 'glosa', 'importado', r ->> 'folio_original', 'vigente', me, (r ->> 'cliente')::uuid);
+    n := n + 1;
   end loop;
   return n;
 end $$;
 
+-- S2: el saldo de apertura es el punto de partida de la historia de su fondo, no un saldo al corte que se suma encima
 create or replace function public.cargar_apertura(p_fondo int, p_custodia int, p_monto bigint, p_fecha date) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare me uuid; r uuid;
+declare me uuid; r uuid; h date;
 begin
   me := _actor(array['tesorero']);
   perform _exigir(p_monto <> 0, 'El saldo de apertura no puede ser cero.');
+  perform pg_advisory_xact_lock(7313);
+  select max(fecha) into h from movimientos where origen = 'importado' and fondo_id = p_fondo and estado <> 'anulado';
+  perform _exigir(h is null or p_fecha < (select min(fecha) from movimientos where origen = 'importado' and fondo_id = p_fondo and estado <> 'anulado'),
+    'Este fondo ya tiene historia importada hasta el ' || to_char(h, 'DD-MM-YYYY') || '. Su saldo de apertura debe ser anterior a la historia: '
+    || 'cargarlo al corte contaría dos veces el mismo dinero. Para repartir el saldo entre caja y cuentas, usa traspasos entre custodias.');
   insert into movimientos (folio, fondo_id, tipo, signo, categoria_id, monto, fecha, medio, custodia_id, glosa, origen, estado, created_by)
   values (_folio('movimiento'), p_fondo, 'ajuste', sign(p_monto)::smallint, (select id from categorias where clave = 'saldo_apertura'), abs(p_monto), p_fecha,
-          'otro', p_custodia, 'Saldo de apertura según acta de traspaso', 'apertura', 'vigente', me) returning id into r;
+          'otro', p_custodia, 'Saldo de apertura', 'apertura', 'vigente', me) returning id into r;
   return r;
 end $$;
 
+-- S3: cierra la carga histórica un aprobador que no cargó ninguna parte de ella
 create or replace function public.cerrar_historia() returns void
 language plpgsql security definer set search_path = public as $$
+declare me uuid;
 begin
-  perform _actor(array['aprobador']);
+  me := _actor(array['aprobador']);
+  perform _exigir(not (select historia_cerrada from config), 'La carga histórica ya se cerró.');
+  perform _exigir(not exists (select 1 from movimientos where origen in ('importado','apertura') and created_by = me),
+    'Cargaste parte de esta historia con tu usuario: la debe revisar y cerrar otro aprobador.');
   update config set historia_cerrada = true, updated_at = now() where id = 1;
 end $$;
 
@@ -1735,5 +1823,6 @@ end $$;
 revoke execute on all functions in schema public from public, anon;
 grant execute on all functions in schema public to authenticated;
 revoke execute on function public._bitacora(), public._inmutable(), public._proteger(), public._proteger_cierre(), public._control_periodo(),
-  public._encadenar(text, text, text, jsonb, boolean), public._folio(text), public._resumen(text), public._sello(text) from authenticated;
+  public._encadenar(text, text, text, jsonb, boolean), public._folio(text), public._resumen(text), public._sello(text),
+  public._fila_historia(jsonb, int) from authenticated;
 grant execute on function public.resumen_publico(), public.verificar_recibo(text), public.confirmar_entrega_enlace(text) to anon;
