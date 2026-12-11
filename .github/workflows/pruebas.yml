@@ -32,6 +32,10 @@ jobs:
           node-version: 22
       - name: Revisar sintaxis de la app
         run: node --check web/app.js
+      - name: Prueba de humo de las pantallas por rol
+        run: |
+          npm install --no-save --prefix tests jsdom@26.1.0
+          node tests/pantallas.mjs
       - name: Verificar que no haya datos ni claves en el repositorio
         run: |
           if grep -rEn 'eyJhbGciOi|postgres(ql)?://[^ ]*:[^ ]*@' --include='*.js' --include='*.sql' --include='*.html' --include='*.yml' . | grep -v 'grep -rEn'; then

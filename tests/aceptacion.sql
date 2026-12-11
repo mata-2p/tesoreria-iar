@@ -30,19 +30,22 @@ grant execute on function public.t_id(text) to authenticated;
 set role authenticated;
 
 -- ===== puesta en marcha =====
-select t_as(:T);
-select t_ok(inicializar('Tesorero Ejemplo') is not null, 'inicializa el primer usuario');
+-- S4: el primer usuario (aquí, la revisora) queda como administrador y revisor, sin tesorero
+select t_as(:V);
+select t_ok(inicializar('Revisora Ejemplo') is not null, 'inicializa el primer usuario');
+select t_ok((select roles = '{admin,revisor}' from personas where email = 'revisora@ejemplo.cl'), 'S4 el primer usuario queda como administrador y revisor, sin tesorero');
 select t_fail($q$select inicializar('Otro')$q$, 'segunda inicialización');
 select guardar_config('Iglesia Ejemplo', null, '2026-10-01', 7, 0, false, 10, 'https://tesoreria.ejemplo.cl');
 select t_fail($q$insert into movimientos(folio,fondo_id,tipo,monto,fecha,medio,glosa,estado,created_by) values (999,1,'ingreso',1,current_date,'efectivo','xxx','vigente',mi_persona())$q$, 'la app no escribe tablas directamente');
 select t_fail($q$select guardar_persona(null,'Sin consentimiento','persona','x@ejemplo.cl')$q$, 'persona sin consentimiento');
+insert into t_ids select 'V', mi_persona();
+insert into t_ids select 'T', guardar_persona(null,'Tesorero Ejemplo','persona','tesorero@ejemplo.cl',null,null,'Tesorero',true,false,null,true);
 insert into t_ids select 'A', guardar_persona(null,'Presidente Ejemplo','persona','presidente@ejemplo.cl',null,null,'Presidente',true,false,null,true);
 insert into t_ids select 'W', guardar_persona(null,'Esposa del Presidente','persona',null,null,null,null,false,true,t_id('A'),true);
 insert into t_ids select 'B', guardar_persona(null,'Director Ejemplo','persona','director@ejemplo.cl',null,null,'Director',true,false,null,true);
 insert into t_ids select 'C', guardar_persona(null,'Contadora Ejemplo','persona','contadora@ejemplo.cl',null,null,null,false,false,null,true);
 insert into t_ids select 'D', guardar_persona(null,'Contador Ejemplo','persona','contador@ejemplo.cl',null,null,null,false,false,null,true);
 insert into t_ids select 'R', guardar_persona(null,'Receptora Ejemplo','persona','receptora@ejemplo.cl',null,null,'Directora',true,false,null,true);
-insert into t_ids select 'V', guardar_persona(null,'Revisora Ejemplo','persona','revisora@ejemplo.cl',null,null,'Comisión revisora',false,false,null,true);
 insert into t_ids select 'P', guardar_persona(null,'Aportante Ejemplo','persona','aportante@ejemplo.cl',null,null,null,false,false,null,true,current_date,'Formulario firmado');
 insert into t_ids select 'P2', guardar_persona(null,'Otra Aportante','persona',null,null,null,null,false,false,null,true);
 insert into t_ids select 'S', guardar_persona(null,'Secretario Ejemplo','persona','secretario@ejemplo.cl',null,null,'Secretario',true,false,null,true);
@@ -53,20 +56,52 @@ select asignar_roles(t_id('B'), '{aprobador}', 500000);
 select asignar_roles(t_id('C'), '{contador}');
 select asignar_roles(t_id('D'), '{contador}');
 select asignar_roles(t_id('R'), '{receptor}');
-select asignar_roles(t_id('V'), '{revisor}');
 select asignar_roles(t_id('P'), '{aportante}');
 select asignar_roles(t_id('S'), '{secretario,aprobador,contador}');
 select asignar_roles(t_id('X'), '{aportante}');
-select asignar_roles((select id from personas where email='tesorero@ejemplo.cl'), '{admin,tesorero,contador}');
-select t_fail($q$select asignar_roles((select id from personas where email='tesorero@ejemplo.cl'), '{tesorero}')$q$, 'debe quedar un administrador');
+-- el tesorero también es aprobador solo mientras se prueba que no cierra la carga que él mismo importó
+select asignar_roles(t_id('T'), '{admin,tesorero,contador,aprobador}', 0);
+select t_fail($q$select asignar_roles(t_id('V'), '{admin,revisor,tesorero}')$q$, 'S3 nadie se agrega roles a sí mismo');
+select t_fail($q$select asignar_roles(t_id('V'), '{admin,revisor,aprobador}', 1000000)$q$, 'S3 nadie se da el rol de aprobador a sí mismo');
+select t_as(:T); select vincular_usuario();
+select t_fail($q$select asignar_roles(t_id('T'), '{admin,tesorero,contador,aprobador}', 9000000)$q$, 'S3 nadie sube su propio tope de aprobación');
+select t_fail($q$select asignar_roles(t_id('A'), '{aprobador,superusuario}')$q$, 'rol desconocido');
 select guardar_custodia(null,'Caja tesorería','caja',null,null);
 select guardar_custodia(null,'Cuenta personal del tesorero','cuenta_personal',null,null);
-select t_ok(cargar_apertura(1, 1, 300000, '2026-09-30') is not null, 'saldo de apertura por fondo y custodia');
+-- ===== carga inicial =====
+select t_ok(cargar_apertura(1, 1, 300000, '2026-08-31') is not null, 'saldo de apertura por fondo y custodia');
 select t_ok(cargar_apertura(2, 2, 1500000, '2026-09-30') is not null, 'saldo de apertura del fondo del templo');
+select t_ok((revisar_historia('[{"fecha":"2026-09-14","fondo":"General","tipo":"ingreso","categoria":"Ofrenda del culto","monto":50000,"custodia":"Caja tesorería"},
+                                {"fecha":"2026-09-20","fondo":"General","tipo":"egreso","categoria":"Ofrenda del culto","monto":1},
+                                {"fecha":"2026-09-21","fondo":"Fondo inexistente","tipo":"ingreso","categoria":"Ofrenda del culto","monto":1}]') ->> 'total_errores')::int = 2,
+        'D10 la revisión previa encuentra las filas con error sin escribir nada');
+select t_ok((select count(*) = 0 from movimientos where origen = 'importado'), 'D10 revisar el archivo no escribe');
+select t_ok((select (r -> 'fondos' -> 0 ->> 'neto')::bigint = 30000 and (r ->> 'nuevas')::int = 2 and (r ->> 'repetidas')::int = 1
+             from revisar_historia('[{"fecha":"2026-09-14","fondo":"General","tipo":"ingreso","categoria":"Ofrenda del culto","monto":50000},
+                                     {"fecha":"2026-09-15","fondo":"General","tipo":"egreso","categoria":"Aseo","monto":20000},
+                                     {"fecha":"2026-09-14","fondo":"General","tipo":"ingreso","categoria":"Ofrenda del culto","monto":50000}]') r),
+        'D10 la revisión previa da totales por fondo y cuenta las filas repetidas');
+select t_fail($q$select importar_historia('[{"fecha":"2026-09-12","fondo":"General","tipo":"ingreso","categoria":"Ofrenda del culto","monto":7000},
+                                            {"fecha":"2026-09-13","fondo":"General","tipo":"ingreso","categoria":"Categoría que no existe","monto":7000}]')$q$,
+        'S10 un archivo con una fila mala no se importa');
+select t_ok((select count(*) = 0 from movimientos where origen = 'importado'), 'S10 la importación es todo o nada');
+select ultimo as folio_antes from folios where serie = 'movimiento' \gset
 select t_ok(importar_historia('[{"fecha":"2026-09-14","fondo":"General","tipo":"ingreso","categoria":"Ofrenda del culto","monto":50000,"glosa":"Ofrenda histórica","custodia":"Caja tesorería","folio_original":"OF-1"}]') = 1, 'importa historia anterior al inicio');
 select t_ok(importar_historia('[{"fecha":"2026-09-14","fondo":"General","tipo":"ingreso","categoria":"Ofrenda del culto","monto":50000,"glosa":"Ofrenda histórica","custodia":"Caja tesorería","folio_original":"OF-1"}]') = 0, 'reimportar la misma historia no duplica');
+select t_ok((select ultimo = :folio_antes + 1 from folios where serie = 'movimiento'), 'S1 reimportar no consume folios ni deja huecos');
 select t_fail($q$select importar_historia('[{"fecha":"2026-10-05","fondo":"General","tipo":"ingreso","categoria":"Ofrenda del culto","monto":1}]')$q$, 'historia con fecha posterior al inicio');
+select t_fail($q$select cargar_apertura(1, 1, 355000, '2026-09-30')$q$, 'S2 saldo de apertura al corte sobre la historia del mismo fondo');
+select t_fail($q$select importar_historia('[{"fecha":"2026-09-15","fondo":"Compra del templo","tipo":"ingreso","categoria":"Cuota del templo","monto":1000}]')$q$, 'S2 historia anterior al saldo de apertura de su fondo');
+select t_fail($q$select guardar_config('Iglesia Ejemplo', null, '2026-09-01', 7, 0, false, 10, 'https://tesoreria.ejemplo.cl')$q$, 'la fecha de inicio no puede quedar antes de la historia cargada');
 select t_fail($q$update movimientos set monto = 1 where origen = 'importado'$q$, 'historia importada sin edición');
+select t_fail($q$select cerrar_historia()$q$, 'S3 quien importó la historia no la cierra');
+select asignar_roles(t_id('T'), '{admin,tesorero,contador}');
+select t_ok((select roles = '{admin,tesorero,contador}' from personas where id = t_id('T')), 'S3 cada uno sí puede quitarse roles');
+select t_as(:V);
+select asignar_roles(t_id('V'), '{revisor}');
+select t_as(:T);
+select t_fail($q$select asignar_roles(t_id('T'), '{tesorero,contador}')$q$, 'debe quedar un administrador');
+select t_fail($q$select asignar_roles(t_id('T'), '{admin,contador}')$q$, 'debe quedar un tesorero');
 select t_as(:A); select vincular_usuario(); select cerrar_historia();
 select t_as(:T);
 select t_fail($q$select cargar_apertura(1, 1, 1, '2026-09-30')$q$, 'carga histórica cerrada');
@@ -152,9 +187,15 @@ select t_as(:C);
 insert into t_ids select 'c1', crear_conteo(current_date, 'Culto de domingo', true, 120000, 35000);
 select t_fail($q$select confirmar_conteo(t_id('c1'), 120000, 35000)$q$, 'el mismo contador no confirma su conteo');
 select t_fail($q$select crear_conteo(current_date, 'culto de domingo', true, 1000, 0)$q$, 'un registro por culto');
+select t_ok((select efectivo = 120000 from conteos where id = t_id('c1')), 'S8 quien registró el conteo ve sus montos');
 select t_as(:T);
 select t_fail($q$select recibir_conteo(t_id('c1'), 1, 2)$q$, 'tesorero no recibe sin dos confirmaciones');
+select t_ok((select count(*) from conteos where id = t_id('c1')) = 0, 'S8 el tesorero (también contador) no lee los montos de un conteo por confirmar');
+select t_ok((select count(*) from bitacora where tabla = 'conteos' and registro = t_id('c1')::text) = 0, 'S8 ni en la bitácora');
+select t_ok((select monto is null from pendientes(to_char(current_date,'YYYY-MM')) where id = t_id('c1')), 'S8 ni en los pendientes del cierre');
 select t_as(:D);
+select t_ok((select count(*) from conteos where id = t_id('c1')) = 0, 'S8 el segundo contador no lee el primer conteo en la base');
+select t_ok((select count(*) = 1 and bool_and(reunion = 'Culto de domingo') from conteos_por_confirmar() where id = t_id('c1')), 'S8 el segundo contador ve el conteo pendiente, sin montos');
 select t_fail($q$select confirmar_conteo(t_id('c1'), 119000, 35000)$q$, 'el segundo conteo debe coincidir');
 select confirmar_conteo(t_id('c1'), 120000, 35000);
 select t_fail($q$update conteos set efectivo = 1 where id = t_id('c1')$q$, 'un conteo confirmado no cambia');
@@ -237,6 +278,15 @@ select t_fail($q$select estado_cuenta(t_id('P2'))$q$, 'P11 no ve el estado de cu
 select t_fail($q$select registrar_recibo(t_id('P'), 'aporte', 1000, 'efectivo', 1)$q$, 'aportante no emite recibos');
 select t_as(:C);
 select t_ok((select count(*) from recibos) = 0, 'un contador no ve los aportes individuales');
+select t_ok((select count(*) from movimientos) = 0 and (select count(*) from v_movimientos) = 0 and (select count(*) from cierres) = 0,
+            'S9 un contador no ve el libro');
+select t_ok((select count(*) from personas) = 1 and (select count(*) from equipo()) >= 5 and not exists (select 1 from equipo() where nombre = 'Aportante Ejemplo'),
+            'S9 un contador ve solo los nombres del equipo, sin correos ni aportantes');
+select t_ok(saldo_custodia(1, current_date) = 0, 'S9 un contador no consulta saldos');
+select t_fail($q$select * from pendientes(to_char(current_date,'YYYY-MM'))$q$, 'S9 un contador no ve los pendientes del cierre');
+select t_ok((select count(*) from conteos) > 0, 'S9 un contador sí ve los conteos');
+select t_as(:T);
+select t_ok((select count(*) from movimientos) > 0 and (select count(*) from personas) > 5, 'S9 el tesorero sigue viendo el libro y las personas');
 select t_as(:V);
 select t_ok((select count(*) from recibos) > 0 and (select count(*) from bitacora) > 0, 'A10 la comisión revisora ve aportes y bitácora');
 select t_fail($q$select registrar_movimiento('ingreso', 1, 1000, current_date, 1, 'Intento de revisora', (select id from categorias where clave='ofrenda_culto'))$q$, 'la comisión revisora no crea movimientos');
@@ -255,6 +305,9 @@ select t_ok(saldo_custodia(1, current_date) = (select sum(importe) from v_asient
 insert into t_ids select 'arq', registrar_arqueo(current_date, 1, saldo_custodia(1, current_date) - 500, 'Faltan 500');
 select t_ok((select diferencia from arqueos where id = t_id('arq')) = -500, 'el arqueo registra la diferencia con el saldo calculado');
 select t_fail($q$select confirmar_arqueo(t_id('arq'))$q$, 'el arqueo lo confirma una segunda persona');
+select t_as(:C);
+select t_ok((select count(*) from arqueos) = 0 and (select count(*) = 1 from arqueos_por_confirmar() where id = t_id('arq') and contado >= 0),
+            'S9 un contador ve el arqueo que puede confirmar, sin el saldo del sistema');
 select t_as(:V); select confirmar_arqueo(t_id('arq')); select t_as(:T);
 insert into t_ids select 'tr', registrar_movimiento('traspaso', 1, 50000, current_date, 1, 'Depósito de efectivo en la cuenta', null, 'deposito', null, null, null, 2);
 select t_ok((select estado from movimientos where id = t_id('tr')) = 'vigente', 'traspaso entre custodias del mismo fondo');
