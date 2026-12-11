@@ -43,7 +43,7 @@ const tbl = (heads, rows, empty = 'Sin registros.') => rows.length ? `<div class
 
 /* ---------- estado ---------- */
 const S = { session: null, recovery: false, loaded: false, offline: !navigator.onLine, cfg: {}, fondos: [], custodias: [], cats: [], personas: [], acuerdos: [], movs: [], conteos: [], recibos: [], compromisos: [], obligs: [], cuotas: [], anuls: [], arqueos: [], cierres: [], obs: [], resp: [], adj: [], cartola: [], log: [], ec: null,
-  modal: null, busy: false, mfa: null, pub: null, f: { fondo: '', mes: '', tipo: '', estado: '', q: '' }, cierreP: mesAnt(hoy().slice(0, 7)), saldoF: hoy(), pend: {} };
+  modal: null, busy: false, mfa: null, pub: null, f: { fondo: '', mes: hoy().slice(0, 7), tipo: '', estado: '', q: '', lim: 100 }, cierreP: mesAnt(hoy().slice(0, 7)), saldoF: hoy(), pend: {} };
 const me = () => S.personas.find(p => S.session && p.user_id === S.session.user.id && p.activo);
 const has = (...r) => !!me() && r.some(x => me().roles.includes(x));
 const staff = () => has('admin', 'tesorero', 'contador', 'receptor', 'secretario', 'aprobador', 'revisor');
@@ -75,6 +75,19 @@ const VIEWS = () => {
     ['revision', 'Revisión'], ...(has('tesorero') ? [['cartola', 'Cartola']] : []), ...(has('admin', 'tesorero', 'aprobador', 'revisor') ? [['bitacora', 'Bitácora']] : []),
     ...(has('admin', 'tesorero') ? [['config', 'Configuración']] : []), ['cuenta', 'Mi cuenta']];
 };
+// D2: cinco grupos en la fila principal; las pestañas del grupo van en una segunda fila
+const GRUPOS = [['inicio', 'Inicio', ['inicio']], ['registrar', 'Registrar', ['ofrendas', 'recibos']], ['libro', 'Libro', ['libro', 'saldos', 'obligaciones', 'acuerdos']],
+  ['control', 'Control', ['aprobar', 'cierre', 'revision', 'cartola', 'bitacora']], ['ajustes', 'Ajustes', ['personas', 'config', 'cuenta']]];
+function navHtml(v) {
+  const vs = VIEWS(), nombre = Object.fromEntries(vs), cnt = k => k === 'aprobar' && nAprobar() ? ` <span class="cnt">${nAprobar()}</span>` : '';
+  const grupos = GRUPOS.map(([g, t, ks]) => [g, t, ks.filter(k => nombre[k])]).filter(([, , ks]) => ks.length);
+  if (vs.length <= 4 || grupos.length < 3) return { nav: vs.map(([k, t]) => `<a href="#${k}" class="${k === v ? 'on' : ''}"${k === v ? ' aria-current="page"' : ''}>${t}${cnt(k)}</a>`).join(''), sub: '' };
+  const act = grupos.find(([, , ks]) => ks.includes(v)) || grupos[0];
+  return {
+    nav: grupos.map(([g, t, ks]) => `<a href="#${ks[0]}" class="${g === act[0] ? 'on' : ''}"${g === act[0] ? ' aria-current="true"' : ''}>${ks.length === 1 ? nombre[ks[0]] : t}${ks.includes('aprobar') ? cnt('aprobar') : ''}</a>`).join(''),
+    sub: act[2].length > 1 ? act[2].map(k => `<a href="#${k}" class="${k === v ? 'on' : ''}"${k === v ? ' aria-current="page"' : ''}>${nombre[k]}${cnt(k)}</a>`).join('') : ''
+  };
+}
 const view = () => { const h = location.hash.slice(1); return VIEWS().some(v => v[0] === h) ? h : VIEWS()[0][0]; };
 
 /* ---------- datos ---------- */
@@ -120,12 +133,33 @@ async function refresh() {
 const esRed = e => /Failed to fetch|NetworkError|Load failed|network/i.test(e?.message || String(e));
 function errMsg(e) { const m = e?.message || String(e); if (/JWT|session/i.test(m)) return 'Tu sesión expiró. Vuelve a entrar.'; if (esRed(e)) return 'Sin conexión. Revisa tu internet.'; if (/duplicate key.*email/i.test(m)) return 'Ese correo ya está registrado.'; if (/duplicate key.*rut/i.test(m)) return 'Ese RUT ya está registrado.'; if (/check constraint.*rut/i.test(m)) return 'El RUT no es válido.'; return m; }
 function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.className = 'on' + (err ? ' err' : ''); clearTimeout(t._h); t._h = setTimeout(() => t.className = '', err ? 8000 : 3500); }
-async function rpc(fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; }
+async function rpc(fn, args) { S.llamadas?.add(fn); const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; }
+// D5: qué partes de los datos cambia cada función; lo que no está aquí recarga todo
+const FLUJO = ['movs', 'conteos', 'recibos', 'cuotas', 'obligs', 'anuls', 'arqueos'];
+const CAMBIA = Object.assign(Object.fromEntries(['crear_conteo', 'confirmar_conteo', 'recibir_conteo', 'registrar_recibo', 'registrar_movimiento', 'aprobar_movimiento', 'justificar',
+  'confirmar_entrega', 'solicitar_anulacion', 'registrar_arqueo', 'confirmar_arqueo'].map(f => [f, FLUJO])),
+  { adjuntar: [...FLUJO, 'adj'], asignar_roles: ['personas'], crear_observacion: ['obs', 'resp'], responder_observacion: ['obs', 'resp'] });
+const CARGAS = {
+  conteos: async () => ({ conteos: unirCiegos(await all('conteos', 'folio', false), await rpc('conteos_por_confirmar', {})) }),
+  movs: async () => ({ movs: soloConteo() ? [] : await all('v_movimientos', 'folio', false) }), recibos: async () => ({ recibos: soloConteo() ? [] : await all('recibos', 'folio', false) }),
+  cuotas: async () => ({ cuotas: soloConteo() ? [] : await all('v_cuotas', 'vencimiento') }), obligs: async () => ({ obligs: soloConteo() ? [] : await all('obligaciones', 'created_at') }),
+  anuls: async () => ({ anuls: await all('anulaciones', 'solicitado_at', false) }), adj: async () => ({ adj: await all('adjuntos', 'subido_at') }),
+  arqueos: async () => ({ arqueos: soloConteo() ? (await rpc('arqueos_por_confirmar', {})) || [] : await all('arqueos', 'folio', false) }),
+  personas: async () => { const personas = await all('personas', 'nombre'); if (!soloConteo()) return { personas }; const eq = await rpc('equipo', {}) || []; return { personas: [...personas, ...eq.filter(x => !personas.some(p => p.id === x.id)).map(x => ({ ...x, roles: [], activo: true }))] }; },
+  obs: async () => ({ obs: soloConteo() ? [] : await all('observaciones', 'created_at', false) }), resp: async () => ({ resp: soloConteo() ? [] : await all('observacion_respuestas', 'created_at') })
+};
+async function recargar(llamadas) {
+  const partes = new Set(); let todo = !llamadas.size || !staff();
+  for (const f of llamadas) { if (!CAMBIA[f]) { todo = true; break; } CAMBIA[f].forEach(x => partes.add(x)); }
+  if (todo) return load();
+  const res = await Promise.all([...partes].map(k => CARGAS[k]())); res.forEach(r => Object.assign(S, r)); guardarCache();
+}
 async function run(fn, ok) {
   if (S.busy) return false; S.busy = true; document.body.style.cursor = 'progress';
-  try { const r = await fn(); if (ok) toast(ok); await load(); draw(); return r === undefined || r === null || r === '' || r === false ? true : r; }
+  S.llamadas = new Set();
+  try { const r = await fn(); const ll = S.llamadas; S.llamadas = null; if (ok) toast(ok); await recargar(ll); draw(); return r === undefined || r === null || r === '' || r === false ? true : r; }
   catch (e) { toast(errMsg(e), true); return false; }
-  finally { S.busy = false; document.body.style.cursor = ''; }
+  finally { S.busy = false; S.llamadas = null; document.body.style.cursor = ''; }
 }
 
 /* ---------- sin conexión: copia local de listas y cola de registros ---------- */
@@ -199,7 +233,7 @@ async function subir(form, entidad, id) {
   return inp.files.length;
 }
 const fileIn = (tipoDef = 'boleta', conDatos = true) => `<fieldset class="fs"><legend>Comprobante (foto o PDF)</legend><input type="file" name="adj" multiple accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment">
-  ${conDatos ? `<div class="f2"><div><label>Tipo de documento</label><select name="tipo_doc">${opts(TIPODOC, tipoDef)}</select></div><div><label>Número</label><input name="doc_numero" inputmode="numeric"></div><div><label>Emisor</label><input name="doc_emisor"></div><div><label>Fecha del documento</label><input type="date" name="doc_fecha"></div></div>` : `<input type="hidden" name="tipo_doc" value="${tipoDef}">`}</fieldset>`;
+  ${conDatos ? `<details class="mas"><summary>Datos del documento (opcional)</summary><div class="f2"><div><label>Tipo de documento</label><select name="tipo_doc">${opts(TIPODOC, tipoDef)}</select></div><div><label>Número</label><input name="doc_numero" inputmode="numeric"></div><div><label>Emisor</label><input name="doc_emisor"></div><div><label>Fecha del documento</label><input type="date" name="doc_fecha"></div></div></details>` : `<input type="hidden" name="tipo_doc" value="${tipoDef}">`}</fieldset>`;
 const atts = list => list.length ? `<div class="atts">${list.map(a => `<button type="button" class="att" data-a="abrir" data-id="${esc(a.id)}"><span class="th" data-th="${/^image/.test(a.mime) ? esc(a.path) : ''}">${/pdf/.test(a.mime) ? 'PDF' : ''}</span><span>${esc(TIPODOC[a.tipo_doc] || a.tipo_doc)}${a.numero ? ' N° ' + esc(a.numero) : ''}</span><span class="mut">${fts(a.subido_at)} · huella ${esc(a.sha256.slice(0, 8))}…</span></button>`).join('')}</div>` : '<p class="small mut">Sin comprobante adjunto.</p>';
 async function thumbs() {
   const els = [...document.querySelectorAll('[data-th]')].filter(e => e.dataset.th && !e.style.backgroundImage); if (!els.length) return;
@@ -210,11 +244,21 @@ async function thumbs() {
 /* ---------- modal ---------- */
 function openM(m) { S.modal = m; $('#md').innerHTML = ''; renderModal(true); $('#ov').classList.add('on'); setTimeout(() => $('#md').querySelector('input:not([type=file]):not([type=hidden]),select,textarea')?.focus(), 30); }
 function closeM() { S.modal = null; $('#ov').classList.remove('on'); $('#md').innerHTML = ''; }
+// D11: cada etiqueta queda unida a su campo y el diálogo toma el nombre de su título
+function etiquetar(root, pre) {
+  let n = 0;
+  for (const l of root.querySelectorAll('label:not([for])')) {
+    let c = l.nextElementSibling; if (c && /^(DIV|SPAN)$/.test(c.tagName)) { const cs = c.querySelectorAll('input:not([type=hidden]),select,textarea'); c = cs.length === 1 ? cs[0] : null; }
+    if (!c || !/^(INPUT|SELECT|TEXTAREA)$/.test(c.tagName) || c.type === 'hidden') continue;
+    if (!c.id) c.id = pre + (++n); l.htmlFor = c.id;
+  }
+}
 function renderModal(force) {
   const m = S.modal; if (!m) return; if (m.form && !force) return;
   const ae = document.activeElement; if (!force && ae && $('#md').contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
   const h = MODALS[m.k](m.id, m); if (h == null) { closeM(); return; }
   $('#md').innerHTML = '<button class="sec x no-print" data-a="close" aria-label="Cerrar">Cerrar</button>' + h;
+  etiquetar($('#md'), 'mc'); const h2 = $('#md').querySelector('h2'); if (h2) { h2.id = 'md-t'; $('#md').setAttribute('aria-labelledby', 'md-t'); } else $('#md').removeAttribute('aria-labelledby');
   if (m.k === 'firma') iniciarFirma();
   formDinamico(); thumbs();
 }
@@ -276,21 +320,24 @@ function draw() {
   const p = me(), logged = !!S.session;
   $('#brand').textContent = 'Tesorería' + (S.cfg.iglesia ? ' · ' + S.cfg.iglesia : '');
   document.title = 'Tesorería' + (S.cfg.iglesia ? ' · ' + S.cfg.iglesia : '');
-  $('#who').textContent = p ? p.nombre + ' · ' + p.roles.map(r => ROLES[r]).join(', ') : logged ? S.session.user.email : '';
+  $('#who').textContent = p ? p.nombre.split(' ')[0] : logged ? S.session.user.email : '';
+  $('#who').title = p ? p.nombre + ' · ' + p.roles.map(r => ROLES[r]).join(', ') : '';
   $('#salir').hidden = !logged;
   const q = cola().length;
   const rz = rechazados().length;
   $('#net').innerHTML = (rz ? `<div class="netbar err">${rz} registro(s) guardado(s) sin señal fueron rechazados al enviarlos y no quedaron en la tesorería. <button class="lnk" data-a="m" data-id="rechazados">Ver y resolver</button></div>` : '') + (S.offline || q ? `<div class="netbar">${S.offline ? 'Sin conexión. ' : ''}${q ? `${q} registro(s) guardado(s) en este teléfono, se enviarán al volver la señal. <button class="lnk" data-a="sync">Enviar ahora</button>` : 'Puedes registrar ofrendas y recibos; se enviarán después.'}</div>` : '');
-  if (S.pub) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#view').innerHTML = publicaView(); return; }
-  if (!logged || S.recovery) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#view').innerHTML = authView(); return; }
-  if (S.mfa === 'verificar') { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#view').innerHTML = mfaView(); return; }
+  if (S.pub) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; $('#view').innerHTML = publicaView(); return; }
+  if (!logged || S.recovery) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; $('#view').innerHTML = authView(); return; }
+  if (S.mfa === 'verificar') { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; $('#view').innerHTML = mfaView(); return; }
   if (!S.loaded) { $('#view').innerHTML = '<p class="mut">Cargando…</p>'; return; }
-  if (!p) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#view').innerHTML = gateView(); return; }
+  if (!p) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; $('#view').innerHTML = gateView(); return; }
   const v = view();
-  $('#hero').innerHTML = staff() && S.fondos.length ? S.fondos.filter(f => f.activo).map((f, i) => `<a href="#saldos" class="hk"><small>Saldo ${esc(f.nombre)}</small><div class="${i ? 's' : 'big'}">${sclp(saldo(a => a.fondo === f.id))}</div></a>`).join('') : '';
-  $('#nav').innerHTML = VIEWS().map(([k, t]) => `<a href="#${k}" class="${k === v ? 'on' : ''}">${t}${k === 'aprobar' && nAprobar() ? ` <span class="cnt">${nAprobar()}</span>` : ''}</a>`).join('');
+  $('#hero').innerHTML = v === 'inicio' && veTes() && S.fondos.length ? S.fondos.filter(f => f.activo).map((f, i) => `<a href="#saldos" class="hk"><small>Saldo ${esc(f.nombre)}</small><div class="${i ? 's' : 'big'}">${sclp(saldo(a => a.fondo === f.id))}</div></a>`).join('') : '';
+  const nv = navHtml(v); $('#nav').innerHTML = nv.nav; $('#sub').innerHTML = nv.sub;
+  // D3: la pestaña activa siempre a la vista
+  for (const n of [$('#nav'), $('#sub')]) { const on = n.querySelector('.on'); if (on && n.scrollWidth > n.clientWidth) n.scrollLeft = Math.max(0, on.offsetLeft - (n.clientWidth - on.offsetWidth) / 2); }
   const a = document.activeElement, aid = a?.id, ss = a?.selectionStart;
-  $('#view').innerHTML = V[v]();
+  $('#view').innerHTML = V[v](); etiquetar($('#view'), 'vc');
   if (aid && !$('#md').contains(a)) { const n = document.getElementById(aid); if (n && n !== a) { n.focus(); try { if (ss != null) n.setSelectionRange(ss, ss); } catch { } } }
   if (S.modal) renderModal();
   if (V[v].after) V[v].after();
@@ -311,6 +358,20 @@ function inicioContador() {
   ${arq.length ? `<h3>Arqueos que esperan una segunda firma</h3>${arq.map(a => `<div class="card row sp"><div><b>${esc(cname(a.custodia_id))}</b> · ${fdate(a.fecha)} · contado ${clp(a.contado)}<div class="small mut">Registró ${esc(pname(a.persona1_id))}. Firma solo si estuviste en el conteo.</div></div><button class="sec" data-a="arqueo-ok" data-id="${esc(a.id)}">Confirmar como segunda persona</button></div>`).join('')}` : ''}
   <h3>Tus últimos conteos</h3>${tbl(['Folio', 'Fecha', 'Reunión', 'Estado'], mios.map(c => ({ attrs: `class="clk" data-a="m" data-id="conteo:${esc(c.id)}"`, cells: [fol('C', c.folio), fdate(c.fecha), esc(c.reunion), est(c.estado)] })), 'Aún no registras conteos.')}`;
 }
+// D12: lista de pasos para dejar el sistema listo; desaparece cuando todo está hecho
+function pasosAdmin() {
+  const act = S.personas.filter(x => x.activo && !x.anonimizado), con = r => act.filter(x => (x.roles || []).includes(r));
+  const tes = con('tesorero'), apr = con('aprobador').filter(x => !tes.some(t => t.id === x.id));
+  const l = [
+    [!!(S.cfg.iglesia && S.cfg.fecha_inicio), 'Datos de la iglesia y fecha de inicio del registro oficial', 'config'],
+    [S.custodias.length > 0, 'Al menos una custodia (caja o cuenta bancaria)', 'config'],
+    [tes.length > 0, 'Una persona con el rol de tesorero', 'personas'],
+    [apr.length > 0, 'Un aprobador que no sea el tesorero', 'personas'],
+    [con('contador').length >= 2, 'Dos contadores para las ofrendas', 'personas'],
+    [!!S.cfg.historia_cerrada, 'Saldo de apertura e historia cargados y la carga cerrada por un aprobador', has('aprobador') ? 'aprobar' : 'config']];
+  if (l.every(x => x[0])) return '';
+  return `<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">Para dejar lista la tesorería</h3><p class="small mut" style="margin:0">${l.filter(x => x[0]).length} de ${l.length} pasos hechos.</p><ul class="pasos">${l.map(([ok, t, h]) => `<li><span class="${ok ? 'ok' : 'no'}" aria-hidden="true">${ok ? '✓' : '○'}</span><span>${ok ? esc(t) : `<a href="#${h}">${esc(t)}</a>`}<span class="sr">${ok ? ' (hecho)' : ' (pendiente)'}</span></span></li>`).join('')}</ul></div>`;
+}
 V.inicio = () => {
   if (soloConteo()) return inicioContador();
   const p = me(), mo = hoy().slice(0, 7), lim = addDays(hoy(), 7);
@@ -327,9 +388,10 @@ V.inicio = () => {
     has('receptor', 'tesorero') && `<button class="big-act" data-a="m" data-id="recibo-nuevo">Emitir recibo</button>`,
     has('tesorero', 'secretario') && `<button class="big-act sec" data-a="m" data-id="mov-nuevo">Registrar movimiento</button>`,
     has('aprobador') && nAprobar() && `<a class="big-act warn" href="#aprobar">Por aprobar (${nAprobar()})</a>`].filter(Boolean).join('');
+  const pasos = has('admin') ? pasosAdmin() : null;
   return `<div class="row sp" style="margin-bottom:14px"><h2 style="margin:0">Hola, ${esc(p.nombre.split(' ')[0])}</h2><span class="small mut">Hoy ${fdate(hoy())}, hora de Chile</span></div>
-  ${!S.cfg.fecha_inicio ? `<div class="note">Falta la fecha de inicio del registro oficial. ${has('admin') ? '<a href="#config">Configúrala aquí</a>.' : 'Pídesela al administrador.'}</div>` : ''}
-  ${!S.custodias.length && S.cfg.fecha_inicio ? `<div class="note">Agrega al menos una custodia (caja o cuenta) en <a href="#config">Configuración</a> para registrar dónde está el dinero.</div>` : ''}
+  ${pasos ? pasos : !S.cfg.fecha_inicio ? `<div class="note">Falta la fecha de inicio del registro oficial. Pídesela al administrador.</div>` : ''}
+  ${!pasos && !S.custodias.length && S.cfg.fecha_inicio ? `<div class="note">Falta registrar al menos una custodia (caja o cuenta). Pídesela al administrador.</div>` : ''}
   ${acc ? `<div class="acts">${acc}</div>` : ''}
   ${venc.length ? `<div class="note"><b>Avisos de vencimiento</b>${venc.map(c => `<div>${esc(c.obligacion)} · cuota ${c.numero} de ${clp(c.monto)} ${c.vencimiento < hoy() ? '<b>vencida</b> el' : 'vence el'} ${fdate(c.vencimiento)}${c.pagado ? ` (pagado ${clp(c.pagado)})` : ''}</div>`).join('')}</div>` : ''}
   <div class="grid"><div class="card"><h3 style="margin-top:0">Pendientes</h3><ul class="pend">
@@ -360,7 +422,8 @@ V.libro = () => {
   const tot = l.filter(cuenta).reduce((s, m) => s + sign(m), 0);
   return `<div class="row sp"><h2>Libro de movimientos</h2><div class="row">${has('tesorero', 'secretario') ? '<button data-a="m" data-id="mov-nuevo">Registrar movimiento</button>' : ''}</div></div>
   <div class="f2" style="margin-bottom:10px"><div><label for="ff">Fondo</label><select id="ff" data-flt="fondo">${opts(S.fondos.map(x => [x.id, x.nombre]), f.fondo, 'Todos')}</select></div><div><label for="fm">Mes</label><input type="month" id="fm" data-flt="mes" value="${esc(f.mes)}"></div><div><label for="ft">Tipo</label><select id="ft" data-flt="tipo">${opts(TIPOS, f.tipo, 'Todos')}</select></div><div><label for="fe">Estado</label><select id="fe" data-flt="estado">${opts({ vigente: 'Vigente', por_aprobar: 'Por aprobar', rechazado: 'Rechazado', anulado: 'Anulado', sinresp: 'Sin comprobante', entrega: 'Entrega sin confirmar', tardio: 'Registro tardío' }, f.estado, 'Todos')}</select></div><div><label for="fq">Buscar</label><input id="fq" data-flt="q" value="${esc(f.q)}" placeholder="Folio, glosa, persona"></div></div>
-  <p class="small mut">${l.length} movimientos · efecto neto ${sclp(tot)} (anulados y rechazados no suman)</p>${movTable(l)}`;
+  <p class="small mut">${l.length} movimientos${f.mes ? ' de ' + esc(fmes(f.mes)) : ''} · efecto neto ${sclp(tot)} (anulados y rechazados no suman)${f.mes ? ' · <button class="lnk" data-a="libro-todo">Ver todos los meses</button>' : ''}</p>${movTable(l.slice(0, f.lim || 100))}
+  ${l.length > (f.lim || 100) ? `<p style="text-align:center"><button class="sec" data-a="libro-mas">Mostrar ${Math.min(100, l.length - (f.lim || 100))} más (quedan ${l.length - (f.lim || 100)})</button></p>` : ''}`;
 };
 
 /* ----- ofrendas ----- */
@@ -519,7 +582,8 @@ V.mios = () => {
   const ec = S.ec; if (!ec) return '<p class="mut">Cargando…</p>';
   return `<h2>Mis aportes</h2><p class="mut" style="margin-top:0">${esc(ec.persona)} · solo tú y tesorería ven esta información.</p>
   ${(S.entregas || []).length ? `<div class="note"><b>Tesorería registró una entrega a tu nombre.</b> Confirma solo si ya recibiste el dinero.${S.entregas.map(x => `<div class="row sp" style="margin-top:8px"><span>${fdate(x.fecha)} · ${esc(x.glosa)} · <b>${clp(x.monto)}</b></span><button data-a="entrega-usuario" data-id="${esc(x.id)}">Confirmo que lo recibí</button></div>`).join('')}</div>` : ''}
-  <h3>Compromisos</h3>${tbl(['Fondo', '$Cuota', 'Periodicidad', 'Desde', '$Esperado a la fecha', '$Pagado', '$Diferencia'], (ec.compromisos || []).map(c => ({ cells: [esc(c.fondo), clp(c.cuota), esc(PERIODIC[c.periodicidad]), fdate(c.inicio), clp(c.esperado), clp(c.pagado), sclp(c.pagado - c.esperado)] })), 'No tienes compromisos registrados.')}
+  <h3>Compromisos</h3>${tbl(['Fondo', 'Tu compromiso', 'Desde', '$Lo que has aportado'], (ec.compromisos || []).map(c => ({ cells: [esc(c.fondo), clp(c.cuota) + ' ' + esc(PERIODIC[c.periodicidad].toLowerCase()), fdate(c.inicio), clp(c.pagado)] })), 'No tienes compromisos registrados.')}
+  <p class="small mut">Gracias por tu aporte. Si ves algún dato que no calza, avísale a tesorería.</p>
   <h3>Recibos</h3>${tbl(['Folio', 'Fecha', 'Concepto', 'Medio', 'Estado', '$Monto', ''], (ec.recibos || []).map(r => ({ cells: [fol('R', r.folio), fdate(r.fecha), r.clase === 'cuota' ? 'Cuota ' + esc(r.periodo ? fmes(r.periodo) : '') : 'Aporte', esc(MEDIOS[r.medio]), est(r.estado), clp(r.monto), `<a href="#v=${esc(r.codigo)}">Verificar</a>`] })), 'Aún no tienes recibos.')}`;
 };
 
@@ -543,7 +607,7 @@ MODALS['mov-nuevo'] = (arg, m) => {
   ${orig ? `<div class="note">${k === 'ajuste' ? 'El original está en un mes cerrado: el ajuste se fecha en el mes abierto y apunta al original.' : 'El nuevo registro apunta al movimiento anulado.'} Original: ${fol('M', orig.folio)} · ${fdate(orig.fecha)} · ${esc(orig.glosa)} · ${clp(orig.monto)}</div>` : ''}
   ${cu ? `<div class="note ok">${esc(ob.nombre)} · cuota ${cu.numero} · vence ${fdate(cu.vencimiento)} · ${clp(cu.monto)}</div>` : ''}
   <form data-f="mov" data-id="${esc(arg || '')}">
-  ${orig || cu ? `<input type="hidden" name="tipo" value="${tipo}">` : `<label>Tipo</label><div class="seg">${Object.entries(TIPOS).filter(([t]) => t !== 'ajuste').map(([t, n]) => `<label class="chk"><input type="radio" name="tipo" value="${t}" ${t === tipo ? 'checked' : ''} data-dyn="tipo"> ${n}</label>`).join('')}</div>`}
+  ${orig || cu ? `<input type="hidden" name="tipo" value="${tipo}">` : `<fieldset class="fs0"><legend>Tipo</legend><div class="seg">${Object.entries(TIPOS).filter(([t]) => t !== 'ajuste').map(([t, n]) => `<label class="chk"><input type="radio" name="tipo" value="${t}" ${t === tipo ? 'checked' : ''} data-dyn="tipo"> ${n}</label>`).join('')}</div></fieldset>`}
   <div class="f2"><div><label>Fondo</label>${sel('fondo', fondos.map(f => [f.id, f.nombre]), fondo, null, true)}</div>
   ${tipo === 'traspaso' ? `<div><label>Fondo de destino</label>${sel('fondo_destino', S.fondos.filter(f => f.activo).map(f => [f.id, f.nombre]), fondo)}</div>` : `<div><label>Categoría</label>${sel('categoria', cats.map(c => [c.id, c.nombre]), catDef, tipo === 'ajuste' ? 'Sin categoría' : 'Elige…', tipo !== 'ajuste')}</div>`}
   <div><label>Monto</label><input name="monto" inputmode="numeric" required value="${orig && k !== 'ajuste' ? orig.monto : cu ? cu.monto - cu.pagado : ''}"></div>
@@ -629,12 +693,13 @@ MODALS['gasto-dia'] = (id, m) => { const c = S.conteos.find(x => x.id === id); m
 
 MODALS['recibo-nuevo'] = (_, m) => {
   m.form = true; const pid = m.persona || '', comps = S.compromisos.filter(c => c.persona_id === pid && c.activo), clase = m.clase || (comps.length ? 'cuota' : 'aporte'), cp = comps.find(c => c.id === m.compromiso) || comps[0];
-  return `<h2>Emitir recibo · fondo del templo</h2><form data-f="recibo"><label>Persona</label>${sel('persona', personasOpts(p => p.tipo === 'persona' && p.consentimiento), pid, 'Elige…', true).replace('<select', '<select data-dyn="persona"')}
+  const ultC = localStorage.getItem('tes-ult-custodia') || '', custR = custOpts().some(([id]) => String(id) === ultC) ? ultC : '';
+  return `<h2>Emitir recibo · fondo del templo</h2><form data-f="recibo"><label for="rb-q">Buscar persona por nombre</label><input id="rb-q" data-pfil="persona" placeholder="Escribe parte del nombre" autocomplete="off"><label>Persona</label>${sel('persona', personasOpts(p => p.tipo === 'persona' && p.consentimiento), pid, 'Elige…', true).replace('<select', '<select data-dyn="persona"')}
   <p class="small mut">Solo aparecen personas con consentimiento registrado. <button class="lnk" type="button" data-a="m" data-id="persona-nueva">Agregar persona</button></p>
   <div class="f2"><div><label>Concepto</label><select name="clase" data-dyn="clase">${opts({ cuota: 'Cuota del compromiso', aporte: 'Aporte voluntario' }, clase)}</select></div>
   ${clase === 'cuota' ? `<div><label>Compromiso</label>${sel('compromiso', comps.map(c => [c.id, `${clp(c.cuota)} ${PERIODIC[c.periodicidad].toLowerCase()} desde ${fdate(c.inicio)}`]), cp?.id, comps.length ? null : 'Sin compromisos', true)}</div><div><label>Mes de la cuota</label><input type="month" name="periodo" value="${hoy().slice(0, 7)}" required></div>` : ''}
   <div><label>Monto</label><input name="monto" inputmode="numeric" required value="${clase === 'cuota' && cp ? cp.cuota : ''}"></div><div><label>Medio de pago</label><select name="medio" data-dyn="medio">${opts(MEDIOS, m.medio || 'efectivo')}</select></div>
-  <div><label>Dónde queda el dinero</label>${sel('custodia', custOpts(), '', 'Elige…', true)}</div><div><label>Fecha</label><input type="date" name="fecha" value="${hoy()}" max="${hoy()}"></div></div>
+  <div><label>Dónde queda el dinero</label>${sel('custodia', custOpts(), custR, 'Elige…', true)}</div><div><label>Fecha</label><input type="date" name="fecha" value="${hoy()}" max="${hoy()}"></div></div>
   ${(m.medio || 'efectivo') !== 'efectivo' ? fileIn('comprobante_transferencia', false) : ''}
   <button style="margin-top:14px;width:100%">Emitir recibo</button></form>`;
 };
@@ -687,7 +752,7 @@ function personaForm(p, m) {
   <fieldset class="fs"><legend>Consentimiento (Ley 19.628)</legend><label class="chk"><input type="checkbox" name="consent" ${p?.consentimiento ? 'checked' : ''} required> La persona autorizó registrar sus datos y aportes</label><div class="f2"><div><label>Fecha</label><input type="date" name="consent_fecha" value="${esc(p?.consentimiento_fecha || hoy())}"></div><div><label>Cómo lo dio</label><input name="consent_medio" value="${esc(p?.consentimiento_medio || '')}" placeholder="Formulario firmado, correo…"></div></div></fieldset>` : ''}
   ${p ? `<label class="chk"><input type="checkbox" name="activo" ${p.activo ? 'checked' : ''}> Activa</label>` : ''}<button style="margin-top:12px">Guardar</button></form>`;
 }
-MODALS['roles'] = (id, m) => { const p = S.personas.find(x => x.id === id), yo = p.id === me()?.id; m.form = true; return `<h2>Roles de ${esc(p.nombre)}</h2><p class="small mut">Para entrar, la persona debe tener una cuenta creada con su correo (${esc(p.email || 'sin correo')}). Los cambios de permisos quedan en la bitácora.</p>${yo ? '<div class="note">Son tus propios roles: puedes quitarte roles, pero no agregártelos ni subir tu tope. Eso lo hace otro administrador.</div>' : ''}<form data-f="roles" data-id="${esc(id)}"><fieldset class="fs"><legend>Roles</legend>${Object.entries(ROLES).map(([k, n]) => `<label class="chk"><input type="checkbox" name="r" value="${k}" ${p.roles.includes(k) ? 'checked' : yo ? 'disabled' : ''}> ${n}</label>`).join('')}</fieldset><label for="rt">Tope de aprobación (vacío = sin tope)</label><input id="rt" name="tope" inputmode="numeric" value="${p.tope_aprobacion ?? ''}" ${yo ? 'readonly' : ''}><button style="margin-top:12px">Guardar</button></form>`; };
+MODALS['roles'] = (id, m) => { const p = S.personas.find(x => x.id === id), yo = p.id === me()?.id; m.form = true; return `<h2>Roles de ${esc(p.nombre)}</h2><p class="small mut">Para entrar, la persona debe tener una cuenta creada con su correo (${esc(p.email || 'sin correo')}). Los cambios de permisos quedan en la bitácora.</p>${yo ? '<div class="note">Son tus propios roles: puedes quitarte roles, pero no agregártelos ni subir tu tope. Eso lo hace otro administrador.</div>' : ''}<form data-f="roles" data-id="${esc(id)}"><fieldset class="fs0"><legend>Roles</legend>${Object.entries(ROLES).map(([k, n]) => `<label class="chk"><input type="checkbox" name="r" value="${k}" ${p.roles.includes(k) ? 'checked' : yo ? 'disabled' : ''}> ${n}</label>`).join('')}</fieldset><label for="rt">Tope de aprobación (vacío = sin tope)</label><input id="rt" name="tope" inputmode="numeric" value="${p.tope_aprobacion ?? ''}" ${yo ? 'readonly' : ''}><button style="margin-top:12px">Guardar</button></form>`; };
 MODALS['anonimizar'] = (id, m) => { m.form = true; return `<h2>Retirar datos de la persona</h2><p>Atiende la solicitud de retirar sus datos sin romper la regla de no borrar: los montos quedan en el libro y se elimina el vínculo con la persona (nombre, contacto y RUT). No se puede deshacer.</p><form data-f="anonimizar" data-id="${esc(id)}"><label>Motivo y fecha de la solicitud</label><textarea name="motivo" required minlength="5"></textarea><button class="warn" style="margin-top:10px">Retirar datos</button></form>`; };
 MODALS['compromiso'] = (pid, m) => { m.form = true; return `<h2>Compromiso con el fondo del templo</h2><p>${esc(pname(pid))}</p><form data-f="compromiso" data-id="${esc(pid)}"><div class="f2"><div><label>Cuota pactada</label><input name="cuota" inputmode="numeric" required></div><div><label>Periodicidad</label>${sel('periodicidad', PERIODIC, 'mensual')}</div><div><label>Desde</label><input type="date" name="inicio" value="${hoy().slice(0, 8)}01" required></div><div><label>Hasta (opcional)</label><input type="date" name="fin"></div></div><button style="margin-top:10px">Guardar</button></form>`; };
 
@@ -771,6 +836,8 @@ A.close = closeM;
 A.m = arg => { const i = arg.indexOf(':'); const k = i < 0 ? arg : arg.slice(0, i), id = i < 0 ? null : arg.slice(i + 1); openM({ k, id }); };
 A.authmode = id => { S.authMode = id; draw(); };
 A.recargar = () => refresh();
+A['libro-todo'] = () => { S.f.mes = ''; S.f.lim = 100; draw(); };
+A['libro-mas'] = () => { S.f.lim = (S.f.lim || 100) + 100; draw(); };
 A.sync = () => sincronizar();
 A.abrir = async id => { const a = S.adj.find(x => x.id === id); const { data, error } = await sb.storage.from('respaldos').createSignedUrl(a.path, 600); if (error) return toast(errMsg(error), true); open(data.signedUrl, '_blank', 'noopener'); };
 A.imprimir = () => print();
@@ -925,6 +992,7 @@ F['conteo-ok'] = (f, e) => { const v = fv(f); run(() => rpc('confirmar_conteo', 
 F['conteo-recibir'] = f => { const v = fv(f); run(() => rpc('recibir_conteo', { p_id: f.dataset.id, p_caja: +v.caja || null, p_cuenta: +v.cuenta || null, p_acuerdo: v.acuerdo || null }), 'Recibido. Los ingresos quedaron en el libro.'); };
 F.recibo = async f => {
   const v = fv(f), cli = uuid(), adj = f.querySelector('input[type=file]')?.files?.length;
+  try { localStorage.setItem('tes-ult-custodia', v.custodia); } catch { }
   const args = { p_persona: v.persona, p_clase: v.clase, p_monto: num(v.monto), p_medio: v.medio, p_custodia: +v.custodia, p_fecha: v.fecha || null, p_compromiso: v.compromiso || null, p_periodo: v.clase === 'cuota' ? v.periodo : null, p_glosa: null, p_cliente: cli, p_capturado: new Date().toISOString() };
   try {
     const r = await enviarOEncolar('registrar_recibo', args, `Recibo de ${pname(v.persona)} por ${clp(num(v.monto))}`);
@@ -990,10 +1058,15 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; e.preventDefault(); A[b.dataset.a]?.(b.dataset.id, b);
 });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; F[f.dataset.f]?.(f, f.dataset.f === 'auth' ? f.dataset.id : e); });
-document.addEventListener('input', e => { const t = e.target; if (t.dataset.flt && t.tagName === 'INPUT') { S.f[t.dataset.flt] = t.value; draw(); } });
+document.addEventListener('input', e => {
+  const t = e.target; if (!t.dataset.pfil) return; const s = t.form?.elements[t.dataset.pfil]; if (!s) return;
+  const q = t.value.trim().toLowerCase(), vis = [...s.options].filter(o => { const ok = !o.value || !q || o.text.toLowerCase().includes(q); o.hidden = !ok; return ok && o.value; });
+  if (q && vis.length === 1 && s.value !== vis[0].value) { s.value = vis[0].value; s.dispatchEvent(new Event('change', { bubbles: true })); }
+});
+document.addEventListener('input', e => { const t = e.target; if (t.dataset.flt && t.tagName === 'INPUT') { S.f[t.dataset.flt] = t.value; S.f.lim = 100; draw(); } });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.dataset.flt && t.tagName === 'SELECT') { S.f[t.dataset.flt] = t.value; draw(); }
+  if (t.dataset.flt && t.tagName === 'SELECT') { S.f[t.dataset.flt] = t.value; S.f.lim = 100; draw(); }
   if (t.dataset.saldof) { S.saldoF = t.value || hoy(); draw(); }
   if (t.dataset.cierrep && t.value) { S.cierreP = t.value; draw(); }
   if (t.dataset.dyn && S.modal) { const k = t.dataset.dyn, val = t.type === 'checkbox' ? t.checked : t.value; rehacerModal({ [k]: k === 'fondo' ? +val : val, ...(k === 'persona' ? { clase: undefined, compromiso: undefined } : {}) }); }

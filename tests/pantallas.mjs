@@ -5,7 +5,7 @@ import fs from 'fs';
 const WEB = new URL('../web/', import.meta.url).pathname;
 const html = fs.readFileSync(WEB + 'index.html', 'utf8').replace(/<script[^]*?<\/script>/g, '');
 let src = fs.readFileSync(WEB + 'app.js', 'utf8').replace(/^import .*config\.js';$/m, "const SUPABASE_URL='x', SUPABASE_ANON_KEY='y';");
-src += '\nwindow.__t = { S, draw, openM, closeM, renderModal, MODALS, V, A, F };';
+src += '\nwindow.__t = { S, draw, openM, closeM, renderModal, MODALS, V, A, F, recargar };';
 const uid = 'u-yo', hoy = new Date().toISOString().slice(0, 10);
 function fixture(roles) {
   const yo = { id: 'p-yo', user_id: uid, nombre: 'Ana Prueba', roles, activo: true, tipo: 'persona', consentimiento: true, email: 'a@x.cl' };
@@ -15,9 +15,10 @@ function fixture(roles) {
   const movs = [{ id: 'm1', folio: 1, fecha: '2026-09-15', tipo: 'ingreso', monto: 5000, fondo_id: 1, fondo: 'General', estado: 'vigente', origen: 'importado', created_by: 'p-otro', con_respaldo: true, glosa: 'Hist' },
                 { id: 'm0', folio: 0, fecha: '2026-08-31', tipo: 'ingreso', monto: 100, fondo_id: 1, fondo: 'General', estado: 'vigente', origen: 'apertura', created_by: 'p-otro', con_respaldo: true, glosa: 'Saldo de apertura' }];
   const tables = { config: [{ nombre: 'IAR', fecha_inicio: '2026-10-01', historia_cerrada: false }], personas: ve ? [yo, otro] : [yo], fondos: [{ id: 1, nombre: 'General', activo: true }],
-    custodias: [{ id: 1, nombre: 'Caja', tipo: 'caja' }], categorias: [], conteos, v_movimientos: ve ? movs : [], arqueos: [], anulaciones: [], adjuntos: [] };
+    custodias: [{ id: 1, nombre: 'Caja', tipo: 'caja', activo: true }], categorias: [], conteos, v_movimientos: ve ? movs : [], arqueos: [], anulaciones: [], adjuntos: [] };
   const rpcs = { conteos_por_confirmar: [{ id: 'c-otro', folio: 3, fecha: hoy, reunion: 'Culto jueves', hubo_ofrenda: true, destino: 'general', contador1_id: 'p-otro', contador1_at: hoy, fondo_id: 1 }],
     arqueos_por_confirmar: [{ id: 'a1', folio: 1, fecha: hoy, custodia_id: 1, contado: 9000, persona1_id: 'p-otro', estado: 'por_confirmar' }], equipo: [{ id: 'p-otro', nombre: 'Beto Otro' }],
+    estado_cuenta: { persona: 'Ana Prueba', compromisos: [{ fondo: 'Templo', cuota: 10000, periodicidad: 'mensual', inicio: '2026-01-01', esperado: 120000, pagado: 50000 }], recibos: [] }, mis_entregas: [],
     revisar_historia: { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1, errores: [{ fila: 3, mensaje: 'Fila 3: monto vacío' }], fondos: [{ fondo: 'General', filas: 2, ingresos: 3000, egresos: 1000, neto: 2000, desde: '2026-09-01', hasta: '2026-09-30' }] } };
   return { tables, rpcs };
 }
@@ -27,7 +28,8 @@ async function correr(roles) {
   const w = dom.window;
   w.onerror = e => errores.push(String(e));
   w.addEventListener('error', e => errores.push(e.message));
-  const q = (t) => { const b = new Proxy({}, { get: (_, k) => k === 'then' ? (ok) => ok({ data: t === 'config' ? fx.tables.config[0] : (fx.tables[t] || []), error: null }) : () => b }); return b; };
+  const froms = [];
+  const q = (t) => { froms.push(t); const b = new Proxy({}, { get: (_, k) => k === 'then' ? (ok) => ok({ data: t === 'config' ? fx.tables.config[0] : (fx.tables[t] || []), error: null }) : () => b }); return b; };
   let cb;
   w.supabase = { createClient: () => ({
     auth: { onAuthStateChange: f => { cb = f; }, mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: 'aal1', nextLevel: 'aal1' } }) }, signOut: async () => { } },
@@ -38,9 +40,10 @@ async function correr(roles) {
   await new Promise(r => setTimeout(r, 300));
   const t = w.__t, out = {};
   for (const [k] of (await import('node:util')).inspect ? [] : []) { }
-  const vistas = [...w.document.querySelectorAll('#nav a')].map(a => a.getAttribute('href').slice(1));
+  const vistas = [], grupos = [...w.document.querySelectorAll('#nav a')].map(a => a.getAttribute('href').slice(1));
+  for (const g of grupos) { w.location.hash = g; t.draw(); for (const a of [g, ...[...w.document.querySelectorAll('#sub a')].map(a => a.getAttribute('href').slice(1))]) if (!vistas.includes(a)) vistas.push(a); }
   for (const v of vistas) { w.location.hash = v; t.draw(); out[v] = w.document.querySelector('#view').textContent.length; }
-  return { t, w, errores, vistas, out };
+  return { t, w, errores, vistas, grupos, out, froms };
 }
 const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 // contador solo
@@ -81,3 +84,53 @@ const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) proc
   check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
 }
 function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1, errores: [{ fila: 3, mensaje: 'Fila 3: monto vacío' }], fondos: [{ fondo: 'General', filas: 2, ingresos: 3000, egresos: 1000, neto: 2000, desde: '2026-09-01', hasta: '2026-09-30' }] }; }
+// diseño y usabilidad (tramo 3)
+{
+  const { t, w, errores, vistas, grupos, froms } = await correr(['tesorero', 'aprobador', 'contador', 'receptor']);
+  const d = w.document, txt = sel => d.querySelector(sel).textContent;
+  check(grupos.length <= 5 && vistas.length >= 12, `D2 la fila principal tiene ${grupos.length} grupos y lleva a ${vistas.length} pantallas`);
+  w.location.hash = 'saldos'; t.draw();
+  check(txt('#nav .on').startsWith('Libro') && txt('#sub').includes('Saldos y arqueo') && d.querySelector('#sub [aria-current=page]')?.getAttribute('href') === '#saldos', 'D2 Saldos queda dentro de Libro con su segunda fila');
+  check(d.querySelector('#hero').innerHTML === '' && txt('#who') === 'Ana', 'D1 fuera de Inicio no hay saldos grandes y la cabecera muestra solo el nombre');
+  w.location.hash = 'inicio'; t.draw(); check(d.querySelector('#hero').innerHTML.includes('Saldo General'), 'D1 los saldos siguen en Inicio');
+  w.location.hash = 'libro'; t.draw();
+  check(txt('#view').includes('0 movimientos de') && txt('#view').includes('Ver todos los meses'), 'D4 el libro abre en el mes actual');
+  t.A['libro-todo'](); check(txt('#view').includes('2 movimientos') && !txt('#view').includes('Ver todos los meses'), 'D4 un toque muestra todos los meses');
+  t.S.movs = Array.from({ length: 150 }, (_, i) => ({ id: 'x' + i, folio: 200 - i, fecha: hoy, tipo: 'ingreso', monto: 1, fondo_id: 1, fondo: 'General', estado: 'vigente', con_respaldo: true, glosa: 'g' }));
+  t.draw(); check(d.querySelectorAll('#view tbody tr').length === 100 && txt('#view').includes('Mostrar 50 más'), 'D4 el libro muestra 100 filas y ofrece el resto');
+  t.A['libro-mas'](); check(d.querySelectorAll('#view tbody tr').length === 150, 'D4 Mostrar más agrega las filas que faltan');
+  froms.length = 0; await t.recargar(new Set(['aprobar_movimiento']));
+  check(froms.includes('v_movimientos') && !froms.includes('personas') && !froms.includes('config'), 'D5 aprobar un movimiento recarga solo los movimientos y lo que depende de ellos');
+  froms.length = 0; await t.recargar(new Set(['guardar_config'])); check(froms.includes('config') && froms.includes('personas'), 'D5 lo que no está en la lista recarga todo');
+  w.localStorage.setItem('tes-ult-custodia', '1'); t.openM({ k: 'recibo-nuevo' });
+  const f = d.querySelector('#md form'); check(f.elements.custodia.value === '1', 'D7 el recibo recuerda la última custodia');
+  const qi = d.querySelector('#rb-q'); qi.value = 'bet'; qi.dispatchEvent(new w.Event('input', { bubbles: true }));
+  check(d.querySelector('#md form').elements.persona.value === 'p-otro', 'D7 escribir parte del nombre elige a la persona');
+  t.openM({ k: 'mov-nuevo' }); const md = d.querySelector('#md');
+  check(md.querySelector('details summary')?.textContent.includes('Datos del documento'), 'D8 los datos del documento van plegados');
+  const sueltas = [...md.querySelectorAll('label')].filter(l => !l.querySelector('input,select,textarea') && (!l.htmlFor || !d.getElementById(l.htmlFor)));
+  check(!sueltas.length && md.getAttribute('aria-labelledby') === 'md-t' && d.getElementById('md-t')?.tagName === 'H2', 'D11 cada etiqueta del formulario apunta a su campo y el diálogo tiene nombre ' + sueltas.map(l => l.textContent).join(', '));
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+{
+  const { t, w, errores } = await correr(['admin', 'revisor']);
+  w.location.hash = 'inicio'; t.draw(); const tx = w.document.querySelector('#view').textContent;
+  check(tx.includes('Para dejar lista la tesorería') && tx.includes('pasos hechos') && tx.includes('Un aprobador que no sea el tesorero'), 'D12 el administrador ve la lista de pasos pendientes');
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+{
+  const { t, w, errores, vistas } = await correr([]);
+  w.location.hash = 'mios'; t.draw(); const tx = w.document.querySelector('#view').textContent;
+  check(vistas.join() === 'mios,cuenta' && tx.includes('$50.000') && tx.includes('$10.000 mensual') && !/Diferencia|Esperado/.test(tx), 'D9 el aportante ve lo aportado y su compromiso, sin saldo en contra');
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+{
+  const { t, w } = await correr(['admin', 'tesorero', 'aprobador', 'contador', 'receptor']);
+  const d = w.document, malas = [];
+  for (const k of ['conteo-nuevo', 'recibo-nuevo', 'mov-nuevo', 'persona-nueva', 'oblig-nueva', 'custodia', 'categoria', 'arqueo-nuevo', 'apertura', 'historia', 'acuerdo-nuevo', 'roles']) {
+    if (!t.MODALS[k]) continue;
+    try { t.openM({ k, id: k === 'roles' ? 'p-yo' : null }); } catch { continue; }
+    [...d.querySelectorAll('#md label')].filter(l => !l.querySelector('input,select,textarea') && (!l.htmlFor || !d.getElementById(l.htmlFor))).forEach(l => malas.push(k + ': ' + l.textContent.trim()));
+  }
+  check(!malas.length, 'D11 los formularios principales no tienen etiquetas sueltas ' + malas.join(' | '));
+}

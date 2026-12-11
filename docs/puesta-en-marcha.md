@@ -29,21 +29,26 @@ Unos 30 minutos. Necesitas un computador y el correo de la iglesia (o el tuyo) p
 ## 3. Primer ingreso
 
 1. Abre la dirección de Cloudflare y entra con el usuario que creaste.
-2. Escribe tu nombre: quedas como **administrador técnico y tesorero**. Solo funciona una vez, para la primera persona, así que hazlo apenas publiques. Cuando el directorio nombre al administrador (decisión 7), dale ese rol y quítatelo.
+2. Escribe tu nombre: quedas como **administrador técnico y comisión revisora**, sin el rol de tesorero. Solo funciona una vez, para la primera persona, así que hazlo apenas publiques. Desde ahí asignas los roles a los demás; nadie puede darse a sí mismo un rol que no tiene. Inicio muestra la lista de pasos que faltan para dejar la tesorería lista.
 3. En **Configuración**:
    - Nombre y RUT de la iglesia, y la **dirección pública** de la app (la de Cloudflare): va en los recibos verificables.
    - **Inicio del registro oficial** (decisión 8). Antes de esa fecha solo se carga historia; después, todo se registra en el sistema.
    - **Egresos sin aprobación hasta**: con 0, todo egreso lo aprueba otra persona (decisión 2).
    - **Custodias**: una por cada lugar donde hay dinero (caja de tesorería, cada cuenta personal que se usa, y la cuenta de la iglesia cuando exista).
-4. **Carga inicial** (en Configuración): saldos de apertura del acta de traspaso por fondo y custodia, y la historia de la planilla «Detalle auditoría tesorería IAR» como CSV o Excel con columnas `fecha, fondo, tipo, categoria, monto, glosa, medio, custodia, folio_original`. Un aprobador presiona **Cerrar carga histórica** cuando esté completa.
+4. **Carga inicial** (la hace el tesorero, en Configuración):
+   - Primero la historia de la planilla «Detalle auditoría tesorería IAR» como CSV o Excel con columnas `fecha, fondo, tipo, categoria, monto, glosa, medio, custodia, folio_original`. La app revisa el archivo completo antes de guardar nada: muestra las filas con error y el total por fondo. Si hay errores no importa nada; si está limpio, importa todo de una vez. Volver a subir el mismo archivo no duplica filas.
+   - Después los saldos de apertura del acta de traspaso por fondo y custodia, con fecha anterior a la primera fila de la historia (la app propone el día anterior).
+   - Un aprobador que no haya cargado nada la cierra desde **Por aprobar → Revisar y cerrar la carga**, revisando el saldo por fondo y escribiendo CERRAR. Después nadie puede agregar historia ni apertura.
 5. Registra los **acuerdos** que respaldan las entregas habituales (ofrenda pastoral, ofrendas de amor, predicadores) y las **obligaciones** (hipoteca con su calendario de cuotas, préstamo interno).
+
+Las librerías de la app (Supabase, lectura de Excel y compresión) vienen dentro del repositorio, en `web/vendor`, con su huella de verificación en `web/vendor/LEEME.md`. La app no carga código desde otros sitios.
 
 ## 4. Sumar al equipo
 
 Para cada persona:
 
 1. En la app, **Personas → Agregar persona**, con nombre, correo, teléfono y su consentimiento. Marca si integra el directorio o es familiar directo de alguien del directorio, y su grupo familiar.
-2. Con el rol de administrador, abre su ficha → **Roles y acceso** y asigna los roles: contador de ofrenda, receptor de aportes, tesorero, secretario, aprobador (con su tope), comisión revisora o aportante.
+2. Con el rol de administrador, abre su ficha → **Roles y acceso** y asigna los roles: contador de ofrenda, receptor de aportes, tesorero, secretario, aprobador (con su tope), comisión revisora o aportante. Quien solo es contador de ofrenda ve tres pantallas (Inicio, Ofrendas y Mi cuenta): cuenta, confirma el conteo de otro sin ver su monto y firma arqueos como segunda persona, sin acceso al libro ni a los datos de las personas.
 3. En Supabase, **Authentication → Users → Add user**, con el mismo correo, una contraseña temporal y **Auto Confirm User**.
 4. Entrégale la dirección y la contraseña en persona. Al entrar queda habilitada; en **Mi cuenta** cambia su contraseña y activa el segundo factor.
 
