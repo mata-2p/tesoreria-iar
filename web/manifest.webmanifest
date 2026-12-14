@@ -1,2 +1,23 @@
-{ "name": "Tesorería", "short_name": "Tesorería", "start_url": "./", "display": "standalone", "background_color": "#00463c", "theme_color": "#00463c", "lang": "es-CL",
-  "icons": [{ "src": "icono.svg", "sizes": "any", "type": "image/svg+xml" }] }
+{
+  "name": "Tesorería",
+  "short_name": "Tesorería",
+  "description": "Tesorería de la iglesia: ofrendas, recibos, libro de movimientos y cierres mensuales.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f2238",
+  "theme_color": "#0f2238",
+  "lang": "es-CL",
+  "dir": "ltr",
+  "categories": ["finance", "productivity"],
+  "icons": [
+    { "src": "marca/icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "marca/icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "marca/icono-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Contar ofrenda", "url": "./#ofrendas" },
+    { "name": "Libro de movimientos", "url": "./#libro" }
+  ]
+}
