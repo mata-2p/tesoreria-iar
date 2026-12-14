@@ -74,8 +74,8 @@ test('Contraseñas: largo, comunes y correo', () => {
   assert.match(V.claveRevisar('corta'), /al menos 10/);
   assert.match(V.claveRevisar('1234567890'), /fácil de adivinar/);
   assert.match(V.claveRevisar('aaaaaaaaaaaa'), /fácil de adivinar/);
-  assert.match(V.claveRevisar('matias.barria-2026', { email: 'matias.barria@ejemplo.cl' }), /correo/);
-  assert.equal(V.claveRevisar('caballo-rojo-ventana-71', { email: 'matias@ejemplo.cl' }), '');
+  assert.match(V.claveRevisar('camila.rojas-2026', { email: 'camila.rojas@ejemplo.cl' }), /correo/);
+  assert.equal(V.claveRevisar('caballo-rojo-ventana-71', { email: 'camila@ejemplo.cl' }), '');
 });
 
 test('Mensajes de campo en español, sin depender del idioma del navegador', () => {
@@ -138,4 +138,116 @@ test('Los límites de la app son los mismos que aplica la base', () => {
     email: 'personas.email', telefono: 'personas.telefono', iglesia: 'config.iglesia', url: 'config.url_publica', acreedor: 'obligaciones.acreedor', documento: 'obligaciones.documento',
     reunion: 'conteos.reunion', texto: 'observaciones.texto', 'fondo:nombre': 'fondos.nombre', 'categoria:nombre': 'categorias.nombre', 'custodia:nombre': 'custodias.nombre', 'oblig:notas': 'obligaciones.notas' };
   for (const [campo, col] of Object.entries(destino)) assert.ok(V.LARGOS[campo] <= largos[col], `${campo} (${V.LARGOS[campo]}) cabe en ${col} (${largos[col]})`);
+});
+
+test('Nombres: se aceptan las variantes reales y se dice cómo escribirlos', () => {
+  for (const ok of ['Li', 'María-José', "O'Higgins", 'D’Angelo', 'Juan de Dios', 'Ñuñez', 'José  Luis ', 'M. Antonia', 'Søren']) assert.equal(V.nombreRevisar(ok), '', ok);
+  assert.match(V.nombreRevisar(''), /^Escribe los nombres\.$/);
+  assert.equal(V.nombreRevisar('', { obligatorio: false }), '');
+  assert.match(V.nombreRevisar('Juan 2'), /solo con letras/);
+  assert.match(V.nombreRevisar('juan@correo'), /solo con letras/);
+  assert.match(V.nombreRevisar('A'), /al menos 2 letras/);
+  assert.match(V.nombreRevisar('a'.repeat(61)), /máximo 60/);
+  assert.match(V.nombreRevisar('b'.repeat(41), { que: 'el apellido paterno', max: V.APELLIDO_MAX }), /máximo 40/);
+  // ningún mensaje culpa a la persona ni dice que su nombre «está mal»
+  for (const m of [V.nombreRevisar('Juan 2'), V.nombreRevisar('A'), V.nombreRevisar('')]) assert.doesNotMatch(m, /inválid|incorrect|mal /i);
+});
+
+test('Nombres: mayúsculas, unión, separación propuesta y formas de mostrar', () => {
+  const casos = { 'JUAN PÉREZ': 'Juan Pérez', 'maría  josé': 'María José', "o'higgins": "O'Higgins", 'juan de dios': 'Juan de Dios', 'de la fuente': 'De la Fuente',
+    'ana-maría': 'Ana-María', 'McDonald': 'McDonald', 'DeSantis': 'DeSantis', 'ÁNGELA ÑANCO': 'Ángela Ñanco', '': '' };
+  for (const [e, s] of Object.entries(casos)) assert.equal(V.nombrePropio(e), s, e);
+  assert.equal(V.nombreUnir(' María  José ', "O'Higgins", ''), "María José O'Higgins");
+  assert.equal(V.nombreUnir('Li', 'Wu', 'Chen'), 'Li Wu Chen');
+  assert.deepEqual(V.nombreSeparar('Juan Pérez'), { nombres: 'Juan', paterno: 'Pérez', materno: '' });
+  assert.deepEqual(V.nombreSeparar('Juan Pérez Soto'), { nombres: 'Juan', paterno: 'Pérez', materno: 'Soto' });
+  assert.deepEqual(V.nombreSeparar('María José Pérez Soto'), { nombres: 'María José', paterno: 'Pérez', materno: 'Soto' });
+  assert.deepEqual(V.nombreSeparar('María José de la Fuente Soto'), { nombres: 'María José', paterno: 'de la Fuente', materno: 'Soto' });
+  assert.deepEqual(V.nombreSeparar('Juan de Dios Pérez San Martín'), { nombres: 'Juan de Dios', paterno: 'Pérez', materno: 'San Martín' });
+  assert.deepEqual(V.nombreSeparar('Cher'), { nombres: 'Cher', paterno: '', materno: '' });
+  // separar y volver a unir no pierde ni cambia nada: es lo que exige la regla ck_personas_partes de la base
+  for (const n of ['María José de la Fuente Soto', 'Juan Pérez', 'Ana del Río', 'Luis Alberto Soto y Rey Díaz']) {
+    const s = V.nombreSeparar(n); assert.equal(V.nombreUnir(s.nombres, s.paterno, s.materno), n, n);
+  }
+  const nueva = { nombre: 'Matías Jair Barría Hernández', nombres: 'Matías Jair', apellido_paterno: 'Barría', apellido_materno: 'Hernández' }, antigua = { nombre: 'Revisora Ejemplo' };
+  assert.equal(V.nombrePila(nueva), 'Matías'); assert.equal(V.nombrePila(antigua), 'Revisora'); assert.equal(V.nombrePila(null), '');
+  assert.equal(V.nombreCorto(nueva), 'Matías Barría'); assert.equal(V.nombreCorto(antigua), 'Revisora Ejemplo');
+  assert.equal(V.nombreOrden(nueva), 'Barría Hernández, Matías Jair'); assert.equal(V.nombreOrden(antigua), 'Revisora Ejemplo');
+  assert.equal(V.nombreOrden({ nombre: 'Li Wu', nombres: 'Li', apellido_paterno: 'Wu', apellido_materno: null }), 'Wu, Li');
+  assert.equal(V.sinTildes('María ÑANCO Güemes'), 'maria nanco guemes');
+});
+
+test('Correo: completa el dominio con un toque', () => {
+  assert.deepEqual(V.emailCompletar('juan.perez'), ['juan.perez@gmail.com', 'juan.perez@hotmail.com', 'juan.perez@outlook.com', 'juan.perez@yahoo.com', 'juan.perez@icloud.com']);
+  assert.deepEqual(V.emailCompletar('juan@'), V.emailCompletar('juan'));
+  assert.deepEqual(V.emailCompletar('Juan@HO'), ['juan@hotmail.com', 'juan@hotmail.cl', 'juan@hotmail.es', 'juan@hotmail.com.ar', 'juan@hotmail.co.uk']);
+  assert.deepEqual(V.emailCompletar('juan@l', 2), ['juan@live.com', 'juan@live.cl']);
+  assert.deepEqual(V.emailCompletar('juan@gmail.com'), []);      // ya está completo
+  assert.deepEqual(V.emailCompletar('juan@iglesia.c'), []);      // dominio propio: no hay nada que proponer
+  assert.deepEqual(V.emailCompletar(''), []);
+  assert.deepEqual(V.emailCompletar('@gmail'), []);
+  assert.deepEqual(V.emailCompletar('juan pérez'), []);
+  for (const c of V.emailCompletar('ana')) assert.equal(V.emailValido(c), true, c);
+});
+
+test('Correo: detecta el error de tipeo en el dominio y propone la corrección', () => {
+  const casos = { 'ana@gmial.com': 'ana@gmail.com', 'ana@gmai.com': 'ana@gmail.com', 'ana@gamil.com': 'ana@gmail.com', 'ana@gmail.con': 'ana@gmail.com', 'ana@gmail.co': 'ana@gmail.com',
+    'ana@gmail,com': 'ana@gmail.com', 'ana@gmail.cl': 'ana@gmail.com', 'ana@gmaill.com': 'ana@gmail.com', 'Ana@GMAIL.COM ': '', 'ana@hotmial.com': 'ana@hotmail.com',
+    'ana@hotmail.con': 'ana@hotmail.com', 'ana@hotmai.com': 'ana@hotmail.com', 'ana@hormail.com': 'ana@hotmail.com', 'ana@outlok.com': 'ana@outlook.com',
+    'ana@outlook.cmo': 'ana@outlook.com', 'ana@yaho.com': 'ana@yahoo.com', 'ana@yahooo.es': 'ana@yahoo.es', 'ana@iclod.com': 'ana@icloud.com', 'ana@live.c': 'ana@live.cl',
+    'ana@empresa.con': 'ana@empresa.com', 'ana@gmail..com': 'ana@gmail.com' };
+  for (const [e, s] of Object.entries(casos)) assert.equal(V.emailSugerir(e), s, e);
+  // dominios que existen o que son propios de una organización: no se propone nada
+  for (const ok of ['ana@gmail.com', 'ana@hotmail.cl', 'ana@outlook.cl', 'ana@live.cl', 'ana@ymail.com', 'ana@mail.com', 'ana@email.com', 'ana@gmx.com', 'ana@me.com',
+    'ana@yahoo.com.ar', 'ana@iglesia.cl', 'ana@ug.uchile.cl', 'ana@municipalidad.cl', 'ana@empresa.com', 'ana@constructora.cl', 'ana', 'ana@', '@gmail.com', ''])
+    assert.equal(V.emailSugerir(ok), '', ok);
+  // toda propuesta es un correo válido
+  for (const e of Object.keys(casos)) { const s = V.emailSugerir(e); if (s) assert.equal(V.emailValido(s), true, s); }
+});
+
+test('Teléfono: país más número, con tolerancia a cómo lo escribe la gente', () => {
+  assert.equal(V.PAISES[0].id, 'CL');
+  assert.equal(new Set(V.PAISES.map(p => p.id)).size, V.PAISES.length);
+  for (const p of V.PAISES) { assert.equal(V.telefonoRevisar(p.id, p.ejemplo), '', p.nombre); assert.match(V.telefonoUnir(p.id, p.ejemplo), new RegExp('^\\+' + p.codigo + '\\d{' + p.min + ',' + p.max + '}$'), p.nombre); }
+  const unir = { 'CL|9 1234 5678': '+56912345678', 'CL|+56 9 1234 5678': '+56912345678', 'CL|56912345678': '+56912345678', 'CL|09 1234 5678': '+56912345678', 'CL|(72) 223 4567': '+56722234567',
+    'CL|0056 9 1234 5678': '+56912345678', 'AR|011 2345 6789': '+541123456789', 'AR|+54 9 11 2345 6789': '+5491123456789', 'PE|987654321': '+51987654321',
+    'US|(415) 555-0100': '+14155550100', '|+44 20 7946 0958': '+442079460958', 'CL|': '', 'CL|+54 9 11 2345 6789': '+5491123456789' };
+  for (const [e, s] of Object.entries(unir)) { const [p, n] = e.split('|'); assert.equal(V.telefonoUnir(p, n), s, e); }
+  assert.deepEqual(V.telefonoSeparar('+56912345678'), { pais: 'CL', numero: '912345678' });
+  assert.deepEqual(V.telefonoSeparar('912345678'), { pais: 'CL', numero: '912345678' });
+  assert.deepEqual(V.telefonoSeparar('+5491123456789'), { pais: 'AR', numero: '91123456789' });
+  assert.deepEqual(V.telefonoSeparar('+59171234567'), { pais: 'BO', numero: '71234567' });
+  assert.deepEqual(V.telefonoSeparar('+14155550100'), { pais: 'US', numero: '4155550100' });
+  assert.deepEqual(V.telefonoSeparar('+18095550100'), { pais: 'DO', numero: '8095550100' });
+  assert.deepEqual(V.telefonoSeparar('+442079460958'), { pais: '', numero: '+442079460958' });
+  assert.deepEqual(V.telefonoSeparar(''), { pais: 'CL', numero: '' });
+  // separar y unir devuelve el mismo número
+  for (const t of ['+56912345678', '+56722234567', '+5491123456789', '+14155550100', '+18095550100', '+442079460958', '+59899123456']) { const s = V.telefonoSeparar(t); assert.equal(V.telefonoUnir(s.pais, s.numero), t, t); }
+  assert.equal(V.telefonoRevisar('CL', ''), '');
+  assert.match(V.telefonoRevisar('CL', '9 1234 567'), /tiene 9 dígitos y escribiste 8/);
+  assert.match(V.telefonoRevisar('CL', '1 1234 5678'), /empieza con 9/);
+  assert.match(V.telefonoRevisar('CL', '9 1234 abcd'), /solo con números/);
+  assert.match(V.telefonoRevisar('AR', '1234'), /de 10 a 11 dígitos y escribiste 4/);
+  assert.match(V.telefonoRevisar('', '12345'), /código de país/);
+  assert.equal(V.telefonoRevisar('', '+44 20 7946 0958'), '');
+  assert.equal(V.telefonoRevisar('CL', '+54 9 11 2345 6789'), '');   // pegó un número de otro país: vale, y el país se corrige solo
+  for (const m of [V.telefonoRevisar('CL', '123'), V.telefonoRevisar('CL', '1 1234 5678')]) assert.doesNotMatch(m, /inválid|incorrect/i);
+});
+
+test('Teléfono: se muestra en bloques legibles', () => {
+  const casos = { '+56912345678': '+56 9 1234 5678', '912345678': '+56 9 1234 5678', '+56222345678': '+56 2 2234 5678', '+56722234567': '+56 72 223 4567',
+    '+5491123456789': '+54 9 11 2345 6789', '+14155550100': '+1 415 555 0100', '+51987654321': '+51 987 654 321', '+442079460958': '+442079460958', '': '' };
+  for (const [e, s] of Object.entries(casos)) assert.equal(V.telefonoMostrar(e), s, e);
+  assert.equal(V.telefonoMostrar('+56912345678', { nacional: true }), '9 1234 5678');
+  assert.equal(V.telefonoMostrar('+5491123456789', { nacional: true }), '9 11 2345 6789');
+});
+
+test('Errores de la base sobre nombres y metas llegan en español', () => {
+  const ck = n => V.errorEnEspanol({ code: '23514', message: `new row for relation "x" violates check constraint "${n}"` });
+  assert.match(ck('ck_personas_nombres_largo'), /demasiado en los nombres \(máximo 60/);
+  assert.match(ck('ck_personas_apellido_paterno_largo'), /el apellido paterno \(máximo 40/);
+  assert.match(ck('ck_personas_partes'), /nombres y apellidos/);
+  assert.match(ck('ck_metas_forma'), /meta/);
+  assert.match(ck('ck_metas_monto_tope'), /demasiado grande/);
+  assert.match(V.errorEnEspanol({ code: '23505', message: 'duplicate key value violates unique constraint "uq_metas_obligacion_activa"' }), /ya tiene una meta activa/);
 });

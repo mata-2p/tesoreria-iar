@@ -1,6 +1,6 @@
 // Permite abrir la app y registrar ofrendas o recibos sin señal: guarda una copia de la app (no de los datos).
 // Al publicar una versión nueva, sube el número de CACHE: el teléfono descarga todo de nuevo y borra la copia anterior.
-const CACHE = 'tesoreria-v4';
+const CACHE = 'tesoreria-v5';
 const ARCHIVOS = ['./', 'index.html', 'app.js', 'validar.js', 'styles.css', 'config.js', 'manifest.webmanifest', 'fuentes/inter-latin.woff2',
   'marca/logo-isotipo-blanco.png', 'marca/logo-horizontal-negro.png', 'marca/logo-horizontal-blanco.png', 'marca/icono-192.png',
   'vendor/supabase-2.119.1.js', 'vendor/xlsx-0.18.5.full.min.js', 'vendor/fflate-0.8.2.js'];

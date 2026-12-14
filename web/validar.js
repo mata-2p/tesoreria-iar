@@ -9,6 +9,7 @@ export const FECHA_MAX = '2100-12-31';
 export const LARGOS_BD = {
   'config.iglesia': 120, 'config.url_publica': 200, 'fondos.nombre': 60, 'categorias.nombre': 80,
   'personas.nombre': 120, 'personas.email': 254, 'personas.telefono': 20, 'personas.cargo': 80, 'personas.consentimiento_medio': 120,
+  'personas.nombres': 60, 'personas.apellido_paterno': 40, 'personas.apellido_materno': 40, 'metas.nombre': 120, 'metas.notas': 500,
   'custodias.nombre': 80, 'custodias.notas': 500, 'acuerdos.numero': 40, 'acuerdos.materia': 500,
   'obligaciones.nombre': 120, 'obligaciones.acreedor': 120, 'obligaciones.documento': 120, 'obligaciones.notas': 1000,
   'anulaciones.motivo': 500, 'anulaciones.nota': 500, 'conteos.reunion': 80, 'conteos.observaciones': 500, 'recibos.glosa': 300,
@@ -23,6 +24,7 @@ export const LARGOS = {
   glosa: 300, motivo: 500, nota: 500, notas: 500, obs: 500, texto: 2000, materia: 500, numero: 40, ref: 120, justificacion: 500,
   nombre: 120, n: 120, cargo: 80, email: 254, e: 254, telefono: 20, rut: 12, consent_medio: 120, iglesia: 120, url: 200,
   acreedor: 120, documento: 120, doc_numero: 60, doc_emisor: 120, reunion: 80,
+  nombres: 60, apellido_paterno: 40, apellido_materno: 40,
   'fondo:nombre': 60, 'categoria:nombre': 80, 'custodia:nombre': 80, 'oblig:notas': 1000
 };
 export const largoDe = (formulario, campo) => LARGOS[`${formulario}:${campo}`] ?? LARGOS[campo] ?? null;
@@ -48,11 +50,129 @@ export function rutMostrar(v) {
   const [c, dv] = n.split('-'); return c.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + '-' + dv;
 }
 
-/* ---------- correo y teléfono (igual que validar_email, normalizar_telefono y validar_telefono en la base) ---------- */
+/* ---------- nombres de personas (las mismas reglas de guardar_persona en la base) ---------- */
+export const NOMBRES_MAX = 60;
+export const APELLIDO_MAX = 40;
+const NO_NOMBRE = /[0-9@<>{}\[\]\/\\|_=+*#$%^&()!?,;:"]/;
+// Palabras que van en minúscula dentro de un nombre («Juan de Dios», «María de los Ángeles») y que se pegan al apellido que sigue.
+const PARTICULAS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e', 'da', 'das', 'do', 'dos', 'di', 'van', 'von', 'der']);
+const PEGADAS = new Set([...PARTICULAS, 'san', 'santa'].filter(x => x !== 'y' && x !== 'e'));
+export const limpiarEspacios = v => String(v ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+// Sin tildes ni mayúsculas: para buscar («maria» encuentra a «María») y para ordenar.
+export const sinTildes = v => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// «JUAN PÉREZ» o «juan pérez» -> «Juan Pérez». Si ya viene con mayúsculas y minúsculas mezcladas (McDonald, DeSantis) se respeta.
+export function nombrePropio(v) {
+  const s = limpiarEspacios(v); if (!s) return '';
+  if (s !== s.toLocaleLowerCase('es') && s !== s.toLocaleUpperCase('es')) return s;
+  return s.toLocaleLowerCase('es').split(' ').map((w, i) => i > 0 && PARTICULAS.has(w) ? w
+    : w.replace(/(^|[-'’])(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase('es'))).join(' ');
+}
+// Devuelve '' si está bien, o el mensaje que va junto al campo. No dice que un nombre esté «mal»: dice cómo escribirlo.
+export function nombreRevisar(v, { que = 'los nombres', max = NOMBRES_MAX, obligatorio = true } = {}) {
+  const s = limpiarEspacios(v), n = [...s].length;
+  if (!s) return obligatorio ? `Escribe ${que}.` : '';
+  if (NO_NOMBRE.test(s)) return `Escribe ${que} solo con letras. Se aceptan espacios, guiones, apóstrofes y puntos.`;
+  if (n < 2) return `Escribe ${que} con al menos 2 letras.`;
+  if (n > max) return `Puede tener como máximo ${max} caracteres (llevas ${n}).`;
+  return '';
+}
+export const nombreUnir = (nombres, paterno, materno) => [nombres, paterno, materno].map(limpiarEspacios).filter(Boolean).join(' ');
+// Propone cómo separar un nombre completo escrito en una sola casilla. Es una propuesta: quien edita la ficha la revisa.
+// Con cuatro palabras o más, las dos últimas son los apellidos; con tres, una es el nombre y dos los apellidos.
+export function nombreSeparar(completo) {
+  const grupos = []; let pre = [];
+  for (const w of limpiarEspacios(completo).split(' ').filter(Boolean)) {
+    if (PEGADAS.has(w.toLocaleLowerCase('es'))) pre.push(w); else { grupos.push([...pre, w].join(' ')); pre = []; }
+  }
+  if (pre.length) grupos.push(pre.join(' '));
+  if (grupos.length < 2) return { nombres: grupos.join(' '), paterno: '', materno: '' };
+  if (grupos.length === 2) return { nombres: grupos[0], paterno: grupos[1], materno: '' };
+  return { nombres: grupos.slice(0, -2).join(' '), paterno: grupos.at(-2), materno: grupos.at(-1) };
+}
+// Cómo se muestra una persona. Sirve con fichas nuevas (por partes) y con las anteriores (solo nombre completo).
+export const nombrePila = p => (limpiarEspacios(p?.nombres) || limpiarEspacios(p?.nombre)).split(' ')[0] || '';
+export const nombreCorto = p => p?.apellido_paterno ? `${nombrePila(p)} ${p.apellido_paterno}` : limpiarEspacios(p?.nombre);
+export const nombreOrden = p => p?.apellido_paterno ? `${[p.apellido_paterno, p.apellido_materno].filter(Boolean).join(' ')}, ${p.nombres}` : limpiarEspacios(p?.nombre);
+
+/* ---------- correo (igual que validar_email en la base) ---------- */
 export const emailNormalizar = v => String(v ?? '').trim().toLowerCase();
 export function emailValido(v) {
   const e = emailNormalizar(v);
   return e.length >= 6 && e.length <= 254 && /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(e) && !e.includes('..') && !e.startsWith('.') && !e.includes('.@');
+}
+// Dominios de correo de uso común en Chile. Los primeros se ofrecen para completar con un toque; todos sirven para completar
+// por lo ya escrito («@l» -> live.com, live.cl) y para no proponer cambios sobre un dominio que sí existe.
+const DOMINIOS_TOP = ['gmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'icloud.com'];
+const DOMINIOS = [...DOMINIOS_TOP, 'live.com', 'live.cl', 'hotmail.cl', 'hotmail.es', 'outlook.cl', 'outlook.es', 'yahoo.es', 'yahoo.cl',
+  'msn.com', 'me.com', 'mac.com', 'aol.com', 'proton.me', 'protonmail.com', 'pm.me', 'gmx.com', 'gmx.es', 'mail.com', 'email.com', 'ymail.com',
+  'zoho.com', 'vtr.net', 'terra.cl', 'yahoo.com.ar', 'yahoo.com.mx', 'yahoo.co.uk', 'hotmail.com.ar', 'outlook.com.ar', 'live.com.ar',
+  'live.com.mx', 'hotmail.co.uk', 'hotmail.fr', 'hotmail.it', 'googlemail.com', 'yandex.com', 'tutanota.com', 'duck.com', 'hey.com'];
+// A dónde apunta una corrección: solo proveedores muy usados, para no «corregir» el dominio propio de una empresa o una iglesia.
+const CORRIGE_A = ['gmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'icloud.com', 'live.com', 'live.cl', 'hotmail.cl', 'hotmail.es', 'outlook.cl', 'outlook.es', 'yahoo.es'];
+// Mientras se escribe: «juan» -> juan@gmail.com, juan@hotmail.com…; «juan@ho» -> juan@hotmail.com, juan@hotmail.cl… Hasta n propuestas.
+export function emailCompletar(v, n = 5) {
+  const s = String(v ?? '').trim().toLowerCase(), i = s.indexOf('@');
+  const local = i < 0 ? s : s.slice(0, i), dom = i < 0 ? '' : s.slice(i + 1);
+  if (!local || !/^[a-z0-9._%+-]+$/.test(local) || /[^a-z0-9.-]/.test(dom) || DOMINIOS.includes(dom)) return [];
+  return (dom ? DOMINIOS.filter(d => d.startsWith(dom)) : DOMINIOS_TOP).slice(0, n).map(d => local + '@' + d);
+}
+// Cuántas letras hay que cambiar, agregar, quitar o intercambiar con la vecina para pasar de a a b.
+function distancia(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    const c = a[i - 1] === b[j - 1] ? 0 : 1;
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+// Si el dominio parece el de un proveedor conocido con un error de tipeo («gmial.com», «hotmail.con», «gmail,com»),
+// devuelve el correo corregido. Si no hay nada que proponer, devuelve ''. Es una sugerencia: nunca cambia el correo por su cuenta.
+export function emailSugerir(v) {
+  const s = String(v ?? '').trim().toLowerCase().replace(/\s+/g, ''), i = s.lastIndexOf('@');
+  if (i < 1 || i === s.length - 1) return '';
+  const local = s.slice(0, i), escrito = s.slice(i + 1);
+  const dom = escrito.replace(/,/g, '.').replace(/\.{2,}/g, '.').replace(/^\.|\.$/g, '')
+    .replace(/\.(con|cmo|ocm|vom|xom|comm|coom)$/, '.com').replace(/\.(cll|c1)$/, '.cl');
+  if (!dom || DOMINIOS.includes(escrito)) return '';
+  let mejor = dom !== escrito ? dom : '';
+  if (!DOMINIOS.includes(dom)) {
+    let min = 99, cual = '';
+    for (const d of CORRIGE_A) { const k = distancia(dom, d); if (k < min) { min = k; cual = d; } }
+    if (min <= (dom.length < 8 ? 1 : 2)) mejor = cual;
+  }
+  return mejor ? local + '@' + mejor : '';
+}
+
+/* ---------- teléfono (la base guarda el número completo: +56912345678; ver normalizar_telefono y validar_telefono) ---------- */
+// País, código y cuántos dígitos tiene el número sin el código. Chile va primero; el resto, en orden alfabético.
+export const PAISES = [
+  { id: 'CL', nombre: 'Chile', codigo: '56', min: 9, max: 9, ejemplo: '9 1234 5678' },
+  { id: 'AR', nombre: 'Argentina', codigo: '54', min: 10, max: 11, ejemplo: '9 11 2345 6789' },
+  { id: 'BO', nombre: 'Bolivia', codigo: '591', min: 8, max: 8, ejemplo: '7123 4567' },
+  { id: 'BR', nombre: 'Brasil', codigo: '55', min: 10, max: 11, ejemplo: '11 91234 5678' },
+  { id: 'CO', nombre: 'Colombia', codigo: '57', min: 10, max: 10, ejemplo: '300 123 4567' },
+  { id: 'CU', nombre: 'Cuba', codigo: '53', min: 8, max: 8, ejemplo: '5123 4567' },
+  { id: 'EC', nombre: 'Ecuador', codigo: '593', min: 8, max: 9, ejemplo: '99 123 4567' },
+  { id: 'ES', nombre: 'España', codigo: '34', min: 9, max: 9, ejemplo: '612 345 678' },
+  { id: 'US', nombre: 'Estados Unidos y Canadá', codigo: '1', min: 10, max: 10, ejemplo: '415 555 0100' },
+  { id: 'HT', nombre: 'Haití', codigo: '509', min: 8, max: 8, ejemplo: '3412 3456' },
+  { id: 'MX', nombre: 'México', codigo: '52', min: 10, max: 11, ejemplo: '55 1234 5678' },
+  { id: 'PY', nombre: 'Paraguay', codigo: '595', min: 8, max: 9, ejemplo: '981 123 456' },
+  { id: 'PE', nombre: 'Perú', codigo: '51', min: 8, max: 9, ejemplo: '987 654 321' },
+  { id: 'DO', nombre: 'República Dominicana', codigo: '1', min: 10, max: 10, ejemplo: '809 555 0100' },
+  { id: 'UY', nombre: 'Uruguay', codigo: '598', min: 8, max: 8, ejemplo: '99 123 456' },
+  { id: 'VE', nombre: 'Venezuela', codigo: '58', min: 10, max: 10, ejemplo: '412 123 4567' }
+];
+export const paisDe = id => PAISES.find(p => p.id === id) || null;
+const GRUPOS_TEL = { AR: { 10: [2, 4, 4], 11: [1, 2, 4, 4] }, BO: { 8: [4, 4] }, BR: { 10: [2, 4, 4], 11: [2, 5, 4] }, CO: { 10: [3, 3, 4] }, CU: { 8: [4, 4] },
+  EC: { 8: [1, 3, 4], 9: [2, 3, 4] }, ES: { 9: [3, 3, 3] }, US: { 10: [3, 3, 4] }, HT: { 8: [4, 4] }, MX: { 10: [2, 4, 4], 11: [1, 2, 4, 4] },
+  PY: { 8: [2, 3, 3], 9: [3, 3, 3] }, PE: { 8: [1, 3, 4], 9: [3, 3, 3] }, DO: { 10: [3, 3, 4] }, UY: { 8: [2, 3, 3] }, VE: { 10: [3, 3, 4] } };
+function agrupar(pais, d) {
+  const g = pais === 'CL' ? (d.length === 9 ? (/^[29]/.test(d) ? [1, 4, 4] : [2, 3, 4]) : null) : GRUPOS_TEL[pais]?.[d.length];
+  if (!g) return d.replace(/\B(?=(\d{4})+(?!\d))/g, ' ');
+  const out = []; let i = 0; for (const n of g) { out.push(d.slice(i, i + n)); i += n; } return out.join(' ');
 }
 export function telefonoNormalizar(v) {
   const t = String(v ?? '').trim(), d = t.replace(/\D/g, '');
@@ -62,9 +182,46 @@ export function telefonoNormalizar(v) {
   return (t.startsWith('+') ? '+' : '') + d;
 }
 export const telefonoValido = v => /^\+?\d{8,15}$/.test(telefonoNormalizar(v));
-export function telefonoMostrar(v) {
-  const t = telefonoNormalizar(v), m = /^\+56(9)(\d{4})(\d{4})$/.exec(t);
-  return m ? `+56 ${m[1]} ${m[2]} ${m[3]}` : t;
+// +56912345678 -> { pais: 'CL', numero: '912345678' }. Con un código que no está en la lista, pais queda '' y numero lleva el número completo.
+export function telefonoSeparar(v) {
+  const t = telefonoNormalizar(v); if (!t) return { pais: 'CL', numero: '' };
+  if (!t.startsWith('+')) return { pais: '', numero: t };
+  const d = t.slice(1);
+  if (d.startsWith('1')) return { pais: /^1(809|829|849)/.test(d) ? 'DO' : 'US', numero: d.slice(1) };
+  const p = PAISES.filter(x => x.codigo !== '1').sort((a, b) => b.codigo.length - a.codigo.length).find(x => d.startsWith(x.codigo));
+  return p ? { pais: p.id, numero: d.slice(p.codigo.length) } : { pais: '', numero: t };
+}
+// El país elegido y lo que la persona escribió -> número completo (+56912345678), o '' si no escribió nada.
+// Tolera que escriba el código otra vez, el 0 de larga distancia o el número completo con su «+».
+export function telefonoUnir(pais, numero) {
+  const crudo = String(numero ?? '').trim(), p = paisDe(pais); let d = crudo.replace(/\D/g, '');
+  if (!d) return '';
+  if (crudo.startsWith('+') || !p) return '+' + d;
+  if (crudo.startsWith('00')) return '+' + d.slice(2);
+  d = d.replace(/^0+/, '');
+  const sinCodigo = d.startsWith(p.codigo) ? d.slice(p.codigo.length) : '';
+  if (d.length > p.max && sinCodigo.length >= p.min && sinCodigo.length <= p.max) d = sinCodigo.replace(/^0+/, '');
+  return '+' + p.codigo + d;
+}
+// '' si está bien (o vacío), o el mensaje que va junto al campo.
+export function telefonoRevisar(pais, numero) {
+  const crudo = String(numero ?? '').trim(); if (!crudo) return '';
+  if (/[^\d\s()+.\-]/.test(crudo)) return 'Escribe el teléfono solo con números.';
+  const completo = 'Escribe el número completo con su código de país, por ejemplo +44 20 7946 0958.';
+  if (!paisDe(pais) && !/^(\+|00)/.test(crudo)) return completo;      // «Otro país»: sin el código no se sabe de dónde es
+  const t = telefonoUnir(pais, crudo), s = telefonoSeparar(t), p = paisDe(s.pais);
+  if (!p) return /^\+\d{8,15}$/.test(t) ? '' : completo;
+  const n = s.numero.length;
+  if (n < p.min || n > p.max) return `En ${p.nombre} el teléfono tiene ${p.min === p.max ? p.min : `de ${p.min} a ${p.max}`} dígitos y escribiste ${n}. Ejemplo: ${p.ejemplo}.`;
+  if (p.id === 'CL' && !/^[2-9]/.test(s.numero)) return 'En Chile el teléfono empieza con 9 si es celular, o con el código de la ciudad. Ejemplo: 9 1234 5678.';
+  return '';
+}
+// +56912345678 -> «+56 9 1234 5678». Con { nacional: true }, sin el código: «9 1234 5678».
+export function telefonoMostrar(v, { nacional = false } = {}) {
+  const t = telefonoNormalizar(v), s = telefonoSeparar(t), p = paisDe(s.pais);
+  if (!t || !p) return t;
+  const n = agrupar(p.id, s.numero);
+  return nacional ? n : `+${p.codigo} ${n}`;
 }
 
 /* ---------- montos en pesos ---------- */
@@ -185,7 +342,8 @@ export function pareceEspanol(m) {
 const CAMPO = { glosa: 'la glosa', nombre: 'el nombre', motivo: 'el motivo', nota: 'la nota', notas: 'las notas', texto: 'el texto', materia: 'la materia', numero: 'el número',
   observaciones: 'las observaciones', reunion: 'la reunión', descripcion: 'la descripción', documento: 'el documento', acreedor: 'el acreedor', cargo: 'el cargo',
   justificacion: 'la justificación', email: 'el correo', telefono: 'el teléfono', iglesia: 'el nombre de la iglesia', url_publica: 'la dirección pública', referencia: 'la referencia',
-  folio_original: 'el folio original', emisor: 'el emisor', consentimiento_medio: 'el medio del consentimiento', nota_aprobacion: 'la nota', entrega_nota: 'la nota', conciliado_nota: 'la nota' };
+  folio_original: 'el folio original', emisor: 'el emisor', consentimiento_medio: 'el medio del consentimiento', nota_aprobacion: 'la nota', entrega_nota: 'la nota', conciliado_nota: 'la nota',
+  nombres: 'los nombres', apellido_paterno: 'el apellido paterno', apellido_materno: 'el apellido materno' };
 function reglaCk(nombre) {
   const m = /^ck_(.+)_(largo|tope|rango)$/.exec(nombre || ''); if (!m) return null;
   const clave = Object.keys(LARGOS_BD).find(k => k.replace('.', '_') === m[1]);
@@ -245,11 +403,14 @@ export function errorEnEspanol(e) {
     if (/cliente_id/i.test(todo)) return 'Este registro ya se había enviado. Recarga para verlo.';
     if (/nombre/i.test(todo)) return 'Ya existe un registro con ese nombre.';
     if (/user_id/i.test(todo)) return 'Ese usuario ya está vinculado a otra persona.';
+    if (/uq_metas_obligacion_activa/i.test(todo)) return 'Esa deuda ya tiene una meta activa. Edítala en vez de crear otra.';
     return 'Ya existe un registro con esos datos.';
   }
   if (code === '23514' || /violates check constraint/i.test(m)) {
     const nombre = (/constraint "([^"]+)"/.exec(m) || [])[1] || '';
     return reglaCk(nombre) || (/rut/i.test(nombre) ? 'El RUT no es válido.' : /email/i.test(nombre) ? 'El correo no es válido.'
+      : /ck_personas_partes/.test(nombre) ? 'Los nombres y apellidos no calzan con el nombre completo. Revisa la ficha y guárdala de nuevo.'
+      : /ck_metas_/.test(nombre) ? 'A la meta le falta un dato o tiene uno que no corresponde. Revisa el formulario.'
       : /monto|cuota|efectivo|transferencias|capital|contado/i.test(nombre) ? 'El monto no es válido. Debe ser un número mayor que cero.'
       : 'Hay un dato que no cumple las reglas de la tesorería. Revisa lo que escribiste.');
   }

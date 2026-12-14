@@ -18,6 +18,7 @@
   ],
   "shortcuts": [
     { "name": "Contar ofrenda", "url": "./#ofrendas" },
-    { "name": "Libro de movimientos", "url": "./#libro" }
+    { "name": "Libro de movimientos", "url": "./#libro" },
+    { "name": "Metas", "url": "./#metas" }
   ]
 }
