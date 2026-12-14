@@ -4,8 +4,15 @@ import { JSDOM } from 'jsdom';
 import fs from 'fs';
 const WEB = new URL('../web/', import.meta.url).pathname;
 const html = fs.readFileSync(WEB + 'index.html', 'utf8').replace(/<script[^]*?<\/script>/g, '');
-let src = fs.readFileSync(WEB + 'app.js', 'utf8').replace(/^import .*config\.js';$/m, "const SUPABASE_URL='x', SUPABASE_ANON_KEY='y';");
-src += '\nwindow.__t = { S, draw, openM, closeM, renderModal, MODALS, V, A, F, recargar };';
+// La app es un módulo con dos importaciones. Aquí se carga como texto: config.js se cambia por valores de prueba
+// y validar.js va dentro de una función, para que sus nombres no choquen con los de app.js.
+const val = fs.readFileSync(WEB + 'validar.js', 'utf8');
+const exportados = [...val.matchAll(/^export (?:const|function|class) (\w+)/gm)].map(m => m[1]);
+let src = fs.readFileSync(WEB + 'app.js', 'utf8')
+  .replace(/^import \* as CFG from '\.\/config\.js';$/m, "const CFG = { SUPABASE_URL: 'x', SUPABASE_ANON_KEY: 'y' };")
+  .replace(/^import \{([^}]*)\} from '\.\/validar\.js';$/m, (_, n) => `const {${n}} = (() => { ${val.replace(/^export /gm, '')}\nreturn { ${exportados.join(', ')} }; })();`);
+if (/^import /m.test(src)) throw new Error('app.js tiene una importación que esta prueba no sabe cargar');
+src += '\nwindow.__t = { S, draw, openM, closeM, renderModal, MODALS, V, A, F, recargar, toast };';
 const uid = 'u-yo', hoy = new Date().toISOString().slice(0, 10);
 function fixture(roles) {
   const yo = { id: 'p-yo', user_id: uid, nombre: 'Ana Prueba', roles, activo: true, tipo: 'persona', consentimiento: true, email: 'a@x.cl' };
@@ -18,6 +25,9 @@ function fixture(roles) {
     custodias: [{ id: 1, nombre: 'Caja', tipo: 'caja', activo: true }], categorias: [], conteos, v_movimientos: ve ? movs : [], arqueos: [], anulaciones: [], adjuntos: [] };
   const rpcs = { conteos_por_confirmar: [{ id: 'c-otro', folio: 3, fecha: hoy, reunion: 'Culto jueves', hubo_ofrenda: true, destino: 'general', contador1_id: 'p-otro', contador1_at: hoy, fondo_id: 1 }],
     arqueos_por_confirmar: [{ id: 'a1', folio: 1, fecha: hoy, custodia_id: 1, contado: 9000, persona1_id: 'p-otro', estado: 'por_confirmar' }], equipo: [{ id: 'p-otro', nombre: 'Beto Otro' }],
+    version_esquema: 20261214,
+    balance_anual: { anio: 2026, iglesia: 'IAR', desde: '2026-01-01', hasta: hoy, generado_at: hoy, fondos: [{ fondo: 'General', inicial: 1000, entradas: 5000, salidas: 2000, final: 4000, conceptos: [{ concepto: 'Ofrenda del culto', total: 5000, registros: 3 }], meses: [] }],
+      custodias: [{ custodia: 'Caja', tipo: 'caja', final: 4000 }], obligaciones: [], control: { meses_cerrados: 0, movimientos: 3, sin_comprobante: 1, por_aprobar: 0, anulados: 0, observaciones_abiertas: 0 } },
     estado_cuenta: { persona: 'Ana Prueba', compromisos: [{ fondo: 'Templo', cuota: 10000, periodicidad: 'mensual', inicio: '2026-01-01', esperado: 120000, pagado: 50000 }], recibos: [] }, mis_entregas: [],
     revisar_historia: { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1, errores: [{ fila: 3, mensaje: 'Fila 3: monto vacío' }], fondos: [{ fondo: 'General', filas: 2, ingresos: 3000, egresos: 1000, neto: 2000, desde: '2026-09-01', hasta: '2026-09-30' }] } };
   return { tables, rpcs };
@@ -134,3 +144,35 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
   }
   check(!malas.length, 'D11 los formularios principales no tienen etiquetas sueltas ' + malas.join(' | '));
 }
+// mejoras de diciembre de 2026: título principal, filas con teclado, validación en español y balance anual
+{
+  const { t, w, errores, vistas } = await correr(['admin', 'tesorero', 'aprobador']);
+  const d = w.document, sinH1 = [];
+  for (const v of vistas) { w.location.hash = v; t.draw(); if (d.querySelectorAll('#view h1').length !== 1) sinH1.push(v); }
+  check(!sinH1.length, 'D12 cada pantalla tiene un solo título principal ' + sinH1.join(', '));
+  w.location.hash = 'libro'; t.draw(); t.A['libro-todo']();
+  const fila = d.querySelector('#view tbody tr td button.fila');
+  check(fila && fila.dataset.a === 'm' && fila.dataset.id.startsWith('mov:') && !fila.querySelector('div'), 'D12 la primera celda de cada fila es un botón que se alcanza con el teclado');
+  check([...d.querySelectorAll('#view th')].every(th => th.textContent.trim()), 'D12 ningún encabezado de tabla queda sin nombre');
+  t.openM({ k: 'mov-nuevo', id: '' });
+  const f = d.querySelector('#md form[data-f=mov]'), monto = f.elements.monto, glosa = f.elements.glosa;
+  check(f.noValidate && monto.dataset.v === 'monto' && glosa.maxLength === 300 && monto.getAttribute('aria-required') === 'true', 'los formularios validan en español: monto reconocido, largo máximo y campo obligatorio marcados');
+  monto.value = '1250000'; monto.dispatchEvent(new w.Event('input', { bubbles: true }));
+  check(monto.value === '1.250.000' && monto.nextElementSibling.textContent === 'un millón doscientos cincuenta mil pesos', 'el monto se separa en miles y se muestra en palabras: ' + monto.value + ' · ' + monto.nextElementSibling.textContent);
+  check(t.S.modal.sucio === true, 'D14 el diálogo sabe que hay algo escrito sin guardar');
+  t.closeM();
+  w.location.hash = 'balance'; t.draw(); await new Promise(r => setTimeout(r, 60));
+  const tb = d.querySelector('#view').textContent;
+  check(tb.includes('Balance anual') && tb.includes('Saldo final') && tb.includes('Ofrenda del culto') && tb.includes('1 movimiento(s) sin comprobante'), 'el balance anual muestra saldos, conceptos y control del año');
+  check(d.querySelector('#toast').getAttribute('role') === 'status', 'D13 el aviso parte como estado');
+  t.toast('Algo falló', true); check(d.querySelector('#toast').getAttribute('role') === 'alert' && d.querySelector('#toast .tx'), 'D13 un error se anuncia como alerta y se cierra a mano');
+  // S15: lo guardado sin señal por otra persona en este teléfono no se cuenta ni se envía con esta sesión
+  w.localStorage.setItem('tes-cola', JSON.stringify([{ fn: 'crear_conteo', args: { p_cliente: 'a' }, etiqueta: 'De otra persona', uid: 'u-otro' }, { fn: 'crear_conteo', args: { p_cliente: 'b' }, etiqueta: 'Mío', uid: 'u-yo' }]));
+  w.location.hash = 'inicio'; t.draw();
+  check(/\b1 registro\(s\) guardado\(s\) en este teléfono/.test(d.querySelector('#net').textContent), 'S15 solo cuenta lo que guardó sin señal la persona que tiene la sesión');
+  d.querySelector('#salir').click(); await new Promise(r => setTimeout(r, 30));
+  check(JSON.parse(w.localStorage.getItem('tes-cola') || '[]').length === 1 && JSON.parse(w.localStorage.getItem('tes-cola'))[0].uid === 'u-otro', 'S15 al salir se borra lo propio y se conserva lo de la otra persona');
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+// La app deja un reloj corriendo (cierre por inactividad): se termina el proceso de forma explícita.
+process.exit(process.exitCode ?? 0);

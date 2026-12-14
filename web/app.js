@@ -2,7 +2,14 @@
 // Lógica de negocio y controles: supabase/schema.sql. Este archivo solo muestra datos y llama esas funciones.
 // S14: las librerías se sirven desde el propio sitio (web/vendor), con la huella publicada por npm verificada al copiarlas
 const { createClient } = window.supabase;
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import * as CFG from './config.js';
+import { Aviso, celdaCsv, errorEnEspanol, esErrorDeRed, mensajeDeCampo, montoLeer, montoFormatear, montoEnPalabras, rutValido, rutMostrar, emailValido, emailNormalizar, telefonoValido, telefonoMostrar, claveRevisar, largoDe, FECHA_MIN, FECHA_MAX } from './validar.js';
+const { SUPABASE_URL, SUPABASE_ANON_KEY } = CFG;
+// Opcionales en config.js: minutos sin uso antes de cerrar la sesión y dirección del sitio de la iglesia (enlace «Sitio de la iglesia»).
+const INACTIVIDAD_MIN = Number(CFG.INACTIVIDAD_MIN) > 0 ? Number(CFG.INACTIVIDAD_MIN) : 30;
+const PORTAL_URL = /^https:\/\//.test(CFG.PORTAL_URL || '') ? CFG.PORTAL_URL : '';
+const IGLESIA = String(CFG.IGLESIA || '').slice(0, 120);
+const ESQUEMA_MINIMO = 20261214;   // versión de supabase/schema.sql que esta app necesita (función version_esquema)
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
@@ -22,7 +29,7 @@ const fts = t => t ? new Date(t).toLocaleString('es-CL', { timeZone: 'America/Sa
 const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const fmes = p => MES[+p.slice(5, 7) - 1] + ' ' + p.slice(0, 4);
 const mesAnt = p => { const d = new Date(+p.slice(0, 4), +p.slice(5, 7) - 2, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
-const uuid = () => crypto.randomUUID();
+const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
 const fol = (pre, n) => n == null ? '' : pre + '-' + String(n).padStart(5, '0');
 
 const ROLES = { admin: 'Administrador técnico', tesorero: 'Tesorero', contador: 'Contador de ofrenda', receptor: 'Receptor de aportes', secretario: 'Secretario', aprobador: 'Aprobador (directorio)', revisor: 'Comisión revisora', aportante: 'Aportante' };
@@ -39,7 +46,10 @@ const tag = (t, c = '') => `<span class="tag ${c}">${esc(t)}</span>`;
 const est = e => tag(...(EST[e] || [e, 't-gr']));
 const opts = (o, sel, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : '') + (Array.isArray(o) ? o.map(x => Array.isArray(x) ? x : [x, x]) : Object.entries(o)).map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(sel ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('');
 // tabla que en el teléfono se apila con la etiqueta de cada columna
-const tbl = (heads, rows, empty = 'Sin registros.') => rows.length ? `<div class="scroll"><table class="stack"><thead><tr>${heads.map(h => `<th class="${h.startsWith('$') ? 'n' : ''}">${esc(h.replace(/^\$/, ''))}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr${r.attrs ? ' ' + r.attrs : ''}>${r.cells.map((c, i) => `<td data-l="${esc(heads[i].replace(/^\$/, ''))}" class="${heads[i].startsWith('$') ? 'n' : ''}">${c ?? ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : `<div class="empty">${esc(empty)}</div>`;
+// El botón envuelve solo la primera línea de la celda (un botón no puede contener bloques como <div>).
+const filaBtn = (ab, c) => { const i = c.search(/<div|<p[\s>]|<ul/); return `<button type="button" class="fila" data-a="${ab[1]}" data-id="${ab[2]}">${i < 0 ? c : c.slice(0, i)}</button>${i < 0 ? '' : c.slice(i)}`; };
+// D12: la primera celda de una fila que abre un detalle es un botón, para llegar con el teclado; un encabezado sin texto se anuncia como «Acciones»
+const tbl = (heads, rows, empty = 'Sin registros.') => rows.length ? `<div class="scroll"><table class="stack"><thead><tr>${heads.map(h => `<th scope="col" class="${h.startsWith('$') ? 'n' : ''}">${esc(h.replace(/^\$/, '')) || '<span class="sr">Acciones</span>'}</th>`).join('')}</tr></thead><tbody>${rows.map(r => { const ab = /data-a="([^"]+)" data-id="([^"]*)"/.exec(r.attrs || ''); return `<tr${r.attrs ? ' ' + r.attrs : ''}>${r.cells.map((c, i) => `<td data-l="${esc(heads[i].replace(/^\$/, ''))}" class="${heads[i].startsWith('$') ? 'n' : ''}">${ab && i === 0 ? filaBtn(ab, String(c ?? '')) : c ?? ''}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>` : `<div class="empty">${esc(empty)}</div>`;
 
 /* ---------- estado ---------- */
 const S = { session: null, recovery: false, loaded: false, offline: !navigator.onLine, cfg: {}, fondos: [], custodias: [], cats: [], personas: [], acuerdos: [], movs: [], conteos: [], recibos: [], compromisos: [], obligs: [], cuotas: [], anuls: [], arqueos: [], cierres: [], obs: [], resp: [], adj: [], cartola: [], log: [], ec: null,
@@ -71,13 +81,13 @@ const VIEWS = () => {
   if (!staff()) return [['mios', 'Mis aportes'], ['cuenta', 'Mi cuenta']];
   if (soloConteo()) return [['inicio', 'Inicio'], ['ofrendas', 'Ofrendas'], ['cuenta', 'Mi cuenta']];
   return [['inicio', 'Inicio'], ['ofrendas', 'Ofrendas'], ...(veAportes() ? [['recibos', 'Recibos del templo']] : []), ['libro', 'Libro'], ['saldos', 'Saldos y arqueo'],
-    ...(has('aprobador') ? [['aprobar', 'Por aprobar']] : []), ['cierre', 'Cierre mensual'], ['obligaciones', 'Obligaciones'], ['personas', 'Personas'], ['acuerdos', 'Acuerdos'],
+    ...(has('aprobador') ? [['aprobar', 'Por aprobar']] : []), ['cierre', 'Cierre mensual'], ['balance', 'Balance anual'], ['obligaciones', 'Obligaciones'], ['personas', 'Personas'], ['acuerdos', 'Acuerdos'],
     ['revision', 'Revisión'], ...(has('tesorero') ? [['cartola', 'Cartola']] : []), ...(has('admin', 'tesorero', 'aprobador', 'revisor') ? [['bitacora', 'Bitácora']] : []),
     ...(has('admin', 'tesorero') ? [['config', 'Configuración']] : []), ['cuenta', 'Mi cuenta']];
 };
 // D2: cinco grupos en la fila principal; las pestañas del grupo van en una segunda fila
 const GRUPOS = [['inicio', 'Inicio', ['inicio']], ['registrar', 'Registrar', ['ofrendas', 'recibos']], ['libro', 'Libro', ['libro', 'saldos', 'obligaciones', 'acuerdos']],
-  ['control', 'Control', ['aprobar', 'cierre', 'revision', 'cartola', 'bitacora']], ['ajustes', 'Ajustes', ['personas', 'config', 'cuenta']]];
+  ['control', 'Control', ['aprobar', 'cierre', 'balance', 'revision', 'cartola', 'bitacora']], ['ajustes', 'Ajustes', ['personas', 'config', 'cuenta']]];
 function navHtml(v) {
   const vs = VIEWS(), nombre = Object.fromEntries(vs), cnt = k => k === 'aprobar' && nAprobar() ? ` <span class="cnt">${nAprobar()}</span>` : '';
   const grupos = GRUPOS.map(([g, t, ks]) => [g, t, ks.filter(k => nombre[k])]).filter(([, , ks]) => ks.length);
@@ -130,9 +140,18 @@ async function refresh() {
   catch (e) { if (esRed(e) && leerCache()) { S.offline = true; S.loaded = true; } else toast(errMsg(e), true); }
   draw(); sincronizar();
 }
-const esRed = e => /Failed to fetch|NetworkError|Load failed|network/i.test(e?.message || String(e));
-function errMsg(e) { const m = e?.message || String(e); if (/JWT|session/i.test(m)) return 'Tu sesión expiró. Vuelve a entrar.'; if (esRed(e)) return 'Sin conexión. Revisa tu internet.'; if (/duplicate key.*email/i.test(m)) return 'Ese correo ya está registrado.'; if (/duplicate key.*rut/i.test(m)) return 'Ese RUT ya está registrado.'; if (/check constraint.*rut/i.test(m)) return 'El RUT no es válido.'; return m; }
-function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.className = 'on' + (err ? ' err' : ''); clearTimeout(t._h); t._h = setTimeout(() => t.className = '', err ? 8000 : 3500); }
+const esRed = esErrorDeRed;
+// Todo error llega a la persona en español y diciendo qué hacer (web/validar.js); el detalle técnico queda en la consola para quien dé soporte.
+function errMsg(e) { const m = errorEnEspanol(e); if (e && m !== e.message) console.warn('[tesorería]', e.code || e.status || '', e.message || e); return m; }
+// D13: un aviso de éxito se va solo; uno de error se queda hasta que la persona lo cierra (o llega el siguiente). ms: lo hace temporal.
+function toast(msg, err, ms) {
+  const t = $('#toast'); clearTimeout(t._h);
+  t.setAttribute('role', err ? 'alert' : 'status'); t.setAttribute('aria-live', err ? 'assertive' : 'polite');
+  t.innerHTML = `<span>${esc(msg)}</span>${err && !ms ? ' <button type="button" class="tx" data-a="toast-x">Cerrar</button>' : ''}`;
+  t.className = 'on' + (err ? ' err' : '');
+  if (!err || ms) t._h = setTimeout(cerrarToast, ms || 4500);
+}
+function cerrarToast() { const t = $('#toast'); clearTimeout(t._h); t.className = ''; t.textContent = ''; }
 async function rpc(fn, args) { S.llamadas?.add(fn); const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; }
 // D5: qué partes de los datos cambia cada función; lo que no está aquí recarga todo
 const FLUJO = ['movs', 'conteos', 'recibos', 'cuotas', 'obligs', 'anuls', 'arqueos'];
@@ -155,11 +174,11 @@ async function recargar(llamadas) {
   const res = await Promise.all([...partes].map(k => CARGAS[k]())); res.forEach(r => Object.assign(S, r)); guardarCache();
 }
 async function run(fn, ok) {
-  if (S.busy) return false; S.busy = true; document.body.style.cursor = 'progress';
+  if (S.busy) return false; S.busy = true; document.body.style.cursor = 'progress'; document.body.classList.add('ocupado'); $('#view').setAttribute('aria-busy', 'true');
   S.llamadas = new Set();
-  try { const r = await fn(); const ll = S.llamadas; S.llamadas = null; if (ok) toast(ok); await recargar(ll); draw(); return r === undefined || r === null || r === '' || r === false ? true : r; }
+  try { const r = await fn(); const ll = S.llamadas; S.llamadas = null; S.bal = null; if (ok) toast(ok); await recargar(ll); draw(); return r === undefined || r === null || r === '' || r === false ? true : r; }
   catch (e) { toast(errMsg(e), true); return false; }
-  finally { S.busy = false; S.llamadas = null; document.body.style.cursor = ''; }
+  finally { S.busy = false; S.llamadas = null; document.body.style.cursor = ''; document.body.classList.remove('ocupado'); $('#view').removeAttribute('aria-busy'); }
 }
 
 /* ---------- sin conexión: copia local de listas y cola de registros ---------- */
@@ -177,18 +196,23 @@ function guardarCache() {
 function leerCache() {
   try { const c = JSON.parse(localStorage.getItem(CK) || 'null'); if (!c || c.uid !== S.session?.user?.id) return false; Object.assign(S, { cfg: c.cfg, personas: c.personas, fondos: c.fondos, custodias: c.custodias, cats: c.cats, compromisos: c.compromisos }); return true; } catch { return false; }
 }
-function borrarCopiaLocal() { try { [CK, QK, RK].forEach(k => localStorage.removeItem(k)); } catch { } }
-const cola = () => { try { return JSON.parse(localStorage.getItem(QK) || '[]'); } catch { return []; } };
-const setCola = q => localStorage.setItem(QK, JSON.stringify(q));
+// S15: cada registro guardado sin señal lleva el usuario que lo anotó y solo se envía con su sesión.
+// Así, si otra persona entra en el mismo teléfono, no registra a su nombre lo que anotó la anterior.
+const leerLista = k => { try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch { return []; } };
+const mio = x => !x.uid || x.uid === S.session?.user?.id;
+const guardarLista = (k, q) => localStorage.setItem(k, JSON.stringify([...leerLista(k).filter(x => !mio(x)), ...q]));
+function borrarCopiaLocal() { try { localStorage.removeItem(CK); guardarLista(QK, []); guardarLista(RK, []); } catch { } }
+const cola = () => leerLista(QK).filter(mio);
+const setCola = q => guardarLista(QK, q);
 // S11: lo que la base rechaza al sincronizar queda a la vista hasta que alguien lo resuelva
-const rechazados = () => { try { return JSON.parse(localStorage.getItem(RK) || '[]'); } catch { return []; } };
-const setRechazados = q => localStorage.setItem(RK, JSON.stringify(q));
+const rechazados = () => leerLista(RK).filter(mio);
+const setRechazados = q => guardarLista(RK, q);
 // Guarda en el teléfono si no hay señal. El id de cliente evita duplicados al sincronizar (prueba 12).
 async function enviarOEncolar(fn, args, etiqueta) {
   try { return { ok: true, data: await rpc(fn, args) }; }
   catch (e) {
     if (!esRed(e)) throw e;
-    setCola([...cola(), { fn, args, etiqueta, at: new Date().toISOString() }]);
+    setCola([...cola(), { fn, args, etiqueta, at: new Date().toISOString(), uid: S.session?.user?.id }]);
     S.offline = true; return { ok: false };
   }
 }
@@ -216,8 +240,8 @@ async function shrink(f) {
 const sha256 = async blob => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map(b => b.toString(16).padStart(2, '0')).join('');
 async function subirArchivo(f0, entidad, id, meta = {}) {
   const f = await shrink(f0);
-  if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type)) throw new Error('Solo fotos (JPG, PNG, WEBP) o PDF.');
-  if (f.size > 10 * 1024 * 1024) throw new Error('El archivo supera 10 MB.');
+  if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type)) throw new Aviso('Solo fotos (JPG, PNG, WEBP) o PDF.');
+  if (f.size > 10 * 1024 * 1024) throw new Aviso('El archivo supera 10 MB.');
   const safe = (f.name || 'archivo').normalize('NFD').replace(/[^\w.-]+/g, '_').slice(-80);
   const path = `${entidad}/${id}/${uuid()}-${safe}`;
   const h = await sha256(f);
@@ -242,8 +266,90 @@ async function thumbs() {
 }
 
 /* ---------- modal ---------- */
-function openM(m) { S.modal = m; $('#md').innerHTML = ''; renderModal(true); $('#ov').classList.add('on'); setTimeout(() => $('#md').querySelector('input:not([type=file]):not([type=hidden]),select,textarea')?.focus(), 30); }
-function closeM() { S.modal = null; $('#ov').classList.remove('on'); $('#md').innerHTML = ''; }
+// D14: al abrir, el foco entra al diálogo y el resto de la página queda inerte; al cerrar, el foco vuelve a donde estaba.
+const FONDO = ['.skip', 'header.top', '#sub', '#net', '#view'];
+let volverA = null;
+function openM(m) {
+  if (!S.modal) { const a = document.activeElement; volverA = a && a !== document.body ? { el: a, sel: a.id ? '#' + a.id : a.dataset?.a ? `[data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${a.dataset.id}"]` : ''}` : '' } : null; }
+  S.modal = m; $('#md').innerHTML = ''; renderModal(true); $('#ov').classList.add('on');
+  FONDO.forEach(q => $(q)?.setAttribute('inert', ''));
+  setTimeout(() => ($('#md').querySelector('input:not([type=file]):not([type=hidden]),select,textarea') || $('#md')).focus(), 30);
+}
+function closeM() {
+  const abierto = !!S.modal; S.modal = null; $('#ov').classList.remove('on'); $('#md').innerHTML = '';
+  FONDO.forEach(q => $(q)?.removeAttribute('inert'));
+  const v = volverA; volverA = null; if (!abierto) return;
+  setTimeout(() => { if (S.modal) return; let el = v && document.contains(v.el) ? v.el : null; try { el ||= v?.sel ? document.querySelector(v.sel) : null; } catch { } (el || $('#view')).focus({ preventScroll: !el }); }, 60);
+}
+// Tocar fuera del diálogo o presionar Escape no descarta sin preguntar lo que la persona ya escribió.
+function pedirCierre() { if (S.modal?.sucio && !confirm('¿Cerrar sin guardar? Se perderá lo que escribiste.')) return; closeM(); }
+
+/* ---------- formularios: validación en español y errores junto al campo ---------- */
+const DINERO = { monto: 0, cuota: 0, efectivo: 1, transferencias: 1, tope: 1, capital: 1, contado: 1 };   // 1: el campo acepta cero
+const visible = el => el.type !== 'hidden' && !el.closest('[hidden]') && el.getClientRects().length > 0;
+// Deja cada formulario listo: tipo de teclado, largo máximo, miles con punto, monto en palabras y campos obligatorios marcados.
+function prepararFormularios(root) {
+  for (const f of root.querySelectorAll('form')) {
+    f.noValidate = true;   // los mensajes los escribe la app, en español y junto a cada campo
+    const etiquetas = [...f.querySelectorAll('label[for]')];
+    for (const el of f.elements) {
+      if (!el.name || el.type === 'hidden' || el.tagName === 'BUTTON' || el.tagName === 'FIELDSET') continue;
+      const texto = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'email', 'tel', 'url', 'search'].includes(el.type));
+      if (el.name in DINERO && el.tagName === 'INPUT' && el.type === 'text') {
+        el.dataset.v = DINERO[el.name] ? 'monto0' : 'monto'; el.inputMode = 'numeric'; el.autocomplete = 'off';
+        if (el.value) el.value = montoFormatear(String(el.value).replace(/\D/g, ''));
+        if (!el.nextElementSibling?.classList.contains('palabras')) el.insertAdjacentHTML('afterend', '<p class="palabras" aria-live="polite"></p>');
+        enPalabras(el);
+      }
+      else if (el.name === 'rut') { el.dataset.v = 'rut'; el.autocomplete = 'off'; el.placeholder ||= '12.345.678-5'; if (rutValido(el.value)) el.value = rutMostrar(el.value); }
+      else if (el.type === 'email') { el.dataset.v = 'email'; el.autocapitalize = 'none'; el.spellcheck = false; }
+      else if (el.name === 'telefono') { el.dataset.v = 'telefono'; el.type = 'tel'; el.autocomplete = 'tel'; el.placeholder ||= '9 1234 5678'; if (el.value) el.value = telefonoMostrar(el.value); }
+      else if (el.type === 'password' && el.getAttribute('autocomplete') === 'new-password') el.dataset.v = 'clave';
+      if (texto && !(el.maxLength > 0)) { const n = largoDe(f.dataset.f, el.name); if (n) el.maxLength = n; }
+      if (el.type === 'date') { el.min ||= FECHA_MIN; el.max ||= FECHA_MAX; }
+      if (el.required) { el.setAttribute('aria-required', 'true'); if (el.id) etiquetas.find(l => l.htmlFor === el.id)?.classList.add('req'); }
+      if (el.type === 'file' && !el.getAttribute('aria-label') && !etiquetas.some(l => l.htmlFor === el.id && el.id)) el.setAttribute('aria-label', 'Comprobante: foto o PDF');
+    }
+  }
+}
+function enPalabras(el) {
+  const p = el.nextElementSibling; if (!p?.classList.contains('palabras')) return;
+  const r = montoLeer(el.value, { permiteCero: true }); p.textContent = r.ok && r.valor > 0 ? montoEnPalabras(r.valor) : '';
+}
+function errorDeCampo(el, msg) {
+  el.id ||= 'c' + Math.random().toString(36).slice(2, 9);
+  const id = el.id + '-err', desc = new Set((el.getAttribute('aria-describedby') || '').split(' ').filter(Boolean)); let p = document.getElementById(id);
+  if (!msg) { el.removeAttribute('aria-invalid'); p?.remove(); desc.delete(id); }
+  else {
+    if (!p) { p = document.createElement('p'); p.id = id; p.className = 'err-campo'; const ancla = el.nextElementSibling?.classList.contains('palabras') ? el.nextElementSibling : ['checkbox', 'radio'].includes(el.type) ? (el.closest('.seg') || el.closest('label') || el) : el; ancla.insertAdjacentElement('afterend', p); }
+    p.textContent = msg; el.setAttribute('aria-invalid', 'true'); desc.add(id);
+  }
+  desc.size ? el.setAttribute('aria-describedby', [...desc].join(' ')) : el.removeAttribute('aria-describedby');
+}
+function revisarCampo(el) {
+  let msg = mensajeDeCampo(el);
+  const v = String(el.value ?? '').trim(), k = el.dataset.v;
+  if (!msg && v && k) {
+    if (k === 'rut' && !rutValido(v)) msg = 'El RUT no es válido. Revisa los números y el dígito verificador.';
+    else if (k === 'email' && !emailValido(v)) msg = 'Escribe un correo válido, como nombre@dominio.cl.';
+    else if (k === 'telefono' && !telefonoValido(v)) msg = 'Escribe el teléfono con sus 9 dígitos (por ejemplo 9 1234 5678) o con el código de país.';
+    else if (k === 'monto' || k === 'monto0') { const r = montoLeer(v, { permiteCero: k === 'monto0' }); if (!r.ok) msg = r.error; }
+    else if (k === 'clave') msg = claveRevisar(el.value, { email: S.session?.user?.email || '' });
+  }
+  return msg;
+}
+// Revisa el formulario completo, deja cada mensaje junto a su campo y lleva el foco al primero que falta corregir.
+function validarFormulario(f) {
+  let primero = null, n = 0; const grupos = new Set();
+  for (const el of f.elements) {
+    if (!el.name || el.disabled || el.tagName === 'BUTTON' || el.tagName === 'FIELDSET' || !visible(el)) continue;
+    if (el.type === 'radio') { if (grupos.has(el.name)) continue; grupos.add(el.name); }
+    const msg = revisarCampo(el); errorDeCampo(el, msg);
+    if (msg) { n++; primero ||= el; }
+  }
+  if (primero) { primero.focus(); primero.scrollIntoView?.({ block: 'center' }); toast(n === 1 ? 'Falta corregir un campo: está marcado en el formulario.' : `Falta corregir ${n} campos: están marcados en el formulario.`, true, 6000); }
+  return !primero;
+}
 // D11: cada etiqueta queda unida a su campo y el diálogo toma el nombre de su título
 function etiquetar(root, pre) {
   let n = 0;
@@ -257,8 +363,8 @@ function renderModal(force) {
   const m = S.modal; if (!m) return; if (m.form && !force) return;
   const ae = document.activeElement; if (!force && ae && $('#md').contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
   const h = MODALS[m.k](m.id, m); if (h == null) { closeM(); return; }
-  $('#md').innerHTML = '<button class="sec x no-print" data-a="close" aria-label="Cerrar">Cerrar</button>' + h;
-  etiquetar($('#md'), 'mc'); const h2 = $('#md').querySelector('h2'); if (h2) { h2.id = 'md-t'; $('#md').setAttribute('aria-labelledby', 'md-t'); } else $('#md').removeAttribute('aria-labelledby');
+  $('#md').innerHTML = '<button type="button" class="sec x no-print" data-a="close">Cerrar</button>' + h;
+  etiquetar($('#md'), 'mc'); prepararFormularios($('#md')); const h2 = $('#md').querySelector('h2'); if (h2) { h2.id = 'md-t'; $('#md').setAttribute('aria-labelledby', 'md-t'); } else $('#md').removeAttribute('aria-labelledby');
   if (m.k === 'firma') iniciarFirma();
   formDinamico(); thumbs();
 }
@@ -290,24 +396,26 @@ function publicaView() {
   return '';
 }
 function resumenHTML(r, sello, cerradoAt) {
-  return `<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">${fmes(r.periodo)}</h3><div class="grid">${(r.fondos || []).map(f => `<div><b>${esc(f.fondo)}</b><dl class="dl"><dt>Saldo inicial</dt><dd>${sclp(f.inicial)}</dd><dt>Entradas</dt><dd style="color:var(--ok)">+${clp(f.entradas)}</dd><dt>Salidas</dt><dd style="color:var(--co2)">−${clp(f.salidas)}</dd><dt>Saldo final</dt><dd><b>${sclp(f.final)}</b></dd></dl>${(f.conceptos || []).length ? `<table><tbody>${f.conceptos.map(c => `<tr><td>${esc(c.concepto)}</td><td class="n">${sclp(c.total)}</td></tr>`).join('')}</tbody></table>` : ''}</div>`).join('')}</div>
+  return `<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">${fmes(r.periodo)}</h3><div class="grid">${(r.fondos || []).map(f => `<div><b>${esc(f.fondo)}</b><dl class="dl"><dt>Saldo inicial</dt><dd>${sclp(f.inicial)}</dd><dt>Entradas</dt><dd style="color:var(--ok)">+${clp(f.entradas)}</dd><dt>Salidas</dt><dd style="color:var(--alerta)">−${clp(f.salidas)}</dd><dt>Saldo final</dt><dd><b>${sclp(f.final)}</b></dd></dl>${(f.conceptos || []).length ? `<table><tbody>${f.conceptos.map(c => `<tr><td>${esc(c.concepto)}</td><td class="n">${sclp(c.total)}</td></tr>`).join('')}</tbody></table>` : ''}</div>`).join('')}</div>
   ${(r.obligaciones || []).length ? `<h3>Deudas</h3>${r.obligaciones.map(o => `<p>${esc(o.nombre)}: saldo ${clp(o.saldo)} de ${clp(o.monto)} (${Math.round((1 - o.saldo / o.monto) * 100)}% pagado)</p><div class="bar" style="width:${Math.max(0, Math.min(100, (1 - o.saldo / o.monto) * 100))}%"></div>`).join('')}` : ''}
   ${sello ? `<p class="small mut sello">Sello del cierre${cerradoAt ? ' (' + fts(cerradoAt) + ')' : ''}: <code>${esc(sello)}</code></p>` : ''}</div>`;
 }
 
 /* ---------- acceso ---------- */
 function authView() {
-  if (S.recovery) return `<div class="card narrow"><h2>Nueva contraseña</h2><form data-f="newpass"><label for="np">Contraseña nueva (mínimo 10 caracteres)</label><input id="np" name="p" type="password" minlength="10" required autocomplete="new-password"><button style="margin-top:14px">Guardar contraseña</button></form></div>`;
+  if (S.recovery) return `<div class="card narrow"><h2>Nueva contraseña</h2><form data-f="newpass"><label for="np">Contraseña nueva</label><input id="np" name="p" type="password" minlength="10" maxlength="72" required autocomplete="new-password" aria-describedby="np-ay"><p class="small mut" id="np-ay">Al menos 10 caracteres. Una frase de varias palabras es más segura y más fácil de recordar.</p><button style="margin-top:14px">Guardar contraseña</button></form></div>`;
   const reset = S.authMode === 'reset';
-  return `<div class="card narrow"><h2>${reset ? 'Recuperar contraseña' : 'Entrar a la tesorería'}</h2>
+  return `<div class="card narrow ingreso"><picture><source srcset="marca/logo-horizontal-blanco.png" media="(prefers-color-scheme: dark)"><img class="logo-ingreso" src="marca/logo-horizontal-negro.png" width="797" height="246" alt="${esc(IGLESIA || S.cfg.iglesia || 'Logo de la iglesia')}"></picture>
+  ${S.avisoSalida ? `<p class="note" role="status">${esc(S.avisoSalida)}</p>` : ''}<h2>${reset ? 'Recuperar contraseña' : 'Entrar a la tesorería'}</h2>
   <form data-f="auth" data-id="${reset ? 'reset' : 'in'}"><label for="ae">Correo</label><input id="ae" name="e" type="email" required autocomplete="email">
   ${reset ? '<p class="small mut">Si la iglesia configuró el envío de correos, te llegará un enlace. Si no, pide al administrador una contraseña temporal.</p>' : '<label for="ap">Contraseña</label><input id="ap" name="p" type="password" minlength="6" required autocomplete="current-password">'}
   <button style="margin-top:16px;width:100%">${reset ? 'Enviar enlace' : 'Entrar'}</button></form>
   <div class="row sp small" style="margin-top:12px">${reset ? '<button class="lnk" data-a="authmode" data-id="in">Volver</button>' : '<button class="lnk" data-a="authmode" data-id="reset">Olvidé mi contraseña</button>'}<a href="#resumen">Ver resumen publicado</a></div>
-  <p class="small mut">Cada persona tiene su propio usuario; no se comparten cuentas. Si aún no tienes uno, pídelo al administrador.</p></div>`;
+  <p class="small mut">Cada persona tiene su propio usuario; no se comparten cuentas. Si aún no tienes uno, pídelo al administrador.</p>
+  ${PORTAL_URL ? `<p class="small"><a href="${esc(PORTAL_URL)}" rel="noopener">Volver al sitio de la iglesia</a></p>` : ''}</div>`;
 }
 function mfaView() {
-  return `<div class="card narrow"><h2>Segundo factor</h2><p>Escribe el código de 6 dígitos de tu aplicación de autenticación.</p><form data-f="mfa"><label for="mc">Código</label><input id="mc" name="c" inputmode="numeric" autocomplete="one-time-code" pattern="\\d{6}" required><button style="margin-top:14px;width:100%">Verificar</button></form></div>`;
+  return `<div class="card narrow"><h2>Segundo factor</h2><p>Escribe el código de 6 dígitos de tu aplicación de autenticación.</p><form data-f="mfa"><label for="mc">Código</label><input id="mc" name="c" inputmode="numeric" autocomplete="one-time-code" pattern="\\d{6}" maxlength="6" title="Escribe los 6 dígitos del código." required><button style="margin-top:14px;width:100%">Verificar</button></form></div>`;
 }
 function gateView() {
   const e = S.session.user.email;
@@ -316,28 +424,42 @@ function gateView() {
 }
 
 /* ---------- dibujo ---------- */
+// Cada pantalla lleva un título principal (h1): el primer h2 de la vista se sube de nivel. Sus formularios quedan preparados para validar.
+// Si la vista no tiene más h2, sus subtítulos (h3) pasan a h2 con la misma apariencia, para que los niveles no se salten.
+function pintar(html) {
+  let h = html.replace(/<h2(\s[^>]*)?>([\s\S]*?)<\/h2>/, '<h1$1>$2</h1>');
+  if (h !== html && !/<h2[\s>]/.test(h)) h = h.replace(/<h3(\s[^>]*)?>/g, (m, a = '') => /class="/.test(a) ? `<h2${a.replace('class="', 'class="h3 ')}>` : `<h2 class="h3"${a}>`).replace(/<\/h3>/g, '</h2>');
+  const v = $('#view'); v.innerHTML = h; etiquetar(v, 'vc'); prepararFormularios(v);
+}
+function avisos() {
+  const adm = has('admin');
+  return (avisoInactividad ? `<div class="netbar" role="alert">La sesión se cerrará en menos de dos minutos por inactividad. <button class="lnk" data-a="seguir">Seguir conectado</button></div>` : '')
+    + (S.esquemaAtras ? `<div class="netbar err">La base de datos está en una versión anterior a la de esta app. ${adm ? 'Vuelve a ejecutar supabase/schema.sql en el editor SQL de Supabase: no borra datos.' : 'Avisa al administrador.'}</div>` : '');
+}
 function draw() {
   const p = me(), logged = !!S.session;
-  $('#brand').textContent = 'Tesorería' + (S.cfg.iglesia ? ' · ' + S.cfg.iglesia : '');
+  $('#brand-i').textContent = S.cfg.iglesia && S.cfg.iglesia !== 'Mi iglesia' ? S.cfg.iglesia : IGLESIA;
   document.title = 'Tesorería' + (S.cfg.iglesia ? ' · ' + S.cfg.iglesia : '');
   $('#who').textContent = p ? p.nombre.split(' ')[0] : logged ? S.session.user.email : '';
   $('#who').title = p ? p.nombre + ' · ' + p.roles.map(r => ROLES[r]).join(', ') : '';
   $('#salir').hidden = !logged;
   const q = cola().length;
   const rz = rechazados().length;
-  $('#net').innerHTML = (rz ? `<div class="netbar err">${rz} registro(s) guardado(s) sin señal fueron rechazados al enviarlos y no quedaron en la tesorería. <button class="lnk" data-a="m" data-id="rechazados">Ver y resolver</button></div>` : '') + (S.offline || q ? `<div class="netbar">${S.offline ? 'Sin conexión. ' : ''}${q ? `${q} registro(s) guardado(s) en este teléfono, se enviarán al volver la señal. <button class="lnk" data-a="sync">Enviar ahora</button>` : 'Puedes registrar ofrendas y recibos; se enviarán después.'}</div>` : '');
-  if (S.pub) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; $('#view').innerHTML = publicaView(); return; }
-  if (!logged || S.recovery) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; $('#view').innerHTML = authView(); return; }
-  if (S.mfa === 'verificar') { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; $('#view').innerHTML = mfaView(); return; }
-  if (!S.loaded) { $('#view').innerHTML = '<p class="mut">Cargando…</p>'; return; }
-  if (!p) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; $('#view').innerHTML = gateView(); return; }
+  $('#net').innerHTML = avisos() + (rz ? `<div class="netbar err">${rz} registro(s) guardado(s) sin señal fueron rechazados al enviarlos y no quedaron en la tesorería. <button class="lnk" data-a="m" data-id="rechazados">Ver y resolver</button></div>` : '') + (S.offline || q ? `<div class="netbar">${S.offline ? 'Sin conexión. ' : ''}${q ? `${q} registro(s) guardado(s) en este teléfono, se enviarán al volver la señal. <button class="lnk" data-a="sync">Enviar ahora</button>` : 'Puedes registrar ofrendas y recibos; se enviarán después.'}</div>` : '');
+  document.body.classList.toggle('fuera', !logged || !!S.pub);
+  if (S.pub) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(publicaView()); return; }
+  if (!logged || S.recovery) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; if (!$('#view form[data-f=auth]') || S.authPintado !== (S.recovery ? 'r' : S.authMode || 'in') + (S.avisoSalida || '')) { pintar(authView()); S.authPintado = (S.recovery ? 'r' : S.authMode || 'in') + (S.avisoSalida || ''); } return; }
+  S.authPintado = null;
+  if (S.mfa === 'verificar') { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(mfaView()); return; }
+  if (!S.loaded) { $('#view').innerHTML = '<p class="mut" role="status">Cargando…</p>'; return; }
+  if (!p) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(gateView()); return; }
   const v = view();
   $('#hero').innerHTML = v === 'inicio' && veTes() && S.fondos.length ? S.fondos.filter(f => f.activo).map((f, i) => `<a href="#saldos" class="hk"><small>Saldo ${esc(f.nombre)}</small><div class="${i ? 's' : 'big'}">${sclp(saldo(a => a.fondo === f.id))}</div></a>`).join('') : '';
   const nv = navHtml(v); $('#nav').innerHTML = nv.nav; $('#sub').innerHTML = nv.sub;
   // D3: la pestaña activa siempre a la vista
   for (const n of [$('#nav'), $('#sub')]) { const on = n.querySelector('.on'); if (on && n.scrollWidth > n.clientWidth) n.scrollLeft = Math.max(0, on.offsetLeft - (n.clientWidth - on.offsetWidth) / 2); }
   const a = document.activeElement, aid = a?.id, ss = a?.selectionStart;
-  $('#view').innerHTML = V[v](); etiquetar($('#view'), 'vc');
+  pintar(V[v]());
   if (aid && !$('#md').contains(a)) { const n = document.getElementById(aid); if (n && n !== a) { n.focus(); try { if (ss != null) n.setSelectionRange(ss, ss); } catch { } } }
   if (S.modal) renderModal();
   if (V[v].after) V[v].after();
@@ -412,7 +534,7 @@ function movTable(l) {
     esc(m.fondo) + (m.tipo === 'traspaso' ? ' → ' + esc(m.fondo_destino || m.fondo) : ''),
     `${esc(m.categoria || TIPOS[m.tipo])}<div class="small mut">${esc(m.glosa)}${m.persona ? ' · ' + esc(m.persona) : ''}</div>`,
     est(m.estado) + (cuenta(m) && ['ingreso', 'egreso'].includes(m.tipo) && !m.con_respaldo ? ' ' + tag(m.justificacion ? 'Justificado' : 'Sin comprobante', m.justificacion ? 't-gr' : 't-pe') : '') + (m.entrega_estado === 'por_confirmar' && cuenta(m) ? ' ' + tag('Entrega sin confirmar', 't-pe') : '') + (m.origen === 'importado' ? ' ' + tag('Importado', 't-gr') : ''),
-    `<span style="color:${sign(m) > 0 ? 'var(--ok)' : sign(m) < 0 ? 'var(--co2)' : 'inherit'};${m.estado === 'anulado' || m.estado === 'rechazado' ? 'text-decoration:line-through' : ''}">${m.tipo === 'traspaso' ? '⇄ ' + clp(m.monto) : sclp(sign(m))}</span>`] })), 'No hay movimientos.');
+    `<span style="color:${sign(m) > 0 ? 'var(--ok)' : sign(m) < 0 ? 'var(--alerta)' : 'inherit'};${m.estado === 'anulado' || m.estado === 'rechazado' ? 'text-decoration:line-through' : ''}">${m.tipo === 'traspaso' ? '⇄ ' + clp(m.monto) : sclp(sign(m))}</span>`] })), 'No hay movimientos.');
 }
 V.libro = () => {
   const f = S.f;
@@ -447,7 +569,7 @@ V.saldos = () => {
   ${asientos().some(a => a.cust == null) ? `<tr><td>Historia sin custodia</td>${act.map(f => `<td class="n">${sclp(saldo(a => a.fondo === f.id && a.cust == null, h))}</td>`).join('')}<td class="n">${sclp(saldo(a => a.cust == null, h))}</td></tr>` : ''}
   <tr><td><b>Total del fondo</b></td>${act.map(f => `<td class="n"><b>${cel(f.id, null)}</b></td>`).join('')}<td class="n"><b>${cel(null, null)}</b></td></tr></tbody></table></div>
   <h3>Arqueos</h3><p class="small mut">Una vez al mes dos personas cuentan el efectivo y anotan los saldos de las cuentas. La diferencia con el saldo calculado queda registrada.</p>
-  ${tbl(['Folio', 'Fecha', 'Custodia', '$Contado', '$Calculado', '$Diferencia', 'Personas', 'Estado'], S.arqueos.map(a => ({ cells: [fol('A', a.folio), fdate(a.fecha), esc(cname(a.custodia_id)), clp(a.contado), sclp(a.saldo_calculado), `<b style="color:${a.diferencia ? 'var(--co2)' : 'var(--ok)'}">${sclp(a.diferencia)}</b>`, esc(pname(a.persona1_id)) + (a.persona2_id ? ' y ' + esc(pname(a.persona2_id)) : ''),
+  ${tbl(['Folio', 'Fecha', 'Custodia', '$Contado', '$Calculado', '$Diferencia', 'Personas', 'Estado'], S.arqueos.map(a => ({ cells: [fol('A', a.folio), fdate(a.fecha), esc(cname(a.custodia_id)), clp(a.contado), sclp(a.saldo_calculado), `<b style="color:${a.diferencia ? 'var(--alerta)' : 'var(--ok)'}">${sclp(a.diferencia)}</b>`, esc(pname(a.persona1_id)) + (a.persona2_id ? ' y ' + esc(pname(a.persona2_id)) : ''),
     est(a.estado) + (a.estado === 'por_confirmar' && a.persona1_id !== me().id && has('tesorero', 'secretario', 'aprobador', 'revisor', 'contador') ? ` <button class="lnk" data-a="arqueo-ok" data-id="${esc(a.id)}">Confirmar como segunda persona</button>` : '') + (a.estado !== 'anulado' && has('tesorero', 'secretario') ? ` <button class="lnk" data-a="m" data-id="anular:arqueo:${esc(a.id)}">Anular</button>` : '')] })), 'Aún no hay arqueos.')}`;
 };
 
@@ -471,8 +593,8 @@ function anulRef(a) {
 V.cierre = () => {
   const p = S.cierreP, c = S.cierres.find(x => x.periodo === p), pend = S.pend[p];
   const bloq = pend ? pend.filter(x => !x.justificacion) : null;
-  return `<div class="row sp no-print"><h2>Cierre mensual</h2><input type="month" id="cp" data-cierrep="1" value="${esc(p)}" style="width:auto"></div>
-  <div class="only-print"><h2>${esc(S.cfg.iglesia || '')} · Cierre de tesorería</h2></div>
+  return `<div class="row sp no-print"><h2>Cierre mensual</h2><input type="month" id="cp" aria-label="Mes del cierre" data-cierrep="1" value="${esc(p)}" style="width:auto"></div>
+  <div class="only-print"><img src="marca/logo-horizontal-negro.png" alt="" width="180" height="58"><p class="h-imp">${esc(S.cfg.iglesia || '')} · Cierre de tesorería</p></div>
   <div class="card" style="margin-bottom:16px"><div class="row sp"><h3 style="margin:0">${fmes(p)}</h3>${c ? est(c.estado) + (c.publicado ? ' ' + tag('Publicado', 't-ok') : '') : tag('Abierto', 't-gr')}</div>
   ${c ? `<dl class="dl"><dt>Preparó</dt><dd>${esc(pname(c.preparado_por))} · ${fts(c.preparado_at)}</dd>${c.cerrado_por ? `<dt>Cerró</dt><dd>${esc(pname(c.cerrado_por))} · ${fts(c.cerrado_at)}</dd>` : ''}<dt>Sello</dt><dd><code class="sello">${esc(c.sello)}</code></dd></dl>` : ''}
   <div class="row no-print">
@@ -553,11 +675,12 @@ V.config = () => {
   const c = S.cfg;
   return `<h2>Configuración</h2>
   ${has('admin') ? `<div class="card"><h3 style="margin-top:0">Datos generales</h3><form data-f="config"><div class="f2"><div><label>Nombre de la iglesia</label><input name="iglesia" value="${esc(c.iglesia)}" required></div><div><label>RUT de la iglesia</label><input name="rut" value="${esc(c.rut || '')}"></div>
-  <div><label>Inicio del registro oficial</label><input type="date" name="fecha_inicio" value="${esc(c.fecha_inicio || '')}"></div><div><label>Días para registrar sin marca de tardío</label><input name="plazo" inputmode="numeric" value="${esc(c.plazo_registro_dias)}"></div>
-  <div><label>Egresos sin aprobación hasta</label><input name="tope" inputmode="numeric" value="${esc(c.tope_sin_aprobacion)}"></div><div><label>Días de gracia para el cierre</label><input name="gracia" inputmode="numeric" value="${esc(c.dias_gracia_cierre)}"></div>
-  <div><label>Dirección pública de la app</label><input name="url" value="${esc(c.url_publica || '')}" placeholder="https://..."></div></div>
+  <div><label>Inicio del registro oficial</label><input type="date" name="fecha_inicio" value="${esc(c.fecha_inicio || '')}"></div><div><label>Días para registrar sin marca de tardío</label><input name="plazo" type="number" min="0" max="90" step="1" required inputmode="numeric" value="${esc(c.plazo_registro_dias)}"></div>
+  <div><label>Egresos sin aprobación hasta</label><input name="tope" inputmode="numeric" value="${esc(c.tope_sin_aprobacion)}"></div><div><label>Días de gracia para el cierre</label><input name="gracia" type="number" min="0" max="60" step="1" required inputmode="numeric" value="${esc(c.dias_gracia_cierre)}"></div>
+  <div><label>Dirección pública de la app</label><input name="url" type="url" pattern="https://.+" title="La dirección debe empezar con https://" inputmode="url" autocapitalize="none" spellcheck="false" value="${esc(c.url_publica || '')}" placeholder="https://..."></div></div>
   <label class="chk"><input type="checkbox" name="mfa" ${c.exigir_2fa ? 'checked' : ''}> Exigir segundo factor a quien registra o aprueba</label>
-  <p class="small mut">Con tope 0, todo egreso necesita la aprobación de otra persona. Los topes por aprobador se fijan en su ficha. Estos valores los decide el directorio.</p><button>Guardar</button></form></div>` : ''}
+  <p class="small mut">Con tope 0, todo egreso necesita la aprobación de otra persona. Los topes por aprobador se fijan en su ficha. Estos valores los decide el directorio.</p><button>Guardar</button></form></div>
+  <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Revisión de seguridad</h3><p class="small mut">Lo que depende de la configuración de Supabase o de cada persona. Esta lista solo informa.</p><ul class="pasos" id="seg-box"><li class="mut">Revisando…</li></ul></div>` : ''}
   <div class="grid" style="margin-top:16px"><div class="card"><div class="row sp"><h3 style="margin:0">Custodias</h3><button class="sec" data-a="m" data-id="custodia">Agregar</button></div>${tbl(['Nombre', 'Tipo', 'Responsable', ''], S.custodias.map(x => ({ cells: [esc(x.nombre) + (x.activo ? '' : ' ' + tag('Inactiva', 't-gr')), esc(CUSTODIA_T[x.tipo]), esc(x.responsable_id ? pname(x.responsable_id) : ''), `<button class="lnk" data-a="m" data-id="custodia:${x.id}">Editar</button>`] })), 'Sin custodias.')}</div>
   <div class="card"><div class="row sp"><h3 style="margin:0">Fondos</h3>${has('admin') ? '<button class="sec" data-a="m" data-id="fondo">Agregar</button>' : ''}</div>${tbl(['Fondo', 'Secretario registra', ''], S.fondos.map(f => ({ cells: [esc(f.nombre) + (f.activo ? '' : ' ' + tag('Inactivo', 't-gr')), f.permite_secretario ? 'Sí' : 'No', has('admin') ? `<button class="lnk" data-a="m" data-id="fondo:${f.id}">Editar</button>` : ''] })))}</div></div>
   <div class="card" style="margin-top:16px"><div class="row sp"><h3 style="margin:0">Categorías</h3><button class="sec" data-a="m" data-id="categoria">Agregar</button></div>${tbl(['Tipo', 'Nombre', 'Marcas', ''], S.cats.filter(x => x.clave !== 'saldo_apertura').map(x => ({ cells: [TIPOS[x.tipo], esc(x.nombre) + (x.activo ? '' : ' ' + tag('Inactiva', 't-gr')), [x.entrega && tag('Entrega con destinatario', 't-pe'), x.posible_renta && tag('Posible renta', 't-pe')].filter(Boolean).join(' '), `<button class="lnk" data-a="m" data-id="categoria:${x.id}">Editar</button>`] })))}</div>
@@ -566,8 +689,57 @@ V.config = () => {
    <p class="small">${S.movs.filter(m => m.origen === 'apertura').length} saldos de apertura · ${S.movs.filter(m => m.origen === 'importado').length} movimientos importados</p></div>` : ''}`;
 };
 
+/* ----- balance anual (estatuto: art. 26 f y art. 30) ----- */
+// El balance general del año que el tesorero presenta en enero a la Comisión Revisora de Cuentas. Lo calcula la base (balance_anual).
+V.balance = () => {
+  const hoyA = +hoy().slice(0, 4), y = S.balAnio ||= hoyA - (hoy().slice(5, 7) === '01' ? 1 : 0), b = S.bal?.anio === y ? S.bal : null, d = b?.data;
+  const primero = +S.movs.reduce((m, x) => x.fecha < m ? x.fecha : m, hoy()).slice(0, 4), anios = []; for (let a = hoyA; a >= Math.max(2000, primero); a--) anios.push(a);
+  const terminados = y < hoyA ? 12 : +hoy().slice(5, 7) - 1, c = d?.control || {};
+  const li = (ok, t) => `<li><span class="${ok ? 'ok' : 'no'}">${ok ? 'Bien' : 'Revisar'}</span><span>${esc(t)}</span></li>`;
+  return `<div class="row sp no-print"><h2 style="margin:0">Balance anual</h2><div class="row"><label for="ba" style="margin:0">Año</label><select id="ba" data-balanio="1" style="width:auto">${opts(anios.map(a => [a, a]), y)}</select><button class="sec" data-a="imprimir">Imprimir o guardar PDF</button></div></div>
+  <p class="mut no-print">Para la Comisión Revisora de Cuentas y la asamblea anual. Se calcula desde los movimientos, igual que el cierre de cada mes.</p>
+  ${!d ? `<p class="mut" role="status">${b?.err ? esc(b.err) : 'Calculando…'}</p>` : `
+  <div class="only-print"><img src="marca/logo-horizontal-negro.png" alt="" width="180" height="58"><p class="h-imp">${esc(d.iglesia || '')}${d.rut ? ' · RUT ' + esc(d.rut) : ''} · Balance de tesorería ${d.anio}</p></div>
+  <p class="small mut">Del ${fdate(d.desde)} al ${fdate(d.hasta)} · calculado el ${fts(d.generado_at)}</p>
+  <div class="grid">${d.fondos.map(f => `<div class="card"><h3 style="margin-top:0">${esc(f.fondo)}</h3><dl class="dl"><dt>Saldo inicial</dt><dd>${sclp(f.inicial)}</dd><dt>Entradas</dt><dd style="color:var(--ok)">+${clp(f.entradas)}</dd><dt>Salidas</dt><dd style="color:var(--alerta)">−${clp(f.salidas)}</dd><dt>Saldo final</dt><dd class="tot">${sclp(f.final)}</dd></dl>
+    ${f.conceptos.length ? tbl(['Concepto', '$Registros', '$Total'], f.conceptos.map(x => ({ cells: [esc(x.concepto), x.registros, `<span style="color:${x.total < 0 ? 'var(--alerta)' : 'var(--ok)'}">${sclp(x.total)}</span>`] }))) : '<p class="small mut">Sin movimientos en el año.</p>'}</div>`).join('')}</div>
+  <h3>Dónde está el dinero al cierre</h3>${tbl(['Custodia', 'Tipo', '$Saldo'], d.custodias.map(x => ({ cells: [esc(x.custodia), esc(CUSTODIA_T[x.tipo] || x.tipo), sclp(x.final)] })), 'No hay custodias registradas.')}
+  ${d.obligaciones.length ? `<h3>Deudas</h3>${tbl(['Obligación', '$Monto original', '$Pagado en el año', '$Saldo actual'], d.obligaciones.map(o => ({ cells: [esc(o.nombre), clp(o.monto), clp(o.pagado_en_el_anio), clp(o.saldo)] })))}` : ''}
+  <h3>Control del año</h3><ul class="pasos">${li(c.meses_cerrados >= terminados, `${c.meses_cerrados} de ${terminados} meses terminados están cerrados`)}${li(!c.sin_comprobante, `${c.sin_comprobante} movimiento(s) sin comprobante, de ${c.movimientos}`)}${li(!c.por_aprobar, `${c.por_aprobar} movimiento(s) por aprobar`)}${li(!c.observaciones_abiertas, `${c.observaciones_abiertas} observación(es) de la comisión sin aclarar`)}<li><span class="mut">Dato</span><span>${c.anulados} movimiento(s) anulados en el año (no suman)</span></li></ul>
+  <div class="only-print firmas"><div>Tesorero</div><div>Comisión Revisora de Cuentas</div><div>Comisión Revisora de Cuentas</div></div>`}`;
+};
+V.balance.after = async () => {
+  const y = S.balAnio; if (S.bal?.anio === y) return; const b = S.bal = { anio: y };
+  try { b.data = await rpc('balance_anual', { p_anio: y }); } catch (e) { b.err = errMsg(e); }
+  if (S.bal === b && view() === 'balance') draw();
+};
+
+// S17: lo que depende de la configuración de Supabase o de cada persona, y que la base no puede imponer por sí sola. Solo informa.
+async function revisarSeguridad() {
+  if (S.seg && Date.now() - S.seg.at < 300000) return S.seg;
+  const r = { at: Date.now(), registro: null, mfa: null };
+  try { const x = await fetch(SUPABASE_URL + '/auth/v1/settings', { headers: { apikey: SUPABASE_ANON_KEY }, cache: 'no-store' }); if (x.ok) { const j = await x.json(); if (typeof j.disable_signup === 'boolean') r.registro = j.disable_signup ? 'cerrado' : 'abierto'; } } catch { }
+  try { const { data } = await sb.auth.mfa.listFactors(); r.mfa = (data?.totp || []).some(f => f.status === 'verified'); } catch { }
+  return (S.seg = r);
+}
+V.config.after = async () => {
+  const box = $('#seg-box'); if (!box || box.dataset.ok) return; box.dataset.ok = 1;
+  const r = await revisarSeguridad(); if (!document.contains(box)) return;
+  const li = (ok, t, d, rotulo) => `<li><span class="${ok === true ? 'ok' : ok === false ? 'no' : 'mut'}">${rotulo || (ok === true ? 'Bien' : ok === false ? 'Revisar' : 'Sin dato')}</span><span>${esc(t)}${d ? `<br><span class="small mut">${esc(d)}</span>` : ''}</span></li>`;
+  const sinUsuario = S.personas.filter(p => p.activo && p.roles.length && !p.user_id).length;
+  box.innerHTML = [
+    li(r.registro === 'cerrado' ? true : r.registro === 'abierto' ? false : null, 'Registro público de usuarios: ' + (r.registro === 'cerrado' ? 'desactivado' : r.registro === 'abierto' ? 'abierto' : 'no se pudo consultar'),
+      r.registro === 'abierto' ? 'Cualquiera puede crear una cuenta, incluso con el correo de alguien que aún no entra. Desactívalo en Supabase: Authentication → Sign In / Providers → «Allow new users to sign up».' : r.registro ? '' : 'Revísalo en Supabase: Authentication → Sign In / Providers. Debe estar desactivado.'),
+    li(!!S.cfg.exigir_2fa, 'Segundo factor exigido a quien registra o aprueba', S.cfg.exigir_2fa ? '' : 'Márcalo en Datos generales cuando todas esas personas lo tengan activo.'),
+    li(r.mfa, 'Tu propio segundo factor', r.mfa === false ? 'Actívalo en Mi cuenta.' : ''),
+    li(!sinUsuario, sinUsuario ? `${sinUsuario} persona(s) con rol todavía no entran por primera vez` : 'Todas las personas con rol ya entraron con su usuario', sinUsuario ? 'La cuenta se vincula por el correo en el primer ingreso. Crea sus usuarios en Supabase y pídeles entrar pronto.' : ''),
+    li(!S.esquemaAtras, S.esquemaAtras ? 'La base de datos está en una versión anterior a la app' : 'La base de datos está en la versión que la app necesita', S.esquemaAtras ? 'Vuelve a ejecutar supabase/schema.sql en el editor SQL de Supabase.' : ''),
+    li(null, `La sesión se cierra sola tras ${INACTIVIDAD_MIN} minutos sin uso`, '', 'Dato')
+  ].join('');
+};
+
 /* ----- mi cuenta ----- */
-V.cuenta = () => `<h2>Mi cuenta</h2><div class="grid"><div class="card"><h3 style="margin-top:0">Contraseña</h3><form data-f="newpass"><label for="np2">Contraseña nueva (mínimo 10 caracteres)</label><input id="np2" name="p" type="password" minlength="10" required autocomplete="new-password"><button style="margin-top:12px">Cambiar contraseña</button></form></div>
+V.cuenta = () => `<h2>Mi cuenta</h2><div class="grid"><div class="card"><h3 style="margin-top:0">Contraseña</h3><form data-f="newpass"><label for="np2">Contraseña nueva</label><input id="np2" name="p" type="password" minlength="10" maxlength="72" required autocomplete="new-password" aria-describedby="np2-ay"><p class="small mut" id="np2-ay">Al menos 10 caracteres. Una frase de varias palabras es más segura y más fácil de recordar.</p><button style="margin-top:12px">Cambiar contraseña</button></form></div>
   <div class="card"><h3 style="margin-top:0">Segundo factor</h3><div id="mfa-box"><p class="mut">Cargando…</p></div></div></div>`;
 V.cuenta.after = async () => {
   const box = $('#mfa-box'); if (!box || box.dataset.ok) return; box.dataset.ok = 1;
@@ -708,8 +880,8 @@ MODALS['recibo'] = (id, m) => {
   const p = S.personas.find(x => x.id === r.persona_id), url = verUrl(r.codigo), anP = S.anuls.find(a => a.entidad === 'recibo' && a.registro === r.id && a.estado === 'solicitada');
   const texto = `${S.cfg.iglesia}: recibo ${fol('R', r.folio)} por ${clp(r.monto)} (${r.clase === 'cuota' ? 'cuota ' + fmes(r.periodo_cuota) : 'aporte'}) del ${fdate(r.fecha)}. Verifícalo en ${url}`;
   const tel = (p?.telefono || '').replace(/\D/g, ''), wa = tel ? `https://wa.me/${tel.length === 9 ? '56' + tel : tel}?text=${encodeURIComponent(texto)}` : `https://wa.me/?text=${encodeURIComponent(texto)}`;
-  return `<div class="recibo"><div class="row sp"><h2 style="margin:0">Recibo ${fol('R', r.folio)}</h2>${est(r.estado || 'vigente')}</div><p class="mut">${esc(S.cfg.iglesia)}${S.cfg.rut ? ' · RUT ' + esc(S.cfg.rut) : ''} · Fondo compra del templo</p>
-  <dl class="dl"><dt>Recibí de</dt><dd><b>${esc(p?.nombre || '')}</b></dd><dt>Concepto</dt><dd>${r.clase === 'cuota' ? 'Cuota ' + esc(fmes(r.periodo_cuota)) : 'Aporte voluntario'}</dd><dt>Monto</dt><dd class="tot">${clp(r.monto)}</dd><dt>Medio</dt><dd>${esc(MEDIOS[r.medio])}</dd><dt>Fecha</dt><dd>${fdate(r.fecha)}</dd>
+  return `<div class="recibo"><img class="only-print" src="marca/logo-horizontal-negro.png" alt="" width="180" height="58"><div class="row sp"><h2 style="margin:0">Recibo ${fol('R', r.folio)}</h2>${est(r.estado || 'vigente')}</div><p class="mut">${esc(S.cfg.iglesia)}${S.cfg.rut ? ' · RUT ' + esc(S.cfg.rut) : ''} · Fondo compra del templo</p>
+  <dl class="dl"><dt>Recibí de</dt><dd><b>${esc(p?.nombre || '')}</b></dd><dt>Concepto</dt><dd>${r.clase === 'cuota' ? 'Cuota ' + esc(fmes(r.periodo_cuota)) : 'Aporte voluntario'}</dd><dt>Monto</dt><dd class="tot">${clp(r.monto)}</dd><dt>Son</dt><dd>${esc(montoEnPalabras(r.monto))}</dd><dt>Medio</dt><dd>${esc(MEDIOS[r.medio])}</dd><dt>Fecha</dt><dd>${fdate(r.fecha)}</dd>
   <dt>Recibió</dt><dd>${esc(pname(r.receptor_id))}</dd><dt>Registrado</dt><dd>${fts(r.registrado_at)}</dd><dt>Código</dt><dd><code>${esc(r.codigo)}</code></dd><dt>Verificar</dt><dd class="small">${esc(url)}</dd></dl></div>
   ${r.id ? `<h3 class="no-print">Comprobante</h3><div class="no-print">${atts(adjDe('recibo', r.id))}</div>` : ''}
   <div class="row no-print" style="margin-top:12px"><a class="btn" href="${esc(wa)}" target="_blank" rel="noopener" data-enviado="${esc(r.id || '')}">Enviar por WhatsApp</a>${p?.email ? `<a class="btn sec" href="mailto:${esc(p.email)}?subject=${encodeURIComponent('Recibo ' + fol('R', r.folio))}&body=${encodeURIComponent(texto)}" data-enviado="${esc(r.id || '')}">Enviar por correo</a>` : ''}<button class="sec" data-a="imprimir">Imprimir</button>
@@ -810,7 +982,7 @@ MODALS['cerrar-historia'] = (_, m) => {
 };
 MODALS['cartola-imp'] = (_, m) => { m.form = true; return `<h2>Importar cartola</h2><form data-f="cartola"><label>Cuenta</label>${sel('custodia', custOpts(['cuenta_iglesia', 'cuenta_personal']), '', 'Elige…', true)}<label>Archivo del banco (CSV o Excel)</label><input type="file" name="f" accept=".csv,.xlsx,.xls,text/csv" required><button style="margin-top:10px">Importar</button></form>`; };
 MODALS['ignorar'] = (id, m) => { m.form = true; return `<h2>Ignorar línea</h2><form data-f="ignorar" data-id="${esc(id)}"><label>Motivo</label><input name="nota" required minlength="5"><button style="margin-top:10px">Ignorar</button></form>`; };
-MODALS['mfa'] = (_, m) => { m.form = true; return `<h2>Activar segundo factor</h2><p>Escanea el código con tu aplicación de autenticación y escribe el código de 6 dígitos que muestra.</p>${m.qr ? `<img src="${esc(m.qr)}" alt="Código QR para la aplicación" style="width:200px;height:200px;background:#fff;border-radius:8px">` : ''}${m.secret ? `<p class="small">Clave manual: <code>${esc(m.secret)}</code></p>` : ''}<form data-f="mfa-enroll"><label>Código</label><input name="c" inputmode="numeric" pattern="\\d{6}" required><button style="margin-top:10px">Verificar y activar</button></form>`; };
+MODALS['mfa'] = (_, m) => { m.form = true; return `<h2>Activar segundo factor</h2><p>Escanea el código con tu aplicación de autenticación y escribe el código de 6 dígitos que muestra.</p>${m.qr ? `<img src="${esc(m.qr)}" alt="Código QR para la aplicación" style="width:200px;height:200px;background:#fff;border-radius:8px">` : ''}${m.secret ? `<p class="small">Clave manual: <code>${esc(m.secret)}</code></p>` : ''}<form data-f="mfa-enroll"><label>Código</label><input name="c" inputmode="numeric" pattern="\\d{6}" maxlength="6" title="Escribe los 6 dígitos del código." required><button style="margin-top:10px">Verificar y activar</button></form>`; };
 
 /* ---------- firma en pantalla ---------- */
 function iniciarFirma() {
@@ -832,7 +1004,9 @@ function rehacerModal(cambios) { const vals = Object.fromEntries(new FormData($(
 
 /* =========================== acciones =========================== */
 const A = {};
-A.close = closeM;
+A.close = pedirCierre;
+A['toast-x'] = cerrarToast;
+A.seguir = () => marcar();
 A.m = arg => { const i = arg.indexOf(':'); const k = i < 0 ? arg : arg.slice(0, i), id = i < 0 ? null : arg.slice(i + 1); openM({ k, id }); };
 A.authmode = id => { S.authMode = id; draw(); };
 A.recargar = () => refresh();
@@ -923,7 +1097,7 @@ A['exportar-adj'] = async () => {
       const parte = lista.slice(i, i + 50), { data } = await sb.storage.from('respaldos').createSignedUrls(parte.map(a => a.path), 600);
       for (const [j, d] of (data || []).entries()) { if (!d?.signedUrl) continue; const r = await fetch(d.signedUrl); files[parte[j].path] = new Uint8Array(await r.arrayBuffer()); }
     }
-    files['indice.csv'] = new TextEncoder().encode('path;entidad;entidad_id;tipo_doc;numero;emisor;fecha_doc;sha256;subido_at\n' + lista.map(a => [a.path, a.entidad, a.entidad_id, a.tipo_doc, a.numero, a.emisor, a.fecha_doc, a.sha256, a.subido_at].map(x => String(x ?? '').replace(/;/g, ',')).join(';')).join('\n'));
+    files['indice.csv'] = new TextEncoder().encode('path;entidad;entidad_id;tipo_doc;numero;emisor;fecha_doc;sha256;subido_at\n' + lista.map(a => [a.path, a.entidad, a.entidad_id, a.tipo_doc, a.numero, a.emisor, a.fecha_doc, a.sha256, a.subido_at].map(celdaCsv).join(';')).join('\n'));
     bajar(zipSync(files), `tesoreria-adjuntos-${hoy()}.zip`, 'application/zip');
   } catch (e) { toast(errMsg(e), true); }
 };
@@ -937,6 +1111,10 @@ function csvRows(text) { const first = text.split(/\r?\n/).find(l => l.trim()) |
   for (let i = 0; i < text.length; i++) { const c = text[i]; if (q) { if (c === '"' && text[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; } else if (c === '"') q = true; else if (c === sep) { row.push(cur); cur = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; } else cur += c; }
   if (cur || row.length) { row.push(cur); rows.push(row); } return rows.filter(r => r.some(x => String(x).trim())); }
 async function leerArchivo(file) {
+  // S19: solo planillas propias y de tamaño razonable (la librería de Excel tiene avisos de seguridad al leer archivos armados para dañar)
+  if (!file) throw new Aviso('Elige un archivo.');
+  if (!/\.(xlsx|xls|csv|txt)$/i.test(file.name)) throw new Aviso('El archivo debe ser Excel (.xlsx) o CSV.');
+  if (file.size > 5 * 1024 * 1024) throw new Aviso('El archivo supera 5 MB. Divide la planilla o expórtala como CSV.');
   if (/\.xlsx?$/i.test(file.name)) { await cargarXLSX(); const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true }); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); }
   const buf = await file.arrayBuffer(); let text = new TextDecoder('utf-8').decode(buf); if (text.includes('�')) text = new TextDecoder('windows-1252').decode(buf); return csvRows(text);
 }
@@ -959,9 +1137,9 @@ const F = {};
 const fv = f => Object.fromEntries(new FormData(f));
 F.auth = async (f, mode) => {
   const v = fv(f);
-  if (mode === 'reset') { const { error } = await sb.auth.resetPasswordForEmail(v.e, { redirectTo: location.origin + location.pathname }); toast(error ? errMsg(error) : 'Si el correo existe, te llegará un enlace.', !!error); return; }
-  const { error } = await sb.auth.signInWithPassword({ email: v.e, password: v.p }); if (error) return toast(/Invalid/i.test(error.message) ? 'Correo o contraseña incorrectos.' : errMsg(error), true);
-  await revisarMfa();
+  if (mode === 'reset') { const { error } = await sb.auth.resetPasswordForEmail(emailNormalizar(v.e), { redirectTo: location.origin + location.pathname }); toast(error ? errMsg(error) : 'Si el correo existe, te llegará un enlace.', !!error); return; }
+  const { error } = await sb.auth.signInWithPassword({ email: emailNormalizar(v.e), password: v.p }); if (error) { toast(errMsg(error), true); f.elements.p?.select?.(); return; }
+  S.avisoSalida = null; await revisarMfa();
 };
 F.mfa = async f => {
   const { data } = await sb.auth.mfa.listFactors(); const fac = (data?.totp || []).find(x => x.status === 'verified');
@@ -1053,11 +1231,37 @@ F.ignorar = async f => { const ok = await run(() => rpc('ignorar_linea', { p_lin
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', e => {
-  if (e.target.id === 'ov') { closeM(); return; }
+  if (e.target.id === 'ov') { pedirCierre(); return; }
+  if (e.target.closest('.skip')) { e.preventDefault(); $('#view').focus(); $('#view').scrollIntoView(); return; }   // sin cambiar la dirección: el # es la pantalla
   const env = e.target.closest('[data-enviado]'); if (env && env.dataset.enviado) rpc('marcar_recibo_enviado', { p_id: env.dataset.enviado }).catch(() => { });
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; e.preventDefault(); A[b.dataset.a]?.(b.dataset.id, b);
 });
-document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; F[f.dataset.f]?.(f, f.dataset.f === 'auth' ? f.dataset.id : e); });
+document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; if (!validarFormulario(f)) return; F[f.dataset.f]?.(f, f.dataset.f === 'auth' ? f.dataset.id : e); });
+// Montos con punto de miles mientras se escriben; un error marcado se borra apenas se corrige.
+document.addEventListener('input', e => {
+  const t = e.target; if (!t?.dataset) return;
+  if (S.modal && $('#md').contains(t)) S.modal.sucio = true;
+  if (t.dataset.v?.startsWith('monto')) {
+    // Una coma es un decimal: no se reordena nada, para que la persona vea exactamente lo que escribió y lo corrija.
+    // (Antes los dígitos de después de la coma se pegaban al monto: «1250000,50» pasaba a ser 125 millones.)
+    if (t.value.includes(',') || (/^insertFrom/.test(e.inputType || '') && /\.\d{1,2}$/.test(t.value.trim()))) { errorDeCampo(t, 'El monto va en pesos, sin decimales. Borra la coma y lo que sigue.'); enPalabras(t); return; }
+    const der = t.value.slice(t.selectionStart ?? t.value.length).replace(/\D/g, '').length, d = t.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+    t.value = d ? montoFormatear(d) : '';
+    let i = t.value.length, c = 0; while (i > 0 && c < der) { if (/\d/.test(t.value[i - 1])) c++; i--; }
+    try { t.setSelectionRange(i, i); } catch { }
+    enPalabras(t);
+  }
+  if (t.getAttribute('aria-invalid') === 'true') errorDeCampo(t, revisarCampo(t));
+});
+// Al salir de un campo: el RUT, el correo y el teléfono quedan en su formato, y si algo no calza se avisa ahí mismo.
+document.addEventListener('focusout', e => {
+  const t = e.target; if (!t?.dataset || !t.form || !t.name) return;
+  const k = t.dataset.v, v = String(t.value || '').trim();
+  if (k === 'rut' && rutValido(v)) t.value = rutMostrar(v);
+  if (k === 'email' && v) t.value = emailNormalizar(v);
+  if (k === 'telefono' && telefonoValido(v)) t.value = telefonoMostrar(v);
+  if ((v && k) || t.getAttribute('aria-invalid') === 'true') errorDeCampo(t, revisarCampo(t));
+});
 document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset.pfil) return; const s = t.form?.elements[t.dataset.pfil]; if (!s) return;
   const q = t.value.trim().toLowerCase(), vis = [...s.options].filter(o => { const ok = !o.value || !q || o.text.toLowerCase().includes(q); o.hidden = !ok; return ok && o.value; });
@@ -1069,15 +1273,61 @@ document.addEventListener('change', e => {
   if (t.dataset.flt && t.tagName === 'SELECT') { S.f[t.dataset.flt] = t.value; S.f.lim = 100; draw(); }
   if (t.dataset.saldof) { S.saldoF = t.value || hoy(); draw(); }
   if (t.dataset.cierrep && t.value) { S.cierreP = t.value; draw(); }
+  if (t.dataset.balanio && t.value) { S.balAnio = +t.value; draw(); }
   if (t.dataset.dyn && S.modal) { const k = t.dataset.dyn, val = t.type === 'checkbox' ? t.checked : t.value; rehacerModal({ [k]: k === 'fondo' ? +val : val, ...(k === 'persona' ? { clase: undefined, compromiso: undefined } : {}) }); }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.modal) closeM(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (S.modal) pedirCierre(); else cerrarToast(); return; }
+  if (e.key !== 'Tab' || !S.modal) return;   // D14: el tabulador da la vuelta dentro del diálogo
+  const f = [...$('#md').querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])')].filter(x => x.getClientRects().length);
+  if (!f.length) { e.preventDefault(); return; }
+  const i = f.indexOf(document.activeElement);
+  if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+  else if (!e.shiftKey && (i === f.length - 1 || i === -1)) { e.preventDefault(); f[0].focus(); }
+});
 addEventListener('hashchange', () => { const r = rutaPublica(); if (r) { cargarPublica(r); return; } if (S.pub) { S.pub = null; } closeM(); draw(); scrollTo(0, 0); });
 $('#salir').addEventListener('click', async () => {
   const n = cola().length + rechazados().length;
   if (n && !confirm(`Hay ${n} registro(s) guardados en este teléfono que no se han registrado. Si sales, se borran del teléfono. ¿Salir igual?`)) return;
   borrarCopiaLocal(); await sb.auth.signOut();
 });
+
+/* ---------- robustez: errores inesperados, inactividad y versión de la base ---------- */
+// Un error que nadie atajó no deja la pantalla muda: se muestra en español y el detalle queda en la consola.
+addEventListener('unhandledrejection', e => { console.error('[tesorería] error sin atender', e.reason); toast(errMsg(e.reason), true); });
+addEventListener('error', e => { if (!e.filename || !e.filename.startsWith(location.origin)) return; console.error('[tesorería]', e.message, e.filename, e.lineno); toast('Ocurrió un problema inesperado. Recarga la página y, si se repite, avisa al administrador.', true); });
+
+// S16: la sesión se cierra sola tras INACTIVIDAD_MIN minutos sin uso (un teléfono o un computador que quedó abierto). Avisa dos minutos antes.
+// La actividad se comparte entre pestañas. Lo guardado sin señal no se borra: se envía cuando su dueño vuelve a entrar.
+const AK = 'tes-actividad';
+let actividad = Date.now(), anotada = 0, avisoInactividad = false;
+function marcar() {
+  const t = Date.now(); actividad = t;
+  if (t - anotada > 15000) { anotada = t; try { localStorage.setItem(AK, String(t)); } catch { } }
+  if (avisoInactividad) { avisoInactividad = false; draw(); }
+}
+['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(ev => addEventListener(ev, marcar, { capture: true, passive: true }));
+function ultimaActividad() { let otra = 0; try { otra = Number(localStorage.getItem(AK)) || 0; } catch { } return Math.max(actividad, otra); }
+async function cerrarPorInactividad() {
+  try { localStorage.removeItem(CK); } catch { }
+  avisoInactividad = false; S.avisoSalida = `La sesión se cerró porque pasaron ${INACTIVIDAD_MIN} minutos sin uso. Vuelve a entrar para seguir.`;
+  closeM(); try { await sb.auth.signOut(); } catch { }
+}
+function revisarInactividad() {
+  if (!S.session) return;
+  const quieto = Date.now() - ultimaActividad();
+  if (quieto >= INACTIVIDAD_MIN * 60000) cerrarPorInactividad();
+  else if (quieto >= (INACTIVIDAD_MIN - 2) * 60000 && !avisoInactividad) { avisoInactividad = true; draw(); }
+}
+setInterval(revisarInactividad, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarInactividad(); });
+
+// Si la base quedó en una versión anterior a la que esta app necesita, el administrador ve qué hacer. La app sigue funcionando.
+async function revisarEsquema() {
+  if (!has('admin', 'tesorero')) return;
+  let v = 0; try { v = Number(await rpc('version_esquema', {})) || 0; } catch (e) { if (esRed(e)) return; }
+  const atras = v < ESQUEMA_MINIMO; if (atras !== !!S.esquemaAtras) { S.esquemaAtras = atras; draw(); }
+}
 
 /* ---------- sesión ---------- */
 async function revisarMfa() {
@@ -1094,7 +1344,7 @@ sb.auth.onAuthStateChange((ev, session) => {
   if (!session) { Object.assign(S, { loaded: false, personas: [], mfa: null }); draw(); return; }
   setTimeout(async () => {
     try { const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel(); if (data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2') { S.mfa = 'verificar'; draw(); return; } } catch { }
-    try { await rpc('vincular_usuario'); } catch { } await refresh();
+    try { await rpc('vincular_usuario'); } catch { } actividad = Date.now(); await refresh(); revisarEsquema();
   }, 0);
 });
 const rp = rutaPublica(); if (rp) cargarPublica(rp);
