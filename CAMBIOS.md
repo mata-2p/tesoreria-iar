@@ -1,0 +1,121 @@
+# Cambios
+
+## Diciembre de 2026 · nombres por partes, teléfono con país, deudas y metas
+
+Versión del esquema: `20261215`. Para actualizar, sigue [la guía](docs/puesta-en-marcha.md#5-actualizar-a-una-versión-nueva): primero `supabase/schema.sql`, después la app. La app publicada antes de este cambio sigue funcionando con la base nueva.
+
+### Personas
+
+- Una persona se guarda con **nombres, apellido paterno y apellido materno** (este último opcional). El nombre completo se sigue armando solo y es el que muestran las listas y los recibos. Una empresa o entidad lleva un solo nombre.
+- Las fichas anteriores no se separan solas, para no adivinar: al editarlas, la app propone la separación y quien edita la confirma.
+- Al salir del campo, «JUAN PÉREZ» o «juan pérez» quedan como «Juan Pérez». Se aceptan guiones, apóstrofes y nombres de dos letras.
+- **Teléfono con país:** se elige el país y se escribe el número sin el código. La app tolera el 0 de más, el código repetido o un número completo pegado, y lo guarda siempre en formato internacional.
+- **Correo con ayuda:** mientras se escribe, el navegador ofrece completar el dominio (gmail, hotmail, outlook…). Si el dominio parece mal escrito («gmial.com», «hotmail.con»), se propone la corrección con un toque. Nunca se cambia solo.
+- La lista de personas busca sin depender de las tildes, también por teléfono, y se puede ordenar por apellido.
+- El formulario va en grupos (quién es, contacto, consentimiento) y pliega los datos opcionales.
+
+### Deudas y metas
+
+- «Obligaciones» pasa a llamarse **Deudas**. Cada deuda muestra primero cuánto falta y cuál es la próxima cuota; los datos y el calendario completo quedan plegados.
+- Una deuda sin calendario de cuotas ahora acepta **abonos directos** desde la app (antes solo se podía pagar contra una cuota).
+- Pantalla **Metas**: cuánto se ha pagado de una deuda o cuánto se ha reunido en un fondo, y cuánto falta.
+  - El avance lo calcula la base en cada consulta desde los movimientos **vigentes** (aprobados y no anulados). Nadie lo escribe a mano.
+  - Lo que espera aprobación se muestra aparte, con la barra rayada, y no suma hasta que se aprueba.
+  - Quien mira elige verlo en **porcentaje o en monto**.
+  - Tesorería decide quién ve cada meta: solo tesorería, también los miembros con usuario, o cualquiera con el enlace. Y si los demás ven montos o solo el porcentaje.
+  - La pantalla se actualiza sola cada 15 segundos mientras está a la vista, y avisa el cambio a quien usa lector de pantalla.
+  - Página pública `#avance`, sin usuario, para proyectar en una reunión. Solo muestra las metas marcadas como públicas; nunca al acreedor ni a personas.
+- Inicio muestra las metas y avisa cuando el cierre de un mes está atrasado según los días que fijó el directorio (antes ese valor se guardaba y no se usaba).
+
+### Legibilidad
+
+- Los textos largos de cada pantalla pasan a una frase que dice para qué sirve, con el detalle plegado en «Cómo funciona».
+- Ningún párrafo pasa de unas 70 letras por línea.
+- Las ayudas van debajo de su campo y quedan unidas a él para el lector de pantalla. El asterisco de «obligatorio» se explica en cada formulario.
+- Los formularios largos (persona, movimiento, deuda, configuración, meta) van en grupos con título.
+- Cada botón dice lo que hace («Guardar ficha», «Registrar pago», «Guardar configuración»).
+- En la revisión de seguridad y en el control del año, la etiqueta ya no se monta sobre el texto en el teléfono.
+
+### Base de datos
+
+- Columnas `nombres`, `apellido_paterno` y `apellido_materno` en `personas`, con una regla que impide que no calcen con el nombre completo.
+- Tabla `metas` y funciones `guardar_meta`, `avance_metas` y `metas_publicas`. Las metas quedan en la bitácora y no se borran: se archivan.
+- `verificar_integridad()` ya no toma por alteración una columna agregada después y todavía vacía. En cuanto alguien la llena por fuera del sistema, lo detecta.
+- 8 límites más de largo, monto y fecha (65 en total).
+- **Permisos al mínimo.** Supabase entrega por defecto todos los permisos sobre lo que se crea en `public`. El esquema ya cerraba la escritura en las tablas; ahora también quita lo que sobraba: sin sesión no queda ningún permiso sobre tablas, vistas ni secuencias, y con sesión solo se pueden leer tablas y vistas. No se podía aprovechar desde la app, pero sobraba.
+- Las pruebas de la base parten de esos mismos permisos por defecto (`tests/supabase-stub.sql`), así una tabla o función nueva que quede abierta hace fallar la prueba.
+
+### Estándares de la web
+
+Ver [docs/estandares.md](docs/estandares.md). Lo nuevo: campo de búsqueda con su rol, barra de progreso nativa, fechas con `<time>`, compartir con la hoja del teléfono, tablas anchas que se deslizan con el teclado, colores forzados y «más contraste», `autocomplete` correcto (el navegador ya no rellena la ficha de otra persona con los datos de quien usa la app) y `security.txt` opcional.
+
+### Pruebas
+
+- Base de datos: de 167 a 233 reglas verificadas (`tests/metas-y-nombres.sql` y tres reglas de permisos en `tests/endurecimiento.sql`).
+- Validaciones: de 14 a 21 pruebas (nombres, correo, teléfono por país).
+- Pantallas por rol: de 49 a 86 comprobaciones.
+- Navegador real (`tests/navegador/`): accesibilidad con axe-core, desbordes e interacción con teclado y toque.
+- Antes de publicar se comprobó que actualizar una base instalada deja el mismo esquema que una instalación limpia, y que la app anterior funciona con la base nueva.
+
+## Diciembre de 2026 · robustez, accesibilidad e identidad
+
+Versión del esquema: `20261214`. Para actualizar, sigue [la guía](docs/puesta-en-marcha.md#5-actualizar-a-una-versión-nueva): primero `supabase/schema.sql`, después la app.
+
+### Base de datos
+
+- Todas las funciones fijan su `search_path` (faltaban cinco).
+- Las funciones internas (`_actor`, `_exigir`, `_hoy`, `_familia`, `_vinculado`, `_mes_cerrado`, `_exigir_periodo`, `_saldo_obligacion`) ya no se pueden llamar directamente desde la app.
+- Las políticas de lectura evalúan el rol una vez por consulta y no una vez por fila. Con 805 movimientos, leer el libro bajó de 3,8 ms a 0,2 ms y la bitácora de 5,0 ms a 0,3 ms.
+- Índices para las claves foráneas que se usan al filtrar o unir.
+- Límites de largo en 39 columnas de texto, tope de monto en 10 columnas y rango de fecha en 8, como última barrera.
+- Correo y teléfono se validan y se guardan en un solo formato; el nombre se guarda sin espacios dobles; la dirección pública exige `https`.
+- El enlace para confirmar una entrega vence a los 30 días.
+- Solo personas habilitadas dejan su ingreso en la bitácora, una vez por minuto.
+- La importación de historia rechaza, fila por fila, fechas anteriores al año 2000, montos de más de 11 cifras y textos demasiado largos.
+- `balance_anual(año)`: balance general del año por fondo, para la Comisión Revisora (estatuto, arts. 26 y 30).
+- `version_esquema()`: la app avisa al administrador si la base quedó en una versión anterior.
+
+### App
+
+- Validación en español junto a cada campo, sin depender del idioma del navegador: RUT con dígito verificador, correo, teléfono, fechas y montos. El foco va al primer campo por corregir.
+- Los montos se separan en miles mientras se escriben y se muestran en palabras; un monto con decimales se rechaza (antes «1.500,50» se leía como 150.050).
+- Todo error del servidor llega en español y dice qué hacer. El detalle técnico queda en la consola.
+- La sesión se cierra tras 30 minutos sin uso, con aviso dos minutos antes. Lo guardado sin señal se conserva.
+- Lo guardado sin señal lleva el usuario que lo anotó: otra persona en el mismo teléfono no lo registra a su nombre.
+- Cerrar un diálogo por accidente ya no descarta sin preguntar lo que estaba escrito.
+- Pantalla **Balance anual** (Control), imprimible, con líneas de firma.
+- **Revisión de seguridad** en Configuración: registro público de usuarios, segundo factor, cuentas sin primer ingreso y versión de la base.
+- Los recibos muestran el monto en palabras y, al imprimir, el logo.
+- Al importar, solo se aceptan planillas Excel o CSV de hasta 5 MB.
+- El índice CSV de adjuntos neutraliza las celdas que una planilla ejecutaría como fórmula.
+
+### Accesibilidad (WCAG 2.2 AA)
+
+- Cada pantalla tiene un título principal y los niveles de encabezado no se saltan.
+- Las filas que abren un detalle se alcanzan y se activan con el teclado.
+- En los diálogos el foco queda dentro, vuelve a su origen al cerrar y el fondo queda inerte.
+- Los errores se anuncian como alerta y no desaparecen solos; los campos obligatorios están marcados.
+- Enlace «Saltar al contenido»; todos los campos y encabezados de tabla tienen nombre.
+- El borde de los campos y el marco de foco alcanzan contraste 3:1.
+- Medición con axe-core en todas las pantallas y diálogos de seis roles: de 140 elementos con problemas a 0.
+
+### Diseño e identidad
+
+- Logo oficial en el encabezado, la pantalla de ingreso, los íconos y los impresos.
+- Paleta «azul profundo» definida en variables, con modo oscuro, y una prueba que comprueba su contraste.
+- Fuente Inter servida desde el propio sitio (antes se pedía a Google).
+- En el teléfono caben las cinco secciones del menú sin desplazar y las pestañas de cada sección se ven todas.
+- Revisado sin desbordes en 320, 360, 390, 768, 1024 y 1280 px.
+- Los colores ya no dependen de `light-dark()`, que los teléfonos anteriores a 2024 no entienden.
+
+### Seguridad del sitio
+
+- Política de contenido más estricta: parte de «nada permitido», sin estilos ni fuentes de terceros, y la conexión queda limitada al proyecto de Supabase propio.
+- Cabeceras de aislamiento entre sitios y caché larga solo para archivos con versión.
+- Las acciones de GitHub quedan fijadas a un commit exacto.
+
+### Pruebas
+
+- Base de datos: de 132 a 167 reglas verificadas (`tests/endurecimiento.sql`).
+- Nuevas: 14 pruebas de validaciones, mensajes, exportación y paleta (`tests/*.test.mjs`).
+- Pantallas por rol: de 37 a 49 comprobaciones (`tests/pantallas.mjs`).

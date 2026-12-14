@@ -4,10 +4,17 @@ import { JSDOM } from 'jsdom';
 import fs from 'fs';
 const WEB = new URL('../web/', import.meta.url).pathname;
 const html = fs.readFileSync(WEB + 'index.html', 'utf8').replace(/<script[^]*?<\/script>/g, '');
-let src = fs.readFileSync(WEB + 'app.js', 'utf8').replace(/^import .*config\.js';$/m, "const SUPABASE_URL='x', SUPABASE_ANON_KEY='y';");
-src += '\nwindow.__t = { S, draw, openM, closeM, renderModal, MODALS, V, A, F, recargar };';
+// La app es un módulo con dos importaciones. Aquí se carga como texto: config.js se cambia por valores de prueba
+// y validar.js va dentro de una función, para que sus nombres no choquen con los de app.js.
+const val = fs.readFileSync(WEB + 'validar.js', 'utf8');
+const exportados = [...val.matchAll(/^export (?:const|function|class) (\w+)/gm)].map(m => m[1]);
+let src = fs.readFileSync(WEB + 'app.js', 'utf8')
+  .replace(/^import \* as CFG from '\.\/config\.js';$/m, "const CFG = { SUPABASE_URL: 'x', SUPABASE_ANON_KEY: 'y' };")
+  .replace(/^import \{([^}]*)\} from '\.\/validar\.js';$/m, (_, n) => `const {${n}} = (() => { ${val.replace(/^export /gm, '')}\nreturn { ${exportados.join(', ')} }; })();`);
+if (/^import /m.test(src)) throw new Error('app.js tiene una importación que esta prueba no sabe cargar');
+src += '\nwindow.__t = { S, draw, openM, closeM, renderModal, MODALS, V, A, F, recargar, toast };';
 const uid = 'u-yo', hoy = new Date().toISOString().slice(0, 10);
-function fixture(roles) {
+function fixture(roles, conMetas = false) {
   const yo = { id: 'p-yo', user_id: uid, nombre: 'Ana Prueba', roles, activo: true, tipo: 'persona', consentimiento: true, email: 'a@x.cl' };
   const otro = { id: 'p-otro', user_id: 'u-otro', nombre: 'Beto Otro', roles: ['contador', 'tesorero'], activo: true, tipo: 'persona', consentimiento: true };
   const ve = !(roles.length === 1 && roles[0] === 'contador');
@@ -16,24 +23,34 @@ function fixture(roles) {
                 { id: 'm0', folio: 0, fecha: '2026-08-31', tipo: 'ingreso', monto: 100, fondo_id: 1, fondo: 'General', estado: 'vigente', origen: 'apertura', created_by: 'p-otro', con_respaldo: true, glosa: 'Saldo de apertura' }];
   const tables = { config: [{ nombre: 'IAR', fecha_inicio: '2026-10-01', historia_cerrada: false }], personas: ve ? [yo, otro] : [yo], fondos: [{ id: 1, nombre: 'General', activo: true }],
     custodias: [{ id: 1, nombre: 'Caja', tipo: 'caja', activo: true }], categorias: [], conteos, v_movimientos: ve ? movs : [], arqueos: [], anulaciones: [], adjuntos: [] };
-  const rpcs = { conteos_por_confirmar: [{ id: 'c-otro', folio: 3, fecha: hoy, reunion: 'Culto jueves', hubo_ofrenda: true, destino: 'general', contador1_id: 'p-otro', contador1_at: hoy, fondo_id: 1 }],
+  const metaT = { id: 'me-1', nombre: 'Pagar la hipoteca', tipo: 'deuda', mostrar: 'porcentaje', desde: null, hasta: '2030-12-31', pct: 12.5, pct_tramite: 2.5, cumplida: false, cuotas: { total: 8, pagadas: 1, vencidas: 0 },
+    proxima: { numero: 2, vencimiento: '2027-01-05', monto: 125000, pagado: 0 }, ultimo_pago: hoy, total: 1000000, avance: 125000, en_tramite: 25000, falta: 875000, pagos: 1, pagado_en_dinero: 150000,
+    visible: 'miembros', activa: true, notas: null, obligacion_id: 'ob-1', fondo_id: null, monto_meta: null };
+  const metaP = (({ total, avance, en_tramite, falta, pagos, pagado_en_dinero, visible, activa, notas, obligacion_id, fondo_id, monto_meta, ...x }) => ({ ...x, proxima: { numero: 2, vencimiento: '2027-01-05' } }))(metaT);
+  if (ve) Object.assign(tables, { obligaciones: [{ id: 'ob-1', tipo: 'hipoteca', nombre: 'Hipoteca del templo', acreedor: 'Banco', fondo_id: 1, monto: 1000000, inicio: '2026-10-01', dia_pago: 5, activa: true },
+    { id: 'ob-2', tipo: 'prestamo', nombre: 'Préstamo interno', acreedor: 'Hermano Ejemplo', fondo_id: 1, monto: 300000, inicio: '2026-12-01', dia_pago: null, activa: true }] });
+  const tes = roles.some(r => ['admin', 'tesorero', 'receptor', 'secretario', 'aprobador', 'revisor'].includes(r));   // quien no es de tesorería recibe solo lo publicado
+  const rpcs = { avance_metas: conMetas ? { al: new Date().toISOString(), metas: tes ? [metaT] : [metaP] } : null, metas_publicas: { iglesia: 'IAR', al: new Date().toISOString(), metas: [metaP] }, conteos_por_confirmar: [{ id: 'c-otro', folio: 3, fecha: hoy, reunion: 'Culto jueves', hubo_ofrenda: true, destino: 'general', contador1_id: 'p-otro', contador1_at: hoy, fondo_id: 1 }],
     arqueos_por_confirmar: [{ id: 'a1', folio: 1, fecha: hoy, custodia_id: 1, contado: 9000, persona1_id: 'p-otro', estado: 'por_confirmar' }], equipo: [{ id: 'p-otro', nombre: 'Beto Otro' }],
+    version_esquema: 20261215,
+    balance_anual: { anio: 2026, iglesia: 'IAR', desde: '2026-01-01', hasta: hoy, generado_at: hoy, fondos: [{ fondo: 'General', inicial: 1000, entradas: 5000, salidas: 2000, final: 4000, conceptos: [{ concepto: 'Ofrenda del culto', total: 5000, registros: 3 }], meses: [] }],
+      custodias: [{ custodia: 'Caja', tipo: 'caja', final: 4000 }], obligaciones: [], control: { meses_cerrados: 0, movimientos: 3, sin_comprobante: 1, por_aprobar: 0, anulados: 0, observaciones_abiertas: 0 } },
     estado_cuenta: { persona: 'Ana Prueba', compromisos: [{ fondo: 'Templo', cuota: 10000, periodicidad: 'mensual', inicio: '2026-01-01', esperado: 120000, pagado: 50000 }], recibos: [] }, mis_entregas: [],
     revisar_historia: { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1, errores: [{ fila: 3, mensaje: 'Fila 3: monto vacío' }], fondos: [{ fondo: 'General', filas: 2, ingresos: 3000, egresos: 1000, neto: 2000, desde: '2026-09-01', hasta: '2026-09-30' }] } };
   return { tables, rpcs };
 }
-async function correr(roles) {
-  const fx = fixture(roles), errores = [];
+async function correr(roles, conMetas = false) {
+  const fx = fixture(roles, conMetas), errores = [];
   const dom = new JSDOM(html, { url: 'http://localhost/', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   w.onerror = e => errores.push(String(e));
   w.addEventListener('error', e => errores.push(e.message));
-  const froms = [];
+  const froms = [], llamadas = [];
   const q = (t) => { froms.push(t); const b = new Proxy({}, { get: (_, k) => k === 'then' ? (ok) => ok({ data: t === 'config' ? fx.tables.config[0] : (fx.tables[t] || []), error: null }) : () => b }); return b; };
   let cb;
   w.supabase = { createClient: () => ({
     auth: { onAuthStateChange: f => { cb = f; }, mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: 'aal1', nextLevel: 'aal1' } }) }, signOut: async () => { } },
-    rpc: async (fn) => ({ data: fn in fx.rpcs ? fx.rpcs[fn] : null, error: null }), from: q, storage: { from: () => ({}) } }) };
+    rpc: async (fn, args) => { llamadas.push({ fn, args }); return { data: fn in fx.rpcs ? fx.rpcs[fn] : null, error: null }; }, from: q, storage: { from: () => ({}) } }) };
   w.confirm = () => true; w.scrollTo = () => { };
   w.eval(src);
   cb('SIGNED_IN', { user: { id: uid, email: 'a@x.cl' } });
@@ -43,7 +60,7 @@ async function correr(roles) {
   const vistas = [], grupos = [...w.document.querySelectorAll('#nav a')].map(a => a.getAttribute('href').slice(1));
   for (const g of grupos) { w.location.hash = g; t.draw(); for (const a of [g, ...[...w.document.querySelectorAll('#sub a')].map(a => a.getAttribute('href').slice(1))]) if (!vistas.includes(a)) vistas.push(a); }
   for (const v of vistas) { w.location.hash = v; t.draw(); out[v] = w.document.querySelector('#view').textContent.length; }
-  return { t, w, errores, vistas, grupos, out, froms };
+  return { t, w, errores, vistas, grupos, out, froms, llamadas, fx };
 }
 const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 // contador solo
@@ -134,3 +151,126 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
   }
   check(!malas.length, 'D11 los formularios principales no tienen etiquetas sueltas ' + malas.join(' | '));
 }
+// mejoras de diciembre de 2026: título principal, filas con teclado, validación en español y balance anual
+{
+  const { t, w, errores, vistas } = await correr(['admin', 'tesorero', 'aprobador']);
+  const d = w.document, sinH1 = [];
+  for (const v of vistas) { w.location.hash = v; t.draw(); if (d.querySelectorAll('#view h1').length !== 1) sinH1.push(v); }
+  check(!sinH1.length, 'D12 cada pantalla tiene un solo título principal ' + sinH1.join(', '));
+  w.location.hash = 'libro'; t.draw(); t.A['libro-todo']();
+  const fila = d.querySelector('#view tbody tr td button.fila');
+  check(fila && fila.dataset.a === 'm' && fila.dataset.id.startsWith('mov:') && !fila.querySelector('div'), 'D12 la primera celda de cada fila es un botón que se alcanza con el teclado');
+  check([...d.querySelectorAll('#view th')].every(th => th.textContent.trim()), 'D12 ningún encabezado de tabla queda sin nombre');
+  t.openM({ k: 'mov-nuevo', id: '' });
+  const f = d.querySelector('#md form[data-f=mov]'), monto = f.elements.monto, glosa = f.elements.glosa;
+  check(f.noValidate && monto.dataset.v === 'monto' && glosa.maxLength === 300 && monto.getAttribute('aria-required') === 'true', 'los formularios validan en español: monto reconocido, largo máximo y campo obligatorio marcados');
+  monto.value = '1250000'; monto.dispatchEvent(new w.Event('input', { bubbles: true }));
+  check(monto.value === '1.250.000' && monto.nextElementSibling.textContent === 'un millón doscientos cincuenta mil pesos', 'el monto se separa en miles y se muestra en palabras: ' + monto.value + ' · ' + monto.nextElementSibling.textContent);
+  check(t.S.modal.sucio === true, 'D14 el diálogo sabe que hay algo escrito sin guardar');
+  t.closeM();
+  w.location.hash = 'balance'; t.draw(); await new Promise(r => setTimeout(r, 60));
+  const tb = d.querySelector('#view').textContent;
+  check(tb.includes('Balance anual') && tb.includes('Saldo final') && tb.includes('Ofrenda del culto') && tb.includes('1 movimiento(s) sin comprobante'), 'el balance anual muestra saldos, conceptos y control del año');
+  check(d.querySelector('#toast').getAttribute('role') === 'status', 'D13 el aviso parte como estado');
+  t.toast('Algo falló', true); check(d.querySelector('#toast').getAttribute('role') === 'alert' && d.querySelector('#toast .tx'), 'D13 un error se anuncia como alerta y se cierra a mano');
+  // S15: lo guardado sin señal por otra persona en este teléfono no se cuenta ni se envía con esta sesión
+  w.localStorage.setItem('tes-cola', JSON.stringify([{ fn: 'crear_conteo', args: { p_cliente: 'a' }, etiqueta: 'De otra persona', uid: 'u-otro' }, { fn: 'crear_conteo', args: { p_cliente: 'b' }, etiqueta: 'Mío', uid: 'u-yo' }]));
+  w.location.hash = 'inicio'; t.draw();
+  check(/\b1 registro\(s\) guardado\(s\) en este teléfono/.test(d.querySelector('#net').textContent), 'S15 solo cuenta lo que guardó sin señal la persona que tiene la sesión');
+  d.querySelector('#salir').click(); await new Promise(r => setTimeout(r, 30));
+  check(JSON.parse(w.localStorage.getItem('tes-cola') || '[]').length === 1 && JSON.parse(w.localStorage.getItem('tes-cola'))[0].uid === 'u-otro', 'S15 al salir se borra lo propio y se conserva lo de la otra persona');
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+// La app deja un reloj corriendo (cierre por inactividad): se termina el proceso de forma explícita.
+// diciembre de 2026 (segunda parte): nombres por partes, teléfono con país, correo con ayuda, deudas y metas
+{
+  const { t, w, errores, vistas, llamadas } = await correr(['admin', 'tesorero', 'aprobador', 'receptor'], true);
+  const d = w.document, ev = (el, tipo) => el.dispatchEvent(new w.Event(tipo, { bubbles: true })), espera = ms => new Promise(r => setTimeout(r, ms));
+  check(vistas.includes('metas') && vistas.includes('obligaciones'), 'tesorería tiene las pantallas Deudas y Metas');
+  // ficha nueva: nombres y apellidos por separado, país del teléfono, correo con lista para completar
+  t.openM({ k: 'persona-nueva' }); let f = d.querySelector('#md form[data-f=persona]');
+  check(f.elements.nombres && f.elements.apellido_paterno && f.elements.apellido_materno && !f.elements.nombre, 'la ficha de una persona pide nombres, apellido paterno y apellido materno');
+  check(f.elements.nombres.required && f.elements.apellido_paterno.required && !f.elements.apellido_materno.required && f.elements.nombres.maxLength === 60 && f.elements.apellido_paterno.maxLength === 40, 'el apellido materno es opcional y cada parte tiene su largo máximo');
+  check(f.elements.pais.value === 'CL' && f.elements.telefono.placeholder === '9 1234 5678' && d.getElementById('pe-tel-ay').textContent.includes('+56') && f.elements.telefono.getAttribute('aria-describedby').includes('pe-tel-ay'),
+    'el teléfono parte en Chile, con su ejemplo y la ayuda unida al campo');
+  check(f.elements.telefono.autocomplete === 'off' && f.elements.nombres.autocomplete === 'off' && f.elements.email.getAttribute('autocomplete') === 'off', 'el navegador no rellena la ficha de otra persona con los datos de quien usa la app');
+  check(!!f.querySelector('.req-nota') && f.querySelector('details.grupo') && !f.querySelector('details.grupo').open, 'el formulario explica el asterisco y pliega los datos opcionales');
+  f.elements.nombres.value = 'maría  josé'; ev(f.elements.nombres, 'focusout'); f.elements.apellido_paterno.value = "O'HIGGINS"; ev(f.elements.apellido_paterno, 'focusout');
+  check(f.elements.nombres.value === 'María José' && f.elements.apellido_paterno.value === "O'Higgins", 'los nombres quedan con mayúscula inicial al salir del campo: ' + f.elements.nombres.value + ' ' + f.elements.apellido_paterno.value);
+  f.elements.apellido_materno.value = 'Soto 2'; ev(f.elements.apellido_materno, 'focusout');
+  check(d.getElementById(f.elements.apellido_materno.id + '-err')?.textContent.includes('solo con letras'), 'un apellido con números se avisa junto al campo, diciendo cómo escribirlo');
+  f.elements.apellido_materno.value = 'Soto'; ev(f.elements.apellido_materno, 'input');
+  const mail = f.elements.email; mail.value = 'maria@g'; ev(mail, 'input');
+  check(mail.list && [...mail.list.options].map(o => o.value).includes('maria@gmail.com'), 'al escribir el correo se ofrece completarlo: ' + [...(mail.list?.options || [])].map(o => o.value).join(', '));
+  mail.value = 'Maria@Gmial.com'; ev(mail, 'input'); ev(mail, 'focusout');
+  const sug = d.querySelector('#md .sug-msg');
+  check(mail.value === 'maria@gmial.com' && sug?.textContent.includes('maria@gmail.com'), 'un dominio mal escrito se detecta y se propone la corrección: ' + sug?.textContent);
+  sug.querySelector('button').click(); check(mail.value === 'maria@gmial.com', 'la propuesta no se acepta con el mismo toque que la hizo aparecer');
+  sug.dataset.t = Date.now() - 1000; sug.querySelector('button').click();
+  check(mail.value === 'maria@gmail.com' && !d.querySelector('#md .sug-msg'), 'al aceptar la propuesta, el correo queda corregido');
+  const tel = f.elements.telefono; tel.value = '912345'; ev(tel, 'focusout');
+  check(d.getElementById('pe-tel-err')?.textContent.includes('9 dígitos'), 'un teléfono incompleto dice cuántos dígitos faltan: ' + d.getElementById('pe-tel-err')?.textContent);
+  check(d.getElementById('pe-tel-err')?.parentElement === d.getElementById('pe-tel').closest('.tel').parentElement, 'el aviso del teléfono queda debajo del campo, no dentro de él');
+  tel.value = '+54 9 11 2345 6789'; ev(tel, 'input'); ev(tel, 'focusout');
+  check(f.elements.pais.value === 'AR' && tel.value === '9 11 2345 6789' && !d.getElementById('pe-tel-err'), 'al pegar un número de otro país, el país se corrige solo: ' + f.elements.pais.value + ' ' + tel.value);
+  f.elements.pais.value = 'CL'; ev(f.elements.pais, 'change'); tel.value = '9 8765 4321'; ev(tel, 'focusout');
+  f.elements.consent.checked = true; llamadas.length = 0;
+  f.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await espera(80);
+  const gp = llamadas.find(x => x.fn === 'guardar_persona')?.args;
+  check(gp && gp.p_nombres === 'María José' && gp.p_apellido_paterno === "O'Higgins" && gp.p_apellido_materno === 'Soto' && gp.p_nombre === "María José O'Higgins Soto" && gp.p_telefono === '+56987654321' && gp.p_email === 'maria@gmail.com',
+    'la ficha se guarda con las partes del nombre, el nombre completo y el teléfono con su código: ' + JSON.stringify(gp && [gp.p_nombre, gp.p_telefono]));
+  // ficha anterior (nombre en una sola casilla): se propone la separación y se avisa
+  t.openM({ k: 'persona', id: 'p-otro', editar: true }); f = d.querySelector('#md form[data-f=persona]');
+  check(f.elements.nombres.value === 'Beto' && f.elements.apellido_paterno.value === 'Otro' && d.querySelector('#md .note')?.textContent.includes('una sola casilla'), 'una ficha anterior se abre con el nombre ya separado y pide revisarlo');
+  // empresa: un solo nombre, sin consentimiento
+  f.querySelector('input[name=tipo][value=entidad]').checked = true; ev(f.querySelector('input[name=tipo][value=entidad]'), 'change'); f = d.querySelector('#md form[data-f=persona]');
+  check(f.elements.nombre && !f.elements.nombres && !f.elements.consent, 'una empresa o entidad lleva un solo nombre y no pide consentimiento');
+  t.closeM();
+  // lista de personas: buscar sin tildes y ordenar por apellido
+  t.S.personas.push({ id: 'p-n', nombre: 'Ángela Ñanco Soto', nombres: 'Ángela', apellido_paterno: 'Ñanco', apellido_materno: 'Soto', roles: [], activo: true, tipo: 'persona', consentimiento: true, telefono: '+56911112222' });
+  w.location.hash = 'personas'; t.S.f.pq = 'angela nanco'; t.draw();
+  check(d.querySelectorAll('#view tbody tr').length === 1 && d.querySelector('#view tbody').textContent.includes('+56 9 1111 2222'), 'la búsqueda de personas no depende de las tildes y el teléfono se muestra en bloques');
+  t.S.f.pq = ''; t.S.f.pord = 'apellido'; t.draw();
+  check(d.querySelector('#view tbody').textContent.includes('Ñanco Soto, Ángela') && !!d.querySelector('#view search input[type=search]'), 'la lista se puede ordenar por apellido');
+  // deudas: lo que falta primero, y abono directo cuando no hay calendario
+  w.location.hash = 'obligaciones'; t.draw(); const deudas = d.querySelector('#view');
+  check(deudas.querySelector('h1').textContent === 'Deudas' && deudas.querySelectorAll('article.deuda progress').length === 2 && deudas.textContent.includes('por pagar de $1.000.000'), 'cada deuda muestra primero cuánto falta, con su barra');
+  check(!!deudas.querySelector('[data-id="mov-nuevo:obligacion:ob-2"]') && !!deudas.querySelector('[data-id="meta:nueva:ob-2"]') && !deudas.querySelector('[data-id="meta:nueva:ob-1"]'), 'una deuda sin calendario ofrece registrar un abono, y sin meta ofrece crearla');
+  t.openM({ k: 'mov-nuevo', id: 'obligacion:ob-2' }); f = d.querySelector('#md form[data-f=mov]');
+  check(d.querySelector('#md h2').textContent === 'Abono a una deuda' && f.elements.tipo.value === 'egreso' && f.elements.glosa.value === 'Abono Préstamo interno' && f.querySelectorAll('fieldset.grupo').length === 3, 'el abono a una deuda llega con el tipo y la glosa puestos, y el formulario va en tres grupos');
+  f.elements.monto.value = '50000'; f.elements.custodia.value = '1'; f.elements.categoria.innerHTML = '<option value="7" selected>Abono</option>'; llamadas.length = 0;
+  f.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await espera(80);
+  const rm = llamadas.find(x => x.fn === 'registrar_movimiento')?.args;
+  check(rm && rm.p_obligacion === 'ob-2' && rm.p_cuota === null && rm.p_monto === 50000 && rm.p_tipo === 'egreso', 'el abono se registra contra la deuda: ' + JSON.stringify(rm && [rm.p_obligacion, rm.p_monto]));
+  // metas: tarjeta, porcentaje o monto, y lo que espera aprobación aparte
+  w.location.hash = 'metas'; t.draw(); let m = d.querySelector('#view');
+  const pr = m.querySelector('article.meta progress');
+  check(m.querySelector('h1').textContent === 'Metas' && pr && pr.max === 100 && pr.value === 12.5 && pr.getAttribute('aria-label') === 'Avance de Pagar la hipoteca', 'la meta muestra su avance con una barra de progreso con nombre');
+  check(m.querySelector('.meta-n b').textContent.replace(/\s/g, ' ') === '12,5 %' && m.textContent.includes('Falta pagar $875.000') && m.textContent.includes('1 de 8 cuotas pagadas'), 'en porcentaje: ' + m.querySelector('.meta-n').textContent);
+  check(!!m.querySelector('.meta-bar .tram') && m.textContent.includes('Por aprobar: $25.000'), 'lo que espera aprobación se muestra aparte y no suma al avance');
+  const rb = d.getElementById('mv-monto'); rb.checked = true; ev(rb, 'change'); m = d.querySelector('#view');
+  check(m.querySelector('.meta-n b').textContent === '$125.000' && w.localStorage.getItem('tes-metas-ver') === 'monto' && d.getElementById('mv-monto').checked, 'quien mira elige ver el avance en monto, y la elección se recuerda');
+  d.getElementById('mv-pct').checked = true; ev(d.getElementById('mv-pct'), 'change');
+  t.openM({ k: 'meta', id: 'me-1' }); f = d.querySelector('#md form[data-f=meta]');
+  check(f.elements.nombre.value === 'Pagar la hipoteca' && f.elements.visible.value === 'miembros' && f.elements.mostrar.value === 'porcentaje' && !f.elements.mtipo && f.elements.activa.checked, 'al editar una meta no se puede cambiar qué mide');
+  f.elements.nombre.value = 'Pagar la hipoteca del templo'; llamadas.length = 0; f.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await espera(80);
+  const gm = llamadas.find(x => x.fn === 'guardar_meta')?.args;
+  check(gm && gm.p_id === 'me-1' && gm.p_nombre === 'Pagar la hipoteca del templo' && gm.p_tipo === null && gm.p_visible === 'miembros' && gm.p_mostrar === 'porcentaje' && gm.p_activa === true, 'guardar la meta envía sus datos sin tocar el tipo');
+  t.openM({ k: 'meta', id: 'nueva:ob-2' }); f = d.querySelector('#md form[data-f=meta]');
+  check(f.elements.mtipo.value === 'deuda' && f.elements.obligacion.value === 'ob-2' && f.elements.nombre.value === 'Préstamo interno' && f.elements.visible.value === 'tesoreria', 'una meta nueva para una deuda parte con su nombre y visible solo para tesorería');
+  t.closeM();
+  // inicio: tarjeta de metas y aviso de cierre atrasado
+  t.S.cfg.dias_gracia_cierre = 0; w.location.hash = 'inicio'; t.draw(); const ini = d.querySelector('#view').textContent;
+  check(ini.includes('Metas') && ini.includes('Pagar la hipoteca') && /Hay (un cierre atrasado|cierres atrasados)/.test(ini), 'Inicio muestra las metas y avisa cuando un cierre está atrasado');
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+// lo que ve un miembro: solo lo publicado, sin montos si la meta es «solo porcentaje»
+{
+  const { t, w, errores, vistas } = await correr([], true);
+  const d = w.document; w.location.hash = 'metas'; t.draw(); const m = d.querySelector('#view');
+  check(vistas.join() === 'mios,metas,cuenta', 'un miembro ve la pestaña Metas cuando hay metas publicadas: ' + vistas.join());
+  check(m.querySelector('.meta-n b').textContent.replace(/\s/g, ' ') === '12,5 %' && !/\$\s?\d/.test(m.querySelector('article.meta').textContent) && !m.querySelector('[data-id^="meta"]') && !m.querySelector('article.meta details'), 'un miembro ve el porcentaje, sin montos, sin detalle interno y sin botones de edición');
+  check(!m.querySelector('.segc'), 'si ninguna meta publica montos, no se ofrece cambiar a monto');
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+process.exit(process.exitCode ?? 0);

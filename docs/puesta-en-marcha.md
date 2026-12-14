@@ -11,6 +11,8 @@ Unos 30 minutos. Necesitas un computador y el correo de la iglesia (o el tuyo) p
 3. En **Authentication**, ajusta:
    - **Desactiva el registro público** ("Allow new users to sign up"). Las cuentas las crea el tesorero; así nadie se registra con el correo de otra persona.
    - Largo mínimo de contraseña: 10.
+   - Deja activado **Confirm email** (viene así): nadie obtiene una sesión con un correo que no controla.
+   - La app comprueba estos puntos por ti: el administrador los ve en **Configuración → Revisión de seguridad**.
    - En la configuración de URL, pon como **Site URL** la dirección que te dará Cloudflare en el paso 2.
 4. Crea tu usuario: **Authentication → Users → Add user → Create new user**, con tu correo, una contraseña y la opción **Auto Confirm User** marcada.
 5. En **Project Settings → API** copia dos datos: la **Project URL** y la clave **anon / publishable**. Esa clave es pública por diseño; nunca uses la clave secreta de servicio (service role).
@@ -23,6 +25,8 @@ Unos 30 minutos. Necesitas un computador y el correo de la iglesia (o el tuyo) p
    - Comando de compilación: `sh scripts/build-config.sh`
    - Carpeta de salida: `web`
    - Variables de entorno: `SUPABASE_URL` (la Project URL) y `SUPABASE_ANON_KEY` (la clave anon).
+   - Opcionales: `IGLESIA` (el nombre que acompaña al logo en la pantalla de ingreso), `PORTAL_URL` (dirección `https://` del sitio de la iglesia, para el enlace «Volver al sitio de la iglesia») `INACTIVIDAD_MIN` (minutos sin uso antes de cerrar la sesión; 30 si no se indica) y `SEGURIDAD_CONTACTO` (un `mailto:` o una dirección `https://` donde avisar un problema de seguridad; publica `/.well-known/security.txt`).
+   - El mismo comando ajusta las cabeceras de seguridad para que la app solo pueda conectarse a tu proyecto de Supabase.
 4. Publica. Cloudflare te da una dirección del tipo `https://tesoreria-xxxx.pages.dev`. Cada cambio en el repositorio se publica solo.
 5. Vuelve a Supabase y pon esa dirección como Site URL (paso 1.3).
 
@@ -39,9 +43,11 @@ Unos 30 minutos. Necesitas un computador y el correo de la iglesia (o el tuyo) p
    - Primero la historia de la planilla «Detalle auditoría tesorería IAR» como CSV o Excel con columnas `fecha, fondo, tipo, categoria, monto, glosa, medio, custodia, folio_original`. La app revisa el archivo completo antes de guardar nada: muestra las filas con error y el total por fondo. Si hay errores no importa nada; si está limpio, importa todo de una vez. Volver a subir el mismo archivo no duplica filas.
    - Después los saldos de apertura del acta de traspaso por fondo y custodia, con fecha anterior a la primera fila de la historia (la app propone el día anterior).
    - Un aprobador que no haya cargado nada la cierra desde **Por aprobar → Revisar y cerrar la carga**, revisando el saldo por fondo y escribiendo CERRAR. Después nadie puede agregar historia ni apertura.
-5. Registra los **acuerdos** que respaldan las entregas habituales (ofrenda pastoral, ofrendas de amor, predicadores) y las **obligaciones** (hipoteca con su calendario de cuotas, préstamo interno).
+5. Registra los **acuerdos** que respaldan las entregas habituales (ofrenda pastoral, ofrendas de amor, predicadores) y las **deudas** (hipoteca con su calendario de cuotas, préstamo interno). Si quieres mostrar cómo avanza su pago, crea una **meta** para cada una en **Libro → Metas** y decide quién la ve.
 
 Las librerías de la app (Supabase, lectura de Excel y compresión) vienen dentro del repositorio, en `web/vendor`, con su huella de verificación en `web/vendor/LEEME.md`. La app no carga código desde otros sitios.
+
+**Logo e identidad.** El logo y los íconos están en `web/marca/`. Para otra iglesia, reemplaza esos archivos por los suyos con los mismos nombres; los colores se cambian en dos bloques de `web/styles.css` ([identidad.md](identidad.md)).
 
 ## 4. Sumar al equipo
 
@@ -56,9 +62,31 @@ Cuando todos los que registran o aprueban tengan su segundo factor, marca **Exig
 
 Si alguien olvida su contraseña, el administrador le asigna una nueva desde Supabase. Para enviar enlaces por correo, Supabase exige un servicio de correo propio (SMTP), por ejemplo Brevo, con plan gratuito. Es opcional.
 
-## 5. Respaldo diario y proyecto siempre activo
+### Correos en español
 
-El plan gratuito de Supabase **no incluye respaldos** y **pausa el proyecto tras 7 días sin uso**. El flujo `Respaldo diario cifrado` de GitHub Actions resuelve ambas cosas. En GitHub, **Settings → Secrets and variables → Actions → New repository secret**, crea:
+Si configuras el envío de correos, cambia las plantillas en **Authentication → Emails**, que vienen en inglés. Textos sugeridos:
+
+| Plantilla | Asunto | Cuerpo |
+|---|---|---|
+| Reset Password | Cambia tu contraseña de la tesorería | `<p>Hola:</p><p>Pediste cambiar tu contraseña de la tesorería. Abre este enlace y escribe una nueva. Vale por una hora.</p><p><a href="{{ .ConfirmationURL }}">Cambiar mi contraseña</a></p><p>Si no lo pediste, ignora este correo: tu contraseña sigue igual.</p>` |
+| Invite user | Te invitaron a la tesorería de la iglesia | `<p>Hola:</p><p>Te crearon un usuario en la tesorería de la iglesia. Abre este enlace para elegir tu contraseña.</p><p><a href="{{ .ConfirmationURL }}">Activar mi usuario</a></p>` |
+| Change Email Address | Confirma tu nuevo correo | `<p>Para usar este correo en la tesorería, confírmalo aquí:</p><p><a href="{{ .ConfirmationURL }}">Confirmar correo</a></p>` |
+
+Los mensajes de la app ya están en español, incluidos los errores que responde Supabase.
+
+## 5. Actualizar a una versión nueva
+
+1. **Base de datos primero.** En Supabase, **SQL Editor**, pega el `supabase/schema.sql` nuevo completo y presiona **Run**. No borra datos: agrega lo que falta y reemplaza las funciones. Si puedes, pruébalo antes en un proyecto de prueba o en tu equipo (`tests/correr.sh` lo hace contra un Postgres limpio).
+2. **Después la app.** Al aceptar el cambio en la rama principal, Cloudflare publica solo.
+3. **Comprueba.** Entra como administrador: si la base quedó atrás, la app lo avisa arriba y en **Configuración → Revisión de seguridad**. En **Revisión → Verificar huellas** la bitácora debe seguir intacta.
+
+Hazlo en ese orden. Una app nueva con una base antigua avisa y sigue funcionando; una base nueva con la app antigua también funciona.
+
+**Cómo debe ser un cambio en la base** para que eso siga siendo cierto: lo nuevo se agrega (tablas, columnas que pueden quedar vacías, parámetros con valor por defecto) y nada se renombra ni se quita en el mismo cambio en que la app deja de usarlo. Si una función cambia sus parámetros, la versión anterior se elimina en el mismo archivo y los parámetros nuevos llevan valor por defecto, para que las llamadas de la app anterior sigan funcionando. Al terminar, sube el número de `version_esquema()`.
+
+## 6. Respaldo diario y proyecto siempre activo
+
+El plan gratuito de Supabase **no incluye respaldos** y **pausa el proyecto tras 7 días sin uso**. El flujo `Respaldo diario cifrado` de GitHub Actions resuelve ambas cosas, pero **solo cuando están los dos secretos de abajo**. Sin ellos el flujo termina bien y no respalda nada: lo dice con un aviso amarillo en la corrida. Compruébalo en la pestaña **Actions**: una corrida con respaldo deja un archivo `respaldo-cifrado` adjunto. En GitHub, **Settings → Secrets and variables → Actions → New repository secret**, crea:
 
 | Secreto | Valor |
 |---|---|
@@ -82,7 +110,7 @@ Además, en **Revisión → Exportar todo (Excel)** y **Descargar adjuntos (zip)
 
 GitHub desactiva las tareas programadas de un repositorio público después de 60 días sin cambios y avisa por correo; basta con reactivarlas en la pestaña Actions.
 
-## 6. Rutina sugerida
+## 7. Rutina sugerida
 
 | Cuándo | Quién | Qué |
 |---|---|---|
@@ -91,8 +119,9 @@ GitHub desactiva las tareas programadas de un repositorio público después de 6
 | Al recibir una cuota | Receptor de aportes | Emite el recibo desde el teléfono (funciona sin señal) y lo envía por WhatsApp o correo |
 | Al pagar | Tesorero o secretario | Registra el egreso con la foto de la boleta; un aprobador lo aprueba |
 | Entregas | Tesorero | Quien recibe confirma con su usuario, firma en pantalla, foto del recibo firmado o enlace a su teléfono |
-| Antes del día 5 | Tesorero | Paga la cuota de la hipoteca (la app avisa una semana antes) |
+| Antes del día 5 | Tesorero | Paga la cuota de la hipoteca (la app avisa una semana antes). Al aprobarse el pago, la meta de esa deuda avanza sola |
 | Cada mes | Dos personas | Arqueo de caja y cuentas |
+| Enero | Tesorero y Comisión Revisora | **Control → Balance anual** del año anterior: se imprime, la comisión lo revisa entre el 1 y el 15 e informa por escrito a la asamblea (estatuto, arts. 26 y 30; ver [estatuto.md](estatuto.md)) |
 | Cada mes | Tesorero y un aprobador | El tesorero revisa pendientes y prepara el cierre; el aprobador cierra y publica el resumen |
 | Todo el año | Comisión revisora | Revisa, deja observaciones y verifica huellas |
 | Cada año | Tesorero y comisión | Prueba de restauración del respaldo y certificado de pagos del acreedor adjunto a la hipoteca |

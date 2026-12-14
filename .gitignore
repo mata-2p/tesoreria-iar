@@ -7,3 +7,6 @@
 respaldo-*.json
 node_modules/
 .DS_Store
+
+# Datos de prueba que se generan al correr tests/navegador
+tests/navegador/fixtures/

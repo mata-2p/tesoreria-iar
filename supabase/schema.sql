@@ -47,12 +47,36 @@ language sql immutable set search_path = public as $$
     right(upper(regexp_replace(r, '[^0-9kK]', '', 'g')), 1) end
 $$;
 
+-- Correo: minúsculas, un solo @, dominio con punto, sin espacios ni puntos seguidos (misma regla que web/validar.js)
+create or replace function public.validar_email(e text) returns boolean
+language sql immutable set search_path = public as $$
+  select e is not null and char_length(e) between 6 and 254
+     and e ~ '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$' and e !~ '\.\.' and e !~ '^\.' and e !~ '\.@'
+$$;
+
+-- Teléfono: se guarda solo con dígitos y el + inicial. Un número chileno escrito sin código de país queda con +56.
+create or replace function public.normalizar_telefono(t text) returns text
+language sql immutable set search_path = public as $$
+  select case
+    when t is null or regexp_replace(t, '[^0-9]', '', 'g') = '' then null
+    when d ~ '^56[2-9][0-9]{8}$' then '+' || d            -- ya trae el 56
+    when d ~ '^[2-9][0-9]{8}$' then '+56' || d             -- celular (9...) o fijo con código de área
+    when trim(t) like '+%' then '+' || d                   -- otro país, escrito con +
+    else d end
+  from (select regexp_replace(t, '[^0-9]', '', 'g') as d) x
+$$;
+
+create or replace function public.validar_telefono(t text) returns boolean
+language sql immutable set search_path = public as $$
+  select t is not null and t ~ '^\+?[0-9]{8,15}$'
+$$;
+
 -- A8: la fecha "de hoy" es la de Chile según el reloj del servidor
 create or replace function public._hoy() returns date
-language sql stable as $$ select (now() at time zone 'America/Santiago')::date $$;
+language sql stable set search_path = public as $$ select (now() at time zone 'America/Santiago')::date $$;
 
 create or replace function public._exigir(cond boolean, msg text) returns void
-language plpgsql volatile as $$
+language plpgsql volatile set search_path = public as $$
 begin if not coalesce(cond, false) then raise exception using message = msg, errcode = 'P0001'; end if; end $$;
 
 -- ---------- tablas ----------
@@ -114,6 +138,21 @@ create table if not exists public.personas (
   created_at timestamptz not null default now(),
   check (tipo = 'entidad' or anonimizado or (consentimiento and consentimiento_fecha is not null))
 );
+-- Nombre de una persona natural por partes. «nombre» sigue siendo el nombre completo que muestran las listas, los recibos y las vistas:
+-- guardar_persona lo arma como nombres + apellido paterno + apellido materno. Una empresa o entidad solo lleva «nombre».
+-- Las fichas anteriores a este cambio quedan con las partes vacías hasta que alguien las edite: no se separan solas, para no adivinar.
+alter table public.personas add column if not exists nombres text;
+alter table public.personas add column if not exists apellido_paterno text;
+alter table public.personas add column if not exists apellido_materno text;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'ck_personas_partes' and conrelid = 'public.personas'::regclass) then
+    alter table public.personas add constraint ck_personas_partes check (
+      (nombres is null and apellido_paterno is null and apellido_materno is null)
+      or (tipo = 'persona' and nombres is not null and apellido_paterno is not null
+          and nombre = nombres || ' ' || apellido_paterno || coalesce(' ' || apellido_materno, '')));
+  end if;
+end $$;
 
 create table if not exists public.custodias (
   id serial primary key,
@@ -217,6 +256,40 @@ create table if not exists public.cuotas_obligacion (
   unique (obligacion_id, numero),
   check (capital <= monto)
 );
+
+-- Metas: cuánto falta para terminar de pagar una deuda o para juntar un monto en un fondo.
+-- No guardan avance: avance_metas() lo calcula cada vez desde los movimientos vigentes (A7: todo saldo es una suma de movimientos).
+--   deuda        -> apunta a una obligación; el total es su monto y el avance, el capital ya pagado.
+--   recaudacion  -> apunta a un fondo; el total es «monto» y el avance, los ingresos vigentes del fondo desde «desde».
+-- «visible» dice quién la ve (solo tesorería, también los miembros con usuario, o cualquiera con el enlace) y
+-- «mostrar», qué ven quienes no son de tesorería: solo el porcentaje, o también los montos.
+create table if not exists public.metas (
+  id uuid primary key default gen_random_uuid(),
+  nombre text not null,                                       -- nombre público, sin datos personales
+  tipo text not null,
+  obligacion_id uuid references public.obligaciones(id),
+  fondo_id int references public.fondos(id),
+  monto bigint,
+  desde date,
+  hasta date,                                                 -- fecha en que se quiere cumplir (opcional)
+  mostrar text not null default 'ambos',
+  visible text not null default 'tesoreria',
+  activa boolean not null default true,
+  notas text,
+  created_by uuid not null references public.personas(id),
+  created_at timestamptz not null default now(),
+  constraint ck_metas_nombre check (length(trim(nombre)) > 2),
+  constraint ck_metas_tipo check (tipo in ('deuda','recaudacion')),
+  constraint ck_metas_mostrar check (mostrar in ('porcentaje','monto','ambos')),
+  constraint ck_metas_visible check (visible in ('tesoreria','miembros','publico')),
+  constraint ck_metas_forma check (
+    (tipo = 'deuda' and obligacion_id is not null and fondo_id is null and monto is null and desde is null)
+    or (tipo = 'recaudacion' and obligacion_id is null and fondo_id is not null and monto > 0 and desde is not null)),
+  constraint ck_metas_fechas check (hasta is null or desde is null or hasta >= desde)
+);
+-- Una deuda tiene a lo más una meta activa.
+create unique index if not exists uq_metas_obligacion_activa on public.metas (obligacion_id) where obligacion_id is not null and activa;
+create index if not exists metas_fondo_idx on public.metas (fondo_id) where fondo_id is not null;
 
 create table if not exists public.anulaciones (
   id uuid primary key default gen_random_uuid(),
@@ -448,6 +521,74 @@ create index if not exists recibos_persona_idx on public.recibos (persona_id, fe
 create index if not exists adjuntos_entidad_idx on public.adjuntos (entidad, entidad_id);
 create index if not exists bitacora_registro_idx on public.bitacora (tabla, registro, id);
 create index if not exists cuotas_venc_idx on public.cuotas_obligacion (vencimiento);
+-- Claves foráneas por las que se filtra o se une (saldos por fondo y custodia, estado de cuenta, cuotas, conciliación).
+-- Las columnas de «quién lo hizo» (created_by, aprobado_por…) no llevan índice: no se consulta por ellas y cada índice encarece la escritura.
+create index if not exists movimientos_fondo_fecha_idx on public.movimientos (fondo_id, fecha);
+create index if not exists movimientos_custodia_fecha_idx on public.movimientos (custodia_id, fecha);
+create index if not exists movimientos_categoria_idx on public.movimientos (categoria_id);
+create index if not exists movimientos_persona_idx on public.movimientos (persona_id) where persona_id is not null;
+create index if not exists movimientos_obligacion_idx on public.movimientos (obligacion_id) where obligacion_id is not null;
+create index if not exists movimientos_cuota_idx on public.movimientos (cuota_id) where cuota_id is not null;
+create index if not exists movimientos_corrige_idx on public.movimientos (corrige_id) where corrige_id is not null;
+create index if not exists movimientos_acuerdo_idx on public.movimientos (acuerdo_id) where acuerdo_id is not null;
+create index if not exists movimientos_por_aprobar_idx on public.movimientos (fecha) where estado = 'por_aprobar';
+create index if not exists recibos_compromiso_idx on public.recibos (compromiso_id) where compromiso_id is not null;
+create index if not exists recibos_fondo_idx on public.recibos (fondo_id, fecha);
+create index if not exists compromisos_persona_idx on public.compromisos (persona_id);
+create index if not exists conteos_fecha_idx on public.conteos (fecha);
+create index if not exists arqueos_custodia_idx on public.arqueos (custodia_id, fecha);
+create index if not exists cartola_custodia_idx on public.cartola_lineas (custodia_id, fecha);
+create index if not exists obs_respuestas_obs_idx on public.observacion_respuestas (observacion_id);
+create index if not exists personas_familia_idx on public.personas (familia_id) where familia_id is not null;
+
+-- ---------- límites de largo, de monto y de fecha (defensa en profundidad) ----------
+-- La app valida antes de enviar (web/validar.js usa los mismos límites) y las funciones responden con un mensaje claro.
+-- Estas reglas son la última barrera: la tabla rechaza textos desmedidos, montos con ceros de más y fechas con el año mal escrito.
+-- Se agregan una sola vez. Si una instalación antigua ya tiene filas fuera de rango, la regla rige para lo nuevo y se avisa.
+do $$
+declare r record; n text;
+begin
+  for r in select * from (values
+    ('config','iglesia','largo','120'), ('config','url_publica','largo','200'),
+    ('fondos','nombre','largo','60'), ('categorias','nombre','largo','80'),
+    ('personas','nombre','largo','120'), ('personas','email','largo','254'), ('personas','telefono','largo','20'),
+    ('personas','cargo','largo','80'), ('personas','consentimiento_medio','largo','120'),
+    ('personas','nombres','largo','60'), ('personas','apellido_paterno','largo','40'), ('personas','apellido_materno','largo','40'),
+    ('metas','nombre','largo','120'), ('metas','notas','largo','500'),
+    ('custodias','nombre','largo','80'), ('custodias','notas','largo','500'),
+    ('acuerdos','numero','largo','40'), ('acuerdos','materia','largo','500'),
+    ('obligaciones','nombre','largo','120'), ('obligaciones','acreedor','largo','120'), ('obligaciones','documento','largo','120'), ('obligaciones','notas','largo','1000'),
+    ('anulaciones','motivo','largo','500'), ('anulaciones','nota','largo','500'),
+    ('conteos','reunion','largo','80'), ('conteos','observaciones','largo','500'),
+    ('recibos','glosa','largo','300'),
+    ('movimientos','glosa','largo','300'), ('movimientos','folio_original','largo','40'), ('movimientos','nota_aprobacion','largo','500'),
+    ('movimientos','entrega_nota','largo','500'), ('movimientos','justificacion','largo','500'), ('movimientos','conciliado_nota','largo','500'),
+    ('arqueos','nota','largo','500'),
+    ('observaciones','referencia','largo','120'), ('observaciones','texto','largo','2000'), ('observacion_respuestas','texto','largo','2000'),
+    ('cartola_lineas','descripcion','largo','500'), ('cartola_lineas','documento','largo','120'), ('cartola_lineas','nota','largo','500'),
+    ('adjuntos','nombre','largo','255'), ('adjuntos','numero','largo','60'), ('adjuntos','emisor','largo','120'), ('adjuntos','path','largo','400'),
+    ('movimientos','monto','tope','99999999999'), ('recibos','monto','tope','99999999999'), ('conteos','efectivo','tope','99999999999'),
+    ('conteos','transferencias','tope','99999999999'), ('arqueos','contado','tope','99999999999'), ('compromisos','cuota','tope','99999999999'),
+    ('obligaciones','monto','tope','99999999999'), ('cuotas_obligacion','monto','tope','99999999999'),
+    ('config','tope_sin_aprobacion','tope','99999999999'), ('personas','tope_aprobacion','tope','99999999999'), ('metas','monto','tope','99999999999'),
+    ('movimientos','fecha','rango',''), ('recibos','fecha','rango',''), ('conteos','fecha','rango',''), ('arqueos','fecha','rango',''),
+    ('acuerdos','fecha','rango',''), ('compromisos','inicio','rango',''), ('obligaciones','inicio','rango',''), ('cuotas_obligacion','vencimiento','rango',''),
+    ('metas','desde','rango',''), ('metas','hasta','rango','')
+  ) as v(tabla, col, regla, valor) loop
+    n := format('ck_%s_%s_%s', r.tabla, r.col, r.regla);
+    if not exists (select 1 from pg_constraint where conname = n and conrelid = format('public.%I', r.tabla)::regclass) then
+      execute format('alter table public.%I add constraint %I check (%s) not valid', r.tabla, n, case r.regla
+        when 'largo' then format('char_length(%I) <= %s', r.col, r.valor)
+        when 'tope' then format('%I <= %s', r.col, r.valor)
+        else format('%I between date ''2000-01-01'' and date ''2100-12-31''', r.col) end);
+    end if;
+    begin
+      execute format('alter table public.%I validate constraint %I', r.tabla, n);
+    exception when check_violation then
+      raise notice 'Hay filas antiguas fuera de la regla % (%.%): se aplica solo a lo que se registre desde ahora.', n, r.tabla, r.col;
+    end;
+  end loop;
+end $$;
 
 -- ---------- identidad y roles ----------
 create or replace function public.mi_persona() returns uuid
@@ -585,14 +726,14 @@ begin
 end $$;
 
 create or replace function public._inmutable() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = public as $$
 begin
   raise exception using message = 'Este registro no se puede ' || case TG_OP when 'DELETE' then 'borrar' when 'TRUNCATE' then 'vaciar' else 'modificar' end || '. Anúlalo con un motivo.', errcode = 'P0001';
 end $$;
 
 -- Solo las columnas que se pasan como argumento pueden cambiar
 create or replace function public._proteger() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = public as $$
 begin
   if (to_jsonb(old) - TG_ARGV) is distinct from (to_jsonb(new) - TG_ARGV) then
     if TG_TABLE_NAME = 'movimientos' then
@@ -629,7 +770,7 @@ begin
 end $$;
 
 create or replace function public._proteger_cierre() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = public as $$
 begin
   if old.estado = 'cerrado' and (to_jsonb(old) - array['publicado','publicado_at']) is distinct from (to_jsonb(new) - array['publicado','publicado_at']) then
     raise exception using message = 'Un mes cerrado ya no cambia.', errcode = 'P0001';
@@ -642,7 +783,7 @@ declare t text;
 begin
   foreach t in array array['config','fondos','personas','custodias','categorias','acuerdos','compromisos','obligaciones','cuotas_obligacion',
                            'anulaciones','conteos','recibos','movimientos','arqueos','cierres','observaciones','observacion_respuestas',
-                           'cartola_lineas','adjuntos'] loop
+                           'cartola_lineas','adjuntos','metas'] loop
     execute format('drop trigger if exists bitacora_trg on public.%I', t);
     execute format('create trigger bitacora_trg after insert or update on public.%I for each row execute function public._bitacora()', t);
     execute format('drop trigger if exists no_borrar_trg on public.%I', t);
@@ -735,40 +876,42 @@ create or replace view public.v_movimientos with (security_invoker = true) as
     left join public.personas a on a.id = m.aprobado_por;
 
 -- ---------- seguridad a nivel de fila (la app solo lee) ----------
+-- Cada función de rol va dentro de (select ...): Postgres la evalúa una vez por consulta y no una vez por fila.
 do $$
 declare t text;
 begin
   foreach t in array array['config','folios','fondos','personas','custodias','categorias','acuerdos','compromisos','obligaciones','cuotas_obligacion',
                            'anulaciones','conteos','recibos','movimientos','arqueos','cierres','observaciones','observacion_respuestas',
-                           'cartola_lineas','adjuntos','bitacora'] loop
+                           'cartola_lineas','adjuntos','bitacora','metas'] loop
     execute format('alter table public.%I enable row level security', t);
-    execute format('revoke all on public.%I from anon', t);
-    execute format('revoke insert, update, delete, truncate on public.%I from authenticated', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select on public.%I to authenticated', t);
     execute format('drop policy if exists leer on public.%I', t);
   end loop;
   foreach t in array array['config','fondos','custodias','categorias'] loop
-    execute format('create policy leer on public.%I for select to authenticated using (public.es_miembro())', t);
+    execute format('create policy leer on public.%I for select to authenticated using ((select public.es_miembro()))', t);
   end loop;
   foreach t in array array['folios','acuerdos','obligaciones','cuotas_obligacion','movimientos','arqueos','cierres',
-                           'observaciones','observacion_respuestas','cartola_lineas'] loop
-    execute format('create policy leer on public.%I for select to authenticated using (public.ve_tesoreria())', t);
+                           'observaciones','observacion_respuestas','cartola_lineas','metas'] loop
+    execute format('create policy leer on public.%I for select to authenticated using ((select public.ve_tesoreria()))', t);
   end loop;
 end $$;
 -- S8: los montos de un conteo por confirmar solo los ve quien lo registró; el resto lo ve sin montos con conteos_por_confirmar()
 create policy leer on public.conteos for select to authenticated
-  using (public.es_staff() and (estado <> 'por_confirmar' or contador1_id = public.mi_persona()));
-create policy leer on public.anulaciones for select to authenticated using (public.ve_tesoreria() or (public.es_staff() and entidad = 'conteo'));
-create policy leer on public.personas for select to authenticated using (public.ve_tesoreria() or user_id = auth.uid());
-create policy leer on public.compromisos for select to authenticated using (public.ve_aportes() or persona_id = public.mi_persona());
-create policy leer on public.recibos for select to authenticated using (public.ve_aportes() or persona_id = public.mi_persona());
+  using ((select public.es_staff()) and (estado <> 'por_confirmar' or contador1_id = (select public.mi_persona())));
+create policy leer on public.anulaciones for select to authenticated using ((select public.ve_tesoreria()) or ((select public.es_staff()) and entidad = 'conteo'));
+create policy leer on public.personas for select to authenticated using ((select public.ve_tesoreria()) or user_id = (select auth.uid()));
+create policy leer on public.compromisos for select to authenticated using ((select public.ve_aportes()) or persona_id = (select public.mi_persona()));
+create policy leer on public.recibos for select to authenticated using ((select public.ve_aportes()) or persona_id = (select public.mi_persona()));
 create policy leer on public.adjuntos for select to authenticated
-  using ((public.ve_tesoreria() or (public.es_staff() and entidad = 'conteo')) and (entidad not in ('recibo','persona') or public.ve_aportes()));
+  using (((select public.ve_tesoreria()) or ((select public.es_staff()) and entidad = 'conteo')) and (entidad not in ('recibo','persona') or (select public.ve_aportes())));
 create policy leer on public.bitacora for select to authenticated
-  using (public.ve_bitacora() and (not restringido or public.ve_aportes())
+  using ((select public.ve_bitacora()) and (not restringido or (select public.ve_aportes()))
          and not (tabla = 'conteos' and public._conteo_oculto(registro)));
-revoke all on public.v_asientos, public.v_cuotas, public.v_movimientos from anon;
+revoke all on public.v_asientos, public.v_cuotas, public.v_movimientos from anon, authenticated;
 grant select on public.v_asientos, public.v_cuotas, public.v_movimientos to authenticated;
+-- Supabase entrega por defecto todos los permisos sobre lo que se crea en public. La app solo lee: las secuencias las usan las funciones de la base.
+revoke all on all sequences in schema public from anon, authenticated;
 
 -- ---------- archivos (Storage): se agregan, nunca se reemplazan ni borran (A6) ----------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -776,12 +919,12 @@ values ('respaldos', 'respaldos', false, 10485760, array['image/jpeg','image/png
 on conflict (id) do nothing;
 drop policy if exists respaldos_subir on storage.objects;
 create policy respaldos_subir on storage.objects for insert to authenticated
-  with check (bucket_id = 'respaldos' and public.es_staff()
-              and (split_part(name, '/', 1) not in ('recibo','persona') or public.ve_aportes()));
+  with check (bucket_id = 'respaldos' and (select public.es_staff())
+              and (split_part(name, '/', 1) not in ('recibo','persona') or (select public.ve_aportes())));
 drop policy if exists respaldos_leer on storage.objects;
 create policy respaldos_leer on storage.objects for select to authenticated
-  using (bucket_id = 'respaldos' and (public.ve_tesoreria() or (public.es_staff() and split_part(name, '/', 1) = 'conteo'))
-         and (split_part(name, '/', 1) not in ('recibo','persona') or public.ve_aportes()));
+  using (bucket_id = 'respaldos' and ((select public.ve_tesoreria()) or ((select public.es_staff()) and split_part(name, '/', 1) = 'conteo'))
+         and (split_part(name, '/', 1) not in ('recibo','persona') or (select public.ve_aportes())));
 
 -- =====================================================================
 --  FUNCIONES (RPC) · la única forma de escribir
@@ -817,9 +960,13 @@ end $$;
 -- A1: los inicios de sesión quedan en la bitácora
 create or replace function public.registrar_sesion() returns void
 language plpgsql security definer set search_path = public as $$
+declare yo uuid := mi_persona();
 begin
   perform _exigir(auth.uid() is not null, 'Debes iniciar sesión.');
-  perform _encadenar('LOGIN', 'sesion', mi_persona()::text, jsonb_build_object('email', auth.jwt() ->> 'email', 'aal', auth.jwt() ->> 'aal'), false);
+  if yo is null then return; end if;   -- un usuario sin ficha habilitada no escribe en la bitácora
+  if exists (select 1 from bitacora b where b.tabla = 'sesion' and b.accion = 'LOGIN' and b.registro = yo::text
+              and b.ts > clock_timestamp() - interval '60 seconds') then return; end if;
+  perform _encadenar('LOGIN', 'sesion', yo::text, jsonb_build_object('email', auth.jwt() ->> 'email', 'aal', auth.jwt() ->> 'aal'), false);
 end $$;
 
 create or replace function public.guardar_config(p_iglesia text, p_rut text, p_fecha_inicio date, p_plazo int, p_tope bigint,
@@ -830,6 +977,9 @@ begin
   perform _actor(array['admin']);
   select * into c from config for update;
   perform _exigir(p_rut is null or trim(p_rut) = '' or validar_rut(p_rut), 'RUT de la iglesia no válido.');
+  perform _exigir(char_length(trim(coalesce(p_iglesia, ''))) between 2 and 120, 'Escribe el nombre de la iglesia (entre 2 y 120 caracteres).');
+  perform _exigir(nullif(trim(p_url), '') is null or trim(p_url) ~* '^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?(/[^[:space:]]*)?$',
+                  'La dirección pública debe empezar con https:// y no llevar espacios.');
   if p_fecha_inicio is distinct from c.fecha_inicio then
     perform _exigir(not exists (select 1 from movimientos where origen not in ('importado','apertura'))
                     and not exists (select 1 from cierres), 'La fecha de inicio ya no se puede cambiar: hay registros o cierres.');
@@ -838,7 +988,7 @@ begin
   end if;
   update config set iglesia = trim(p_iglesia), rut = normalizar_rut(p_rut), fecha_inicio = p_fecha_inicio,
     plazo_registro_dias = coalesce(p_plazo, 7), tope_sin_aprobacion = coalesce(p_tope, 0), exigir_2fa = coalesce(p_2fa, false),
-    dias_gracia_cierre = coalesce(p_dias_gracia, 10), url_publica = nullif(trim(p_url), ''), updated_at = now() where id = 1;
+    dias_gracia_cierre = coalesce(p_dias_gracia, 10), url_publica = nullif(rtrim(trim(p_url), '/'), ''), updated_at = now() where id = 1;
 end $$;
 
 create or replace function public.guardar_fondo(p_id int, p_nombre text, p_permite_secretario boolean, p_activo boolean default true) returns int
@@ -884,35 +1034,65 @@ begin
 end $$;
 
 -- Ficha de persona (aportantes, beneficiarios, equipo). Los roles se asignan aparte (solo administrador).
+-- Una persona natural se guarda con nombres, apellido paterno y apellido materno (este último opcional); «nombre» es la suma de los tres.
+-- Una llamada que solo trae p_nombre (la app anterior a este cambio) sigue funcionando: guarda el nombre completo y deja las partes vacías.
+-- La versión anterior tenía tres parámetros menos: se elimina para que no queden dos funciones con el mismo nombre.
+drop function if exists public.guardar_persona(uuid, text, text, text, text, text, text, boolean, boolean, uuid, boolean, date, text, boolean);
 create or replace function public.guardar_persona(p_id uuid, p_nombre text, p_tipo text default 'persona', p_email text default null,
   p_telefono text default null, p_rut text default null, p_cargo text default null, p_directorio boolean default false,
   p_familiar_directorio boolean default false, p_familia uuid default null, p_consentimiento boolean default false,
-  p_consentimiento_fecha date default null, p_consentimiento_medio text default null, p_activo boolean default true) returns uuid
+  p_consentimiento_fecha date default null, p_consentimiento_medio text default null, p_activo boolean default true,
+  p_nombres text default null, p_apellido_paterno text default null, p_apellido_materno text default null) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare me uuid; r uuid; e text := nullif(lower(trim(p_email)), '');
+declare me uuid; r uuid; e text := nullif(lower(trim(p_email)), ''); tel text := normalizar_telefono(p_telefono);
+        tp text := coalesce(p_tipo, 'persona'); antes personas;
+        nom text := regexp_replace(trim(coalesce(p_nombre, '')), '\s+', ' ', 'g');
+        ns text := nullif(regexp_replace(trim(coalesce(p_nombres, '')), '\s+', ' ', 'g'), '');
+        ap text := nullif(regexp_replace(trim(coalesce(p_apellido_paterno, '')), '\s+', ' ', 'g'), '');
+        am text := nullif(regexp_replace(trim(coalesce(p_apellido_materno, '')), '\s+', ' ', 'g'), '');
 begin
   me := _actor(array['admin','tesorero','receptor','secretario']);
+  if p_id is not null then
+    select * into antes from personas where id = p_id;
+    perform _exigir(antes.id is not null, 'Persona no encontrada.');
+    perform _exigir(not antes.anonimizado, 'Esta persona retiró sus datos.');
+  end if;
+  if tp = 'entidad' then
+    ns := null; ap := null; am := null;
+  elsif ns is not null or ap is not null or am is not null then
+    perform _exigir(ns is not null and ap is not null, 'Escribe los nombres y el apellido paterno. El apellido materno es opcional.');
+    perform _exigir(char_length(ns) between 2 and 60, 'Los nombres deben tener entre 2 y 60 caracteres.');
+    perform _exigir(char_length(ap) between 2 and 40, 'El apellido paterno debe tener entre 2 y 40 caracteres.');
+    perform _exigir(am is null or char_length(am) between 2 and 40, 'El apellido materno debe tener entre 2 y 40 caracteres.');
+    perform _exigir(concat_ws(' ', ns, ap, am) !~ '[0-9@<>{}\[\]/\\|_=+*#$%^&()!?,;:"]',
+                    'Los nombres y apellidos se escriben solo con letras. Se aceptan espacios, guiones, apóstrofes y puntos.');
+    nom := concat_ws(' ', ns, ap, am);
+  elsif antes.id is not null and antes.nombres is not null and nom = antes.nombre then
+    ns := antes.nombres; ap := antes.apellido_paterno; am := antes.apellido_materno;   -- no cambió el nombre: se conservan sus partes
+  end if;
+  perform _exigir(char_length(nom) between 2 and 120, 'Escribe el nombre completo (entre 2 y 120 caracteres).');
   perform _exigir(p_rut is null or trim(p_rut) = '' or validar_rut(p_rut), 'RUT no válido.');
-  perform _exigir(coalesce(p_tipo, 'persona') = 'entidad' or coalesce(p_consentimiento, false),
+  perform _exigir(e is null or validar_email(e), 'El correo no es válido. Debe tener la forma nombre@dominio.cl.');
+  perform _exigir(nullif(trim(p_telefono), '') is null or validar_telefono(tel),
+                  'El teléfono no es válido. Escríbelo con sus 9 dígitos (por ejemplo 9 1234 5678) o con el código de país.');
+  perform _exigir(tp = 'entidad' or coalesce(p_consentimiento, false),
     'Registra el consentimiento de la persona antes de cargar sus datos (Ley 19.628).');
   perform _exigir(p_familia is null or p_familia is distinct from p_id, 'Una persona no puede ser su propio grupo familiar.');
   if p_id is null then
-    insert into personas (nombre, tipo, email, telefono, rut, cargo, directorio, familiar_directorio, familia_id,
+    insert into personas (nombre, nombres, apellido_paterno, apellido_materno, tipo, email, telefono, rut, cargo, directorio, familiar_directorio, familia_id,
                           consentimiento, consentimiento_fecha, consentimiento_medio, created_by)
-    values (trim(p_nombre), coalesce(p_tipo, 'persona'), e, nullif(trim(p_telefono), ''), normalizar_rut(p_rut), nullif(trim(p_cargo), ''),
+    values (nom, ns, ap, am, tp, e, tel, normalizar_rut(p_rut), nullif(trim(p_cargo), ''),
             coalesce(p_directorio, false), coalesce(p_familiar_directorio, false), p_familia,
             coalesce(p_consentimiento, false), case when p_consentimiento then coalesce(p_consentimiento_fecha, _hoy()) end, p_consentimiento_medio, me)
     returning id into r;
   else
-    perform _exigir(not (select anonimizado from personas where id = p_id), 'Esta persona retiró sus datos.');
-    update personas set nombre = trim(p_nombre), tipo = coalesce(p_tipo, 'persona'), email = e, telefono = nullif(trim(p_telefono), ''),
+    update personas set nombre = nom, nombres = ns, apellido_paterno = ap, apellido_materno = am, tipo = tp, email = e, telefono = tel,
       rut = normalizar_rut(p_rut), cargo = nullif(trim(p_cargo), ''), directorio = coalesce(p_directorio, false),
       familiar_directorio = coalesce(p_familiar_directorio, false), familia_id = p_familia,
       consentimiento = coalesce(p_consentimiento, false),
       consentimiento_fecha = case when p_consentimiento then coalesce(p_consentimiento_fecha, consentimiento_fecha, _hoy()) end,
       consentimiento_medio = p_consentimiento_medio, activo = coalesce(p_activo, true)
     where id = p_id returning id into r;
-    perform _exigir(r is not null, 'Persona no encontrada.');
   end if;
   return r;
 end $$;
@@ -947,7 +1127,8 @@ begin
   perform _actor(array['admin','tesorero']);
   perform _exigir(length(trim(coalesce(p_motivo, ''))) >= 5, 'Indica el motivo de la solicitud.');
   perform _exigir(not exists (select 1 from personas where id = p_id and roles && array['admin','tesorero','aprobador']), 'Primero quita los roles de la persona.');
-  update personas set nombre = 'Persona retirada ' || left(id::text, 6), email = null, telefono = null, rut = null, user_id = null,
+  update personas set nombre = 'Persona retirada ' || left(id::text, 6), nombres = null, apellido_paterno = null, apellido_materno = null,
+    email = null, telefono = null, rut = null, user_id = null,
     roles = '{}', anonimizado = true, activo = false, consentimiento = false, consentimiento_fecha = null,
     consentimiento_medio = 'Retiro: ' || trim(p_motivo)
   where id = p_id and not anonimizado;
@@ -1012,6 +1193,135 @@ begin
   end loop;
   return n;
 end $$;
+
+-- ---------- metas: avance de una deuda o de una recaudación ----------
+-- Crea o edita una meta. El tipo y a qué apunta (la deuda o el fondo) no cambian después: para medir otra cosa se crea otra meta.
+create or replace function public.guardar_meta(p_id uuid, p_nombre text, p_tipo text default null, p_obligacion uuid default null,
+  p_fondo int default null, p_monto bigint default null, p_desde date default null, p_hasta date default null,
+  p_mostrar text default 'ambos', p_visible text default 'tesoreria', p_notas text default null, p_activa boolean default true) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare me uuid; r uuid; antes metas; tp text; ob uuid; fo int;
+        nom text := regexp_replace(trim(coalesce(p_nombre, '')), '\s+', ' ', 'g');
+begin
+  me := _actor(array['tesorero']);
+  if p_id is not null then
+    select * into antes from metas where id = p_id;
+    perform _exigir(antes.id is not null, 'Meta no encontrada.');
+  end if;
+  tp := coalesce(antes.tipo, p_tipo);
+  perform _exigir(coalesce(tp, '') in ('deuda','recaudacion'), 'Elige qué mide la meta: una deuda o lo que se junta en un fondo.');
+  perform _exigir(char_length(nom) between 3 and 120, 'Escribe el nombre de la meta (entre 3 y 120 caracteres).');
+  perform _exigir(coalesce(p_mostrar, 'ambos') in ('porcentaje','monto','ambos'), 'Elige cómo se muestra el avance.');
+  perform _exigir(coalesce(p_visible, 'tesoreria') in ('tesoreria','miembros','publico'), 'Elige quién puede ver la meta.');
+  perform _exigir(p_notas is null or char_length(p_notas) <= 500, 'La nota puede tener como máximo 500 caracteres.');
+  perform _exigir(p_hasta is null or p_hasta between date '2000-01-01' and date '2100-12-31', 'La fecha para cumplirla está fuera de rango. Revisa el año.');
+  if tp = 'deuda' then
+    ob := coalesce(antes.obligacion_id, p_obligacion);
+    perform _exigir(exists (select 1 from obligaciones where id = ob), 'Elige la deuda que mide esta meta.');
+    perform _exigir(not coalesce(p_activa, true) or not exists (select 1 from metas where obligacion_id = ob and activa and id is distinct from p_id),
+                    'Esa deuda ya tiene una meta activa. Edítala en vez de crear otra.');
+    perform _exigir(p_hasta is null or p_hasta >= (select inicio from obligaciones where id = ob),
+                    'La fecha para cumplirla no puede ser anterior al inicio de la deuda.');
+  else
+    fo := coalesce(antes.fondo_id, p_fondo);
+    perform _exigir(exists (select 1 from fondos where id = fo), 'Elige el fondo donde se junta el dinero.');
+    perform _exigir(coalesce(p_monto, 0) > 0, 'Escribe cuánto se quiere juntar.');
+    perform _exigir(p_monto <= 99999999999, 'El monto es demasiado grande. Revisa los ceros.');
+    perform _exigir(p_desde is not null, 'Elige desde qué fecha se cuentan los ingresos.');
+    perform _exigir(p_desde between date '2000-01-01' and date '2100-12-31', 'La fecha de inicio está fuera de rango. Revisa el año.');
+    perform _exigir(p_hasta is null or p_hasta >= p_desde, 'La fecha para cumplirla no puede ser anterior a la fecha de inicio.');
+  end if;
+  if p_id is null then
+    insert into metas (nombre, tipo, obligacion_id, fondo_id, monto, desde, hasta, mostrar, visible, notas, created_by)
+    values (nom, tp, ob, fo, case when tp = 'recaudacion' then p_monto end, case when tp = 'recaudacion' then p_desde end, p_hasta,
+            coalesce(p_mostrar, 'ambos'), coalesce(p_visible, 'tesoreria'), nullif(trim(p_notas), ''), me)
+    returning id into r;
+  else
+    update metas set nombre = nom, monto = case when tp = 'recaudacion' then p_monto end, desde = case when tp = 'recaudacion' then p_desde end,
+      hasta = p_hasta, mostrar = coalesce(p_mostrar, 'ambos'), visible = coalesce(p_visible, 'tesoreria'),
+      notas = nullif(trim(p_notas), ''), activa = coalesce(p_activa, true)
+    where id = p_id returning id into r;
+  end if;
+  return r;
+end $$;
+
+-- Avance de una meta, calculado en el momento desde los movimientos.
+--   avance      -> solo movimientos vigentes: aprobados y no anulados. Es lo que ya está pagado o recaudado.
+--   en_tramite  -> movimientos que esperan la aprobación de otra persona. Se informa aparte y no suma al avance.
+-- En una deuda cuenta el capital: una cuota suma su capital cuando está pagada completa, y un abono sin cuota suma entero
+-- (la misma regla del saldo de la deuda). En una recaudación cuentan los ingresos del fondo desde la fecha de inicio; no se
+-- descuentan los gastos ni se cuentan los saldos de apertura ni los traspasos.
+-- p_montos = false entrega solo porcentajes; p_detalle agrega lo que solo ve tesorería.
+create or replace function public._avance_meta(m public.metas, p_montos boolean, p_detalle boolean) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare total bigint; firme bigint := 0; con_tramite bigint := 0; directo bigint := 0; directo_t bigint := 0;
+        cu jsonb; prox jsonb; n_pagos int := 0; ultimo date; en_dinero bigint := 0; pct numeric; pct_t numeric; r jsonb;
+begin
+  if m.tipo = 'deuda' then
+    select o.monto into total from obligaciones o where o.id = m.obligacion_id;
+    with c as (
+      select q.numero, q.vencimiento, q.monto, q.capital,
+             coalesce((select sum(x.monto) from movimientos x where x.cuota_id = q.id and x.estado = 'vigente'), 0) as pagado,
+             coalesce((select sum(x.monto) from movimientos x where x.cuota_id = q.id and x.estado in ('vigente','por_aprobar')), 0) as pagado_t
+        from cuotas_obligacion q where q.obligacion_id = m.obligacion_id)
+    select coalesce(sum(c.capital) filter (where c.pagado >= c.monto), 0), coalesce(sum(c.capital) filter (where c.pagado_t >= c.monto), 0),
+           case when count(*) > 0 then jsonb_build_object('total', count(*), 'pagadas', count(*) filter (where c.pagado >= c.monto),
+                                                           'vencidas', count(*) filter (where c.pagado < c.monto and c.vencimiento < _hoy())) end,
+           (select jsonb_build_object('numero', s.numero, 'vencimiento', s.vencimiento)
+                   || case when p_montos then jsonb_build_object('monto', s.monto, 'pagado', s.pagado) else '{}'::jsonb end
+              from c s where s.pagado < s.monto order by s.vencimiento, s.numero limit 1)
+      into firme, con_tramite, cu, prox from c;
+    select coalesce(sum(x.monto) filter (where x.estado = 'vigente'), 0), coalesce(sum(x.monto), 0) into directo, directo_t
+      from movimientos x where x.obligacion_id = m.obligacion_id and x.cuota_id is null and x.estado in ('vigente','por_aprobar');
+    firme := firme + directo; con_tramite := con_tramite + directo_t;
+    select count(*), max(x.fecha), coalesce(sum(x.monto), 0) into n_pagos, ultimo, en_dinero
+      from movimientos x where x.obligacion_id = m.obligacion_id and x.estado = 'vigente';
+  else
+    total := m.monto;
+    select coalesce(sum(x.monto) filter (where x.estado = 'vigente'), 0), coalesce(sum(x.monto), 0),
+           count(*) filter (where x.estado = 'vigente'), max(x.fecha) filter (where x.estado = 'vigente')
+      into firme, con_tramite, n_pagos, ultimo
+      from movimientos x
+     where x.fondo_id = m.fondo_id and x.tipo = 'ingreso' and x.estado in ('vigente','por_aprobar')
+       and x.fecha >= m.desde and (m.hasta is null or x.fecha <= m.hasta);
+    en_dinero := firme;
+  end if;
+  total := coalesce(total, 0);
+  firme := least(firme, total); con_tramite := least(greatest(con_tramite, firme), total);
+  -- El porcentaje se trunca a un decimal: 100 % aparece solo cuando la meta está cumplida.
+  pct := case when total > 0 then trunc(firme * 100.0 / total, 1) else 0 end;
+  pct_t := case when total > 0 then trunc(con_tramite * 100.0 / total, 1) - pct else 0 end;
+  r := jsonb_build_object('id', m.id, 'nombre', m.nombre, 'tipo', m.tipo, 'mostrar', m.mostrar, 'desde', m.desde, 'hasta', m.hasta,
+         'pct', pct, 'pct_tramite', pct_t, 'cumplida', total > 0 and firme >= total, 'cuotas', cu, 'proxima', prox, 'ultimo_pago', ultimo);
+  if p_montos then
+    r := r || jsonb_build_object('total', total, 'avance', firme, 'en_tramite', con_tramite - firme, 'falta', total - firme);
+  end if;
+  if p_detalle then
+    r := r || jsonb_build_object('pagos', n_pagos, 'pagado_en_dinero', en_dinero, 'visible', m.visible, 'activa', m.activa, 'notas', m.notas,
+                                 'obligacion_id', m.obligacion_id, 'fondo_id', m.fondo_id, 'monto_meta', m.monto);
+  end if;
+  return r;
+end $$;
+
+-- Metas con su avance para quien tiene usuario. Tesorería ve todas, con montos y detalle; el resto de los miembros ve las que
+-- tesorería publicó para ellos, con montos solo si la meta no es «solo porcentaje».
+create or replace function public.avance_metas() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare tes boolean := ve_tesoreria();
+begin
+  perform _exigir(tes or es_miembro(), 'Tu usuario no está habilitado en la tesorería.');
+  return jsonb_build_object('al', now(), 'metas', (
+    select coalesce(jsonb_agg(_avance_meta(m, tes or m.mostrar <> 'porcentaje', tes) order by m.activa desc, m.created_at), '[]'::jsonb)
+      from metas m where tes or (m.activa and m.visible in ('miembros','publico'))));
+end $$;
+
+-- Metas que tesorería decidió publicar: cualquiera con el enlace ve su nombre y su avance. No lleva acreedor ni datos de personas.
+create or replace function public.metas_publicas() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('iglesia', (select iglesia from config), 'al', now(),
+    'metas', (select coalesce(jsonb_agg(_avance_meta(m, m.mostrar <> 'porcentaje', false) order by m.created_at), '[]'::jsonb)
+                from metas m where m.activa and m.visible = 'publico'))
+$$;
 
 -- ---------- movimientos ----------
 create or replace function public.registrar_movimiento(p_tipo text, p_fondo int, p_monto bigint, p_fecha date, p_custodia int, p_glosa text,
@@ -1145,8 +1455,9 @@ end $$;
 -- ---------- entregas con destinatario ----------
 create or replace function public.generar_enlace_entrega(p_mov uuid) returns text
 language plpgsql security definer set search_path = public, extensions as $$
-declare t text := encode(extensions.gen_random_bytes(18), 'hex');
+declare t text := encode(extensions.gen_random_bytes(18), 'hex') || '.' || (extract(epoch from now() + interval '30 days'))::bigint;
 begin
+  -- El enlace lleva su vencimiento (30 días). Como la huella guardada cubre el enlace completo, nadie puede cambiarle la fecha.
   perform _actor(array['tesorero','secretario']);
   update movimientos set entrega_token_hash = encode(extensions.digest(t, 'sha256'), 'hex')
    where id = p_mov and entrega_estado = 'por_confirmar' and estado <> 'anulado' and estado <> 'rechazado';
@@ -1177,8 +1488,11 @@ end $$;
 -- Enlace enviado al teléfono de quien recibe (no requiere cuenta)
 create or replace function public.confirmar_entrega_enlace(p_token text) returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
-declare m movimientos;
+declare m movimientos; vence bigint;
 begin
+  if coalesce(p_token, '') !~ '^[0-9a-f]{36}(\.[0-9]{9,12})?$' then return jsonb_build_object('ok', false); end if;
+  vence := nullif(split_part(p_token, '.', 2), '')::bigint;
+  if vence is not null and vence < extract(epoch from now()) then return jsonb_build_object('ok', false, 'motivo', 'vencido'); end if;
   select * into m from movimientos
    where entrega_token_hash = encode(extensions.digest(coalesce(p_token, ''), 'sha256'), 'hex')
      and entrega_estado = 'por_confirmar' and estado in ('vigente','por_aprobar') for update;
@@ -1660,6 +1974,7 @@ begin
   perform _exigir(med in ('efectivo','transferencia','deposito','cheque','otro'), 'Fila ' || i || ': medio desconocido «' || (x ->> 'medio') || '».');
   begin d := (x ->> 'fecha')::date; exception when others then d := null; end;
   perform _exigir(d is not null, 'Fila ' || i || ': falta la fecha o no es una fecha válida.');
+  perform _exigir(d >= date '2000-01-01', 'Fila ' || i || ': la fecha ' || to_char(d, 'DD-MM-YYYY') || ' es anterior al año 2000. Revisa el año.');
   perform _exigir(c.fecha_inicio is not null, 'Falta fijar la fecha de inicio del sistema en Configuración.');
   perform _exigir(d < c.fecha_inicio, 'Fila ' || i || ': la fecha ' || to_char(d, 'DD-MM-YYYY') || ' no es anterior al inicio del registro oficial ('
                   || to_char(c.fecha_inicio, 'DD-MM-YYYY') || ').');
@@ -1670,6 +1985,9 @@ begin
   begin m := (x ->> 'monto')::numeric; exception when others then m := null; end;
   perform _exigir(m is not null and m <> 0, 'Fila ' || i || ': el monto falta o no es un número.');
   perform _exigir(m = round(m), 'Fila ' || i || ': el monto debe ser en pesos, sin decimales.');
+  perform _exigir(abs(m) <= 99999999999, 'Fila ' || i || ': el monto es demasiado grande. Revisa los ceros.');
+  perform _exigir(char_length(coalesce(x ->> 'glosa', '')) <= 300, 'Fila ' || i || ': la glosa supera los 300 caracteres.');
+  perform _exigir(char_length(coalesce(x ->> 'folio_original', '')) <= 40, 'Fila ' || i || ': el folio original supera los 40 caracteres.');
   return jsonb_build_object('fondo', f, 'fondo_nombre', fn, 'tipo', t, 'categoria', cat, 'custodia', cu, 'fecha', d, 'monto', abs(m)::bigint,
     'medio', med, 'glosa', coalesce(nullif(trim(x ->> 'glosa'), ''), 'Historia importada'), 'folio_original', x ->> 'folio_original',
     'cliente', md5('hist|' || x::text)::uuid);   -- volver a importar la misma fila no la duplica
@@ -1815,7 +2133,7 @@ $$;
 create or replace function public.verificar_integridad()
 returns table (problema text, tabla text, registro text, detalle text)
 language plpgsql stable security definer set search_path = public, extensions set "TimeZone" = 'UTC' as $$
-declare b bitacora; prev text := null; t text; x record; st jsonb; e record; k text; enc boolean;
+declare b bitacora; prev text := null; t text; x record; st jsonb; act jsonb; e record; k text; enc boolean;
 begin
   perform _actor(array['admin','tesorero','aprobador','revisor'], false);
   for b in select * from bitacora order by id loop
@@ -1828,7 +2146,7 @@ begin
   end loop;
   foreach t in array array['config','fondos','personas','custodias','categorias','acuerdos','compromisos','obligaciones','cuotas_obligacion',
                            'anulaciones','conteos','recibos','movimientos','arqueos','cierres','observaciones','observacion_respuestas',
-                           'cartola_lineas','adjuntos'] loop
+                           'cartola_lineas','adjuntos','metas'] loop
     for x in execute format('select coalesce(to_jsonb(z) ->> ''id'', to_jsonb(z) ->> ''serie'') as k, to_jsonb(z) as j from public.%I z', t) loop
       st := null; enc := false;
       for e in select accion, datos from bitacora where bitacora.tabla = t and bitacora.registro = x.k order by id loop
@@ -1840,10 +2158,15 @@ begin
       end loop;
       if not enc then
         problema := 'sin_bitacora'; tabla := t; registro := x.k; detalle := 'Registro creado por fuera del sistema.'; return next;
-      elsif st is not null and st <> x.j then
-        problema := 'registro_alterado'; tabla := t; registro := x.k;
-        detalle := 'Campos distintos a lo registrado: ' || (select string_agg(key, ', ') from jsonb_each(x.j) where (st -> key) is distinct from value);
-        return next;
+      elsif st is not null then
+        -- Una columna agregada después de que el registro se creó no está en su bitácora. Mientras siga vacía no es una alteración:
+        -- se compara sin ella. En cuanto alguien la llena, el cambio queda en la bitácora como cualquier otro.
+        select coalesce(jsonb_object_agg(key, value), '{}'::jsonb) into act from jsonb_each(x.j) where st ? key or value <> 'null'::jsonb;
+        if st <> act then
+          problema := 'registro_alterado'; tabla := t; registro := x.k;
+          detalle := 'Campos distintos a lo registrado: ' || (select string_agg(key, ', ') from jsonb_each(act) where (st -> key) is distinct from value);
+          return next;
+        end if;
       end if;
     end loop;
     for x in select distinct bt.registro as k from bitacora bt where bt.tabla = t and bt.accion = 'INSERT' loop
@@ -1866,10 +2189,64 @@ begin
   end loop;
 end $$;
 
+-- ---------- balance anual (estatuto: art. 26 f y art. 30) ----------
+-- El tesorero presenta en enero el balance general del año a la Comisión Revisora de Cuentas, y la comisión informa a la asamblea.
+-- Usa la misma regla de los cierres mensuales (_resumen): todo saldo es una suma de movimientos vigentes o por aprobar.
+create or replace function public.balance_anual(p_anio int) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare d1 date; d2 date; r jsonb;
+begin
+  perform _exigir(ve_tesoreria(), 'Sin acceso.');
+  perform _exigir(p_anio between 2000 and 2100, 'Año no válido.');
+  d1 := make_date(p_anio, 1, 1); d2 := make_date(p_anio + 1, 1, 1);
+  with a as (select x.*, coalesce(c.nombre, case x.tipo when 'traspaso' then case when x.importe > 0 then 'Traspasos recibidos' else 'Traspasos enviados' end else 'Ajustes' end) as concepto
+               from v_asientos x left join categorias c on c.id = x.categoria_id)
+  select jsonb_build_object(
+    'anio', p_anio, 'iglesia', (select iglesia from config), 'rut', (select rut from config), 'generado_at', now(),
+    'desde', greatest(d1, coalesce((select min(fecha) from a), d1)), 'hasta', least(d2 - 1, _hoy()),
+    'fondos', (select coalesce(jsonb_agg(jsonb_build_object(
+        'fondo', f.nombre,
+        'inicial', (select coalesce(sum(importe), 0) from a where a.fondo_id = f.id and a.fecha < d1),
+        'entradas', (select coalesce(sum(importe), 0) from a where a.fondo_id = f.id and a.fecha >= d1 and a.fecha < d2 and importe > 0),
+        'salidas', (select coalesce(-sum(importe), 0) from a where a.fondo_id = f.id and a.fecha >= d1 and a.fecha < d2 and importe < 0),
+        'final', (select coalesce(sum(importe), 0) from a where a.fondo_id = f.id and a.fecha < d2),
+        'conceptos', (select coalesce(jsonb_agg(jsonb_build_object('concepto', concepto, 'total', total, 'registros', n) order by total desc), '[]') from
+           (select concepto, sum(importe) as total, count(*) as n from a where a.fondo_id = f.id and a.fecha >= d1 and a.fecha < d2 group by concepto) q),
+        'meses', (select coalesce(jsonb_agg(jsonb_build_object('mes', mes, 'entradas', e, 'salidas', sal) order by mes), '[]') from
+           (select to_char(a.fecha, 'YYYY-MM') as mes, coalesce(sum(importe) filter (where importe > 0), 0) as e, coalesce(-sum(importe) filter (where importe < 0), 0) as sal
+              from a where a.fondo_id = f.id and a.fecha >= d1 and a.fecha < d2 group by 1) q)
+      ) order by f.id), '[]') from fondos f where f.activo or exists (select 1 from a where a.fondo_id = f.id and a.fecha < d2)),
+    'custodias', (select coalesce(jsonb_agg(jsonb_build_object('custodia', cu.nombre, 'tipo', cu.tipo,
+        'final', (select coalesce(sum(importe), 0) from a where a.custodia_id = cu.id and a.fecha < d2)) order by cu.id), '[]') from custodias cu),
+    'obligaciones', (select coalesce(jsonb_agg(jsonb_build_object('nombre', o.nombre, 'tipo', o.tipo, 'monto', o.monto, 'saldo', _saldo_obligacion(o.id),
+        'pagado_en_el_anio', (select coalesce(sum(m.monto), 0) from movimientos m where m.obligacion_id = o.id and m.estado in ('vigente','por_aprobar') and m.fecha >= d1 and m.fecha < d2)) order by o.created_at), '[]')
+        from obligaciones o where o.activa),
+    'control', jsonb_build_object(
+        'meses_cerrados', (select count(*) from cierres where periodo like p_anio || '-%' and estado = 'cerrado'),
+        'movimientos', (select count(*) from movimientos m where m.fecha >= d1 and m.fecha < d2 and m.estado in ('vigente','por_aprobar')),
+        'sin_comprobante', (select count(*) from movimientos m where m.fecha >= d1 and m.fecha < d2 and m.estado in ('vigente','por_aprobar') and m.tipo in ('ingreso','egreso') and not _tiene_respaldo(m)),
+        'por_aprobar', (select count(*) from movimientos m where m.fecha >= d1 and m.fecha < d2 and m.estado = 'por_aprobar'),
+        'anulados', (select count(*) from movimientos m where m.fecha >= d1 and m.fecha < d2 and m.estado = 'anulado'),
+        'observaciones_abiertas', (select count(*) from observaciones where estado <> 'aclarada'))
+  ) into r;
+  return r;
+end $$;
+
+-- ---------- versión del esquema ----------
+-- La app compara este número con el que necesita (ESQUEMA_MINIMO en web/app.js) y avisa al administrador si la base quedó atrás.
+-- Súbelo cada vez que un cambio de este archivo sea necesario para la app publicada.
+create or replace function public.version_esquema() returns int
+language sql immutable set search_path = public as $$ select 20261215 $$;
+
 -- ---------- permisos de ejecución ----------
 revoke execute on all functions in schema public from public, anon;
 grant execute on all functions in schema public to authenticated;
 revoke execute on function public._bitacora(), public._inmutable(), public._proteger(), public._proteger_cierre(), public._control_periodo(),
   public._encadenar(text, text, text, jsonb, boolean), public._folio(text), public._resumen(text), public._sello(text),
   public._fila_historia(jsonb, int) from authenticated;
-grant execute on function public.resumen_publico(), public.verificar_recibo(text), public.confirmar_entrega_enlace(text) to anon;
+-- Funciones internas que solo llaman otras funciones: dejan de estar disponibles como llamadas directas desde la app.
+-- Quedan disponibles _conteo_oculto y _tiene_respaldo porque una política y una vista las evalúan con los permisos de quien consulta.
+revoke execute on function public._actor(text[], boolean), public._exigir(boolean, text), public._exigir_periodo(date), public._hoy(),
+  public._familia(uuid, uuid), public._vinculado(uuid), public._mes_cerrado(date), public._saldo_obligacion(uuid),
+  public._avance_meta(public.metas, boolean, boolean) from authenticated;
+grant execute on function public.resumen_publico(), public.verificar_recibo(text), public.confirmar_entrega_enlace(text), public.metas_publicas() to anon;
