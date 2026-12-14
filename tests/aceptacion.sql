@@ -297,7 +297,9 @@ insert into t_ids select 'hip', guardar_obligacion('hipoteca', 'Hipoteca del tem
 select t_ok(cargar_cuotas(t_id('hip'), '[{"numero":1,"vencimiento":"2026-12-05","monto":120000,"capital":100000},{"numero":2,"vencimiento":"2027-01-05","monto":120000,"capital":101000}]') = 2, 'calendario de cuotas cargado');
 insert into t_ids select 'pc1', registrar_movimiento('egreso', 2, 120000, current_date, 2, 'Cuota 1 hipoteca', (select id from categorias where clave='cuota_hipoteca'), 'transferencia', t_id('E'), null, null, null, null, null, (select id from cuotas_obligacion where numero=1));
 select t_as(:A); select aprobar_movimiento(t_id('pc1'), true); select t_as(:T);
+reset role;   -- función interna: la app ya no puede llamarla directamente (tests/endurecimiento.sql lo comprueba)
 select t_ok(_saldo_obligacion(t_id('hip')) = 900000, 'saldo de la deuda calculado desde los pagos');
+set role authenticated;
 select t_fail($q$update cuotas_obligacion set monto = 1$q$, 'el calendario no se edita');
 
 -- ===== Custodia y arqueo =====
