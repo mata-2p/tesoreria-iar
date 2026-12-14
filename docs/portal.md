@@ -35,7 +35,8 @@ sitio/
 - Identidad común: logo oficial, paleta en variables, fuente propia ([identidad.md](identidad.md)).
 - La app no asume que vive en la raíz: todas sus rutas son relativas, así que moverla a `/tesoreria/` no cambia el código.
 - `PORTAL_URL` en la configuración muestra «Volver al sitio de la iglesia» en la pantalla de ingreso.
-- Las tres funciones públicas (`resumen_publico`, `verificar_recibo`, `confirmar_entrega_enlace`) son las únicas que se pueden llamar sin sesión, y una prueba lo comprueba (`tests/endurecimiento.sql`, regla E2). El portal puede mostrar el resumen publicado llamando a la primera.
+- Las cuatro funciones públicas (`resumen_publico`, `metas_publicas`, `verificar_recibo`, `confirmar_entrega_enlace`) son las únicas que se pueden llamar sin sesión, y una prueba lo comprueba (`tests/endurecimiento.sql`, regla E2). El portal puede mostrar el resumen publicado llamando a la primera y el avance de las metas públicas llamando a la segunda.
+- La página `#avance` de la tesorería ya muestra las metas públicas sin usuario. La tesorería no se puede incrustar en un marco de otra página (su política de contenido lo impide): el portal debe pedir los datos con `metas_publicas()` y dibujarlos con su propio diseño.
 - Validaciones y mensajes en un módulo aparte (`web/validar.js`) que el portal puede reutilizar en su formulario de contacto.
 
 ## Seguridad al abrir una zona pública
@@ -43,7 +44,7 @@ sitio/
 Un sitio público recibe más visitas y más intentos que una app interna. Reglas para que eso no toque a la tesorería:
 
 1. **Cabeceras por zona.** `/tesoreria/*` mantiene la política estricta de hoy (solo su propio código y su proyecto de Supabase). Si la zona pública necesita incrustar un video, un mapa o la radio, ese permiso se da solo en sus rutas.
-2. **Sin sesión no se lee ninguna tabla de tesorería.** El rol `anon` solo recibe permisos explícitos sobre el esquema `portal` y las tres funciones públicas.
+2. **Sin sesión no se lee ninguna tabla de tesorería.** El rol `anon` solo recibe permisos explícitos sobre el esquema `portal` y las cuatro funciones públicas.
 3. **Formularios públicos con freno.** Contacto e inscripciones con límite por visitante (Cloudflare) y verificación de que es una persona, validada en el servidor.
 4. **Registro de usuarios cerrado.** Las cuentas las sigue creando un administrador. Si algún día se abre el registro para miembros, la vinculación por correo de `vincular_usuario()` debe cambiar a una invitación aprobada, no antes.
 5. **Datos personales.** Publicar fotos, nombres o testimonios necesita consentimiento registrado (Ley 19.628 y su reforma, Ley 21.719). Nada de lo que hoy guarda la tesorería sobre personas se publica.

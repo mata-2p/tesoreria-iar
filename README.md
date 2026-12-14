@@ -14,10 +14,12 @@ Sigue el documento «Sistema de tesorería IAR: requerimientos para pasar del pa
 - **Recibos del fondo del templo** con folio automático sin huecos, compromisos por persona, medio de pago, comprobante de transferencia, envío por WhatsApp o correo y código para verificarlo en línea. Funciona sin señal y sincroniza sin duplicar.
 - **Egresos con respaldo y cuatro ojos:** aprobación de otra persona según topes; nadie aprueba un pago a sí mismo o a un familiar; pagos a integrantes del directorio o familiares piden el acuerdo.
 - **Entregas con destinatario** (ofrenda pastoral, ofrendas de amor, predicadores): acuerdo que la respalda y confirmación de quien recibe con su usuario, firma en pantalla, foto del recibo firmado o enlace a su teléfono.
-- **Obligaciones** (hipoteca, préstamo interno) con calendario de cuotas, pagos contra cada cuota, saldo calculado y aviso antes del vencimiento.
+- **Deudas** (hipoteca, préstamo interno) con calendario de cuotas, pagos contra cada cuota o abonos directos, saldo calculado y aviso antes del vencimiento.
+- **Metas:** cuánto se ha pagado de una deuda o reunido en un fondo y cuánto falta, en porcentaje o en monto, calculado desde los movimientos aprobados y actualizado solo. Tesorería decide si la ven los miembros o cualquiera con el enlace.
 - **Cierre mensual:** lista de pendientes (sin comprobante, sin aprobación, sin confirmación); no cierra con pendientes sin justificar; lo prepara el tesorero y lo cierra un aprobador; queda un sello que se puede recalcular; resumen publicado a la congregación sin nombres.
 - **Comisión revisora** con acceso de lectura permanente, bitácora, observaciones con estado e historial, verificación de huellas y exportación completa.
-- **Aportantes** ven solo sus compromisos, aportes y recibos.
+- **Aportantes** ven solo sus compromisos, aportes y recibos, y las metas que tesorería publica para los miembros.
+- **Personas** con nombres y apellidos por separado, teléfono con país y correo con ayuda contra errores de tipeo, siempre con su consentimiento.
 
 ## Cómo protege la información
 
@@ -46,7 +48,9 @@ web/                     La aplicación (index.html, app.js, validar.js, styles.
 web/marca, web/fuentes   Logo, íconos y fuente, servidos desde el propio sitio
 scripts/build-config.sh  Genera web/config.js y ajusta las cabeceras al publicar
 tests/                   Pruebas contra un Postgres real, de las validaciones, de la paleta y de las pantallas
-docs/                    Puesta en marcha, identidad visual, estatuto, portal y notas legales
+tests/navegador/         Pruebas en un navegador real: accesibilidad, desbordes e interacción
+docs/                    Puesta en marcha, identidad visual, estándares, estatuto, portal y notas legales
+CLAUDE.md                Reglas del proyecto para quien lo modifique con un asistente de programación
 ```
 
 Este repositorio no contiene datos, claves ni la dirección del proyecto Supabase: se configuran como variables de entorno en Cloudflare y como secretos en GitHub.
@@ -57,9 +61,9 @@ Sigue la [guía paso a paso](docs/puesta-en-marcha.md). Toma unos 30 minutos y n
 
 ## Pruebas
 
-Cada cambio corre en GitHub Actions las 13 pruebas de aceptación del documento de requerimientos y más de 150 reglas de control y de endurecimiento contra un Postgres limpio: cambiar un monto, registrar en un mes cerrado, aprobar lo propio o de un familiar, cerrar con un egreso sin comprobante, folios consecutivos con un anulado, registro tardío, ofrenda con gasto del día, suma de la exportación, alteración directa en la base, vista del aportante, recibo sin conexión sincronizado dos veces y restauración del respaldo en una base nueva.
+Cada cambio corre en GitHub Actions las 13 pruebas de aceptación del documento de requerimientos y más de 200 reglas de control y de endurecimiento contra un Postgres limpio: cambiar un monto, registrar en un mes cerrado, aprobar lo propio o de un familiar, cerrar con un egreso sin comprobante, folios consecutivos con un anulado, registro tardío, ofrenda con gasto del día, suma de la exportación, alteración directa en la base, vista del aportante, recibo sin conexión sincronizado dos veces y restauración del respaldo en una base nueva.
 
-Además se prueban las validaciones y los mensajes en español, el contraste de la paleta en modo claro y oscuro, y lo que ve cada rol en pantalla.
+Además se prueban las validaciones y los mensajes en español, el contraste de la paleta en modo claro y oscuro, y lo que ve cada rol en pantalla. Un navegador real recorre todas las pantallas midiendo accesibilidad (WCAG 2.2 AA) y revisa la interacción con teclado y con toque.
 
 Para correrlas en tu equipo (Postgres 16 o superior, con `psql`, `pg_dump` y `pg_restore`, y Node 22):
 
@@ -69,10 +73,14 @@ node --test tests/*.test.mjs                             # validaciones, mensaje
 npm install --no-save --prefix tests jsdom@26.1.0 && node tests/pantallas.mjs   # pantallas por rol
 ```
 
+Las pruebas en el navegador se explican en [tests/navegador/LEEME.md](tests/navegador/LEEME.md).
+
 ## Documentos
 
 - [Puesta en marcha](docs/puesta-en-marcha.md) y [actualización](docs/puesta-en-marcha.md#5-actualizar-a-una-versión-nueva)
 - [Identidad visual](docs/identidad.md): logo, paleta, tipografía y forma de hablar
+- [Estándares de la web](docs/estandares.md): qué se usa de la plataforma y cómo se comprueba
+- [Revisión de diciembre de 2026](docs/revision-2026-12.md): el proyecto visto desde ingeniería, diseño, arquitectura, seguridad, base de datos e inteligencia artificial
 - [El estatuto y el sistema](docs/estatuto.md): qué pide el estatuto y cómo responde la tesorería
 - [Portal de la iglesia](docs/portal.md): cómo encaja la tesorería en el sitio principal
 - [Notas legales](docs/legal.md) · [Cambios](CAMBIOS.md)

@@ -1,0 +1,102 @@
+# Revisión del proyecto · diciembre de 2026
+
+El proyecto visto desde seis oficios. En cada uno: qué se miró, qué se corrigió en este cambio y qué queda pendiente, con quién lo decide. Lo que depende de cómo está configurada una instalación en particular no va en este documento, que es público: se revisa dentro de la app, en **Configuración → Revisión de seguridad**.
+
+## Ingeniería de software
+
+**Qué se miró.** Que cada regla tenga su prueba, que los errores lleguen a la persona con una salida, y que nada quede a medio usar.
+
+**Corregido.**
+
+- El valor «días para cerrar el mes» se guardaba y no hacía nada. Ahora Inicio avisa cuando un cierre está atrasado.
+- Una deuda sin calendario de cuotas no se podía pagar desde la app. Ahora acepta abonos directos.
+- Al cambiar una opción de un formulario, el foco quedaba fuera del diálogo y las casillas marcadas se perdían. Ahora el foco vuelve al mismo campo y las casillas se conservan.
+- Las pruebas en un navegador real vivían fuera del repositorio. Ahora están en `tests/navegador/` y corren en cada cambio.
+- El flujo de respaldo terminaba «bien» aunque no respaldara nada por falta de sus secretos. Ahora lo dice con un aviso visible.
+
+**Pendiente.**
+
+- `web/app.js` es un solo archivo de unas 1.500 líneas largas. Funciona y está probado, pero cuesta leerlo. Conviene partirlo por tema (registro, libro, control, ajustes) en una etapa sin cambios de comportamiento, con las pruebas actuales como red.
+- Las pruebas de la base usan la fecha del día y meses fijos de 2026. Hay que revisarlas al cambiar de año.
+- La librería que lee Excel (`web/vendor/xlsx`, versión 0.18.5) tiene fallas conocidas que su autor corrigió en versiones posteriores, y esas solo se distribuyen desde su propio sitio. Mientras tanto la app acepta únicamente planillas de hasta 5 MB y solo de personas de tesorería. Conviene actualizarla bajándola de ese sitio y anotando su huella en `web/vendor/LEEME.md`.
+
+## Diseño y experiencia de uso
+
+**Qué se miró.** Las pantallas en el teléfono y en el computador con cada rol, con la pauta de la crítica de diseño (primera impresión, uso, jerarquía, consistencia, accesibilidad) y la de formularios.
+
+**Lo que funciona.** Encabezado sobrio con el logo oficial, una acción principal por pantalla, saldos a la vista en Inicio, nada depende de pasar el cursor.
+
+**Corregido.**
+
+| Hallazgo | Gravedad | Qué se hizo |
+|---|---|---|
+| Párrafos largos en gris al inicio de casi todas las pantallas | Media | Una frase que dice para qué sirve la pantalla y el detalle plegado en «Cómo funciona» |
+| Formulario de persona con 12 campos seguidos | Media | Tres grupos con título y los datos opcionales plegados |
+| La ayuda de Configuración estaba al final, lejos del campo que explicaba | Media | Cada ayuda va debajo de su campo |
+| En la tarjeta de una deuda, lo importante (cuánto falta) quedaba bajo los datos | Media | Primero cuánto falta y la próxima cuota; datos y calendario plegados |
+| En el teléfono, la etiqueta «Bien / Revisar» se montaba sobre el texto | Alta | Etiqueta y texto en columnas separadas |
+| Botones «Guardar» iguales en todos los formularios | Baja | Cada botón dice lo que hace |
+| El asterisco de obligatorio no se explicaba | Baja | Se explica una vez por formulario |
+| «Obligaciones» es una palabra de contador | Baja | La pantalla se llama «Deudas» |
+| Texto corrido a todo el ancho en el computador | Baja | Máximo de unas 70 letras por línea |
+
+**Pendiente.** Probar con cinco personas reales haciendo tareas (contar una ofrenda, emitir un recibo, pagar una cuota) y mirar dónde dudan. Las pautas ayudan, pero no reemplazan esa prueba.
+
+## Arquitectura
+
+**Qué se miró.** Que las piezas puedan cambiar por separado y que una falla de una no bote a las otras.
+
+- **La base manda.** Las reglas viven en funciones y en la seguridad por fila; la app solo muestra y pide. Eso se mantuvo: el avance de una meta lo calcula la base, no la pantalla.
+- **App y base se actualizan por separado.** La app dice qué versión de la base necesita y avisa si no la encuentra. En este cambio se comprobó en los dos sentidos: la app anterior con la base nueva, y la app nueva con la base anterior.
+- **Un solo archivo de esquema, repetible.** Este fue el primer cambio que agrega columnas a una tabla con datos. Se comprobó que actualizar una base instalada deja exactamente el mismo esquema que una instalación limpia, y la regla quedó escrita en la guía de actualización.
+- **Metas «en vivo» por consulta cada 15 segundos**, no por una conexión permanente. Es lo más simple que cumple, se prueba de punta a punta y no agrega una pieza que pueda fallar. Si algún día se quiere el aviso instantáneo, la pantalla ya está preparada para recibirlo.
+- **Portal de la iglesia.** `metas_publicas()` se suma a las funciones que el portal puede usar sin sesión ([portal.md](portal.md)).
+
+**Pendiente.** Decidir con el directorio el dominio propio y la etapa 1 del portal.
+
+## Seguridad
+
+**Qué se miró.** Lo nuevo que queda expuesto con este cambio, con la pauta de OWASP para API.
+
+- **Una función pública más** (`metas_publicas`). Entrega solo metas que tesorería marcó como públicas; si la meta es «solo porcentaje», no entrega montos; nunca entrega acreedor, notas ni datos de personas. Hay pruebas de cada caso.
+- **Quien no es de tesorería** recibe las metas por una función que filtra, no leyendo la tabla.
+- **El cálculo interno** no se puede llamar desde la app.
+- **Privacidad por defecto:** una meta nueva la ve solo tesorería. Publicarla es una decisión explícita y queda en la bitácora.
+- **Datos de otras personas:** el navegador ya no ofrece rellenar la ficha de un tercero con los datos de quien usa la app.
+- **Todo texto que viene de la base** pasa por el mismo filtro antes de entrar a la página; la política de contenido no cambió.
+
+**Pendiente (lo decide quien administra la instalación).** Mantener cerrado el registro público de usuarios, activar el segundo factor para quien registra o aprueba, configurar los secretos del respaldo y proteger la rama principal del repositorio para que nada se publique sin pasar las pruebas.
+
+## Base de datos
+
+**Qué se miró.** Integridad, índices, permisos, y que la actualización no rompa la versión que está corriendo.
+
+- Reglas con nombre en la tabla nueva y en las columnas nuevas; el nombre completo no puede dejar de calzar con sus partes.
+- Una deuda tiene a lo más una meta activa (índice único filtrado).
+- Los índices que usan las consultas nuevas ya existían; no se agregó ninguno que encarezca la escritura.
+- La verificación de la bitácora distingue una columna recién agregada de una alteración.
+- La actualización se probó sobre una base instalada con la versión anterior y con datos: sin errores, repetible, bitácora íntegra.
+- El cambio se aplica en una sola transacción: si algo falla, no queda a medias.
+
+**Pendiente.** Hacer una vez la prueba de restauración del respaldo en un proyecto vacío ([puesta-en-marcha.md](puesta-en-marcha.md#6-respaldo-diario-y-proyecto-siempre-activo)). Un respaldo que nunca se restauró no cuenta.
+
+## Inteligencia artificial
+
+**Qué se miró.** Si alguna parte del sistema debería usar un modelo de lenguaje, y cómo se trabaja en el repositorio con asistentes de programación.
+
+- **En la tesorería, hoy no.** Cada cálculo debe poder rehacerse a mano desde los movimientos, y un modelo no ofrece eso. Lo que una persona pediría a un modelo (¿hay un pago duplicado?, ¿falta un comprobante?) se resuelve mejor con reglas, que ya existen como pendientes del cierre.
+- **Dónde sí podría ayudar más adelante,** siempre proponiendo y nunca decidiendo: leer una boleta fotografiada para sugerir monto, fecha y emisor, que la persona confirma. Antes hay que resolver dónde corre (una boleta lleva datos de terceros) y medir cuánto acierta con boletas reales.
+- **Reglas para asistentes de programación.** Este repositorio se modifica con ayuda de asistentes. `CLAUDE.md` deja escritas las reglas que no se negocian (no escribir tablas, no borrar, no subir datos, cómo cambiar la base) y qué pruebas correr antes de dar algo por terminado. Las pruebas automáticas son el control: un cambio que rompe una regla no pasa.
+
+## Cómo se comprobó este cambio
+
+| Prueba | Resultado |
+|---|---|
+| Base de datos (`tests/correr.sh`) | 230 reglas, todas bien |
+| Validaciones, mensajes y paleta (`node --test tests/*.test.mjs`) | 21 de 21 |
+| Pantallas por rol (`tests/pantallas.mjs`) | 86 de 86 |
+| Navegador real, accesibilidad y desbordes (`tests/navegador/capturar.mjs`) | 118 pantallas y diálogos con cuatro roles, 0 problemas. También a 320, 360, 768 y 1.024 px de ancho, en modo oscuro y con la política de contenido activa |
+| La app nueva contra una base sin actualizar | Avisa qué hacer, abre igual y no pierde lo escrito |
+| Navegador real, interacción (`tests/navegador/interaccion.mjs`) | 50 de 50 |
+| Actualizar una base instalada, con datos | Mismo esquema que una instalación limpia; bitácora íntegra |
+| La app anterior contra la base nueva | Sus 129 reglas de aceptación siguen pasando |

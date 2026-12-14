@@ -1,0 +1,59 @@
+# Reglas del proyecto para asistentes de programación
+
+Este repositorio es **público** y la app maneja dinero y datos personales de una iglesia. Lee esto antes de cambiar algo. Vale igual para una persona que para un asistente.
+
+## Lo que nunca se hace
+
+- No subir datos reales, claves, la dirección del proyecto de Supabase ni respaldos. Los nombres y correos de las pruebas son ficticios.
+- La app no escribe tablas. Todo cambio pasa por una función de la base que comprueba quién llama con `_actor(...)`.
+- Nada se borra ni se corrige en silencio: se anula con motivo o se archiva. No agregues `delete`, ni `update` sin `where`.
+- No cargar código, fuentes ni estilos de otros sitios. La política de contenido (`web/_headers`) lo impide y así debe seguir.
+- No aplicar cambios en la base de producción ni publicar sin que el responsable lo pida de forma explícita.
+
+## Cómo se cambia la base (`supabase/schema.sql`)
+
+- Es un solo archivo que se puede ejecutar varias veces sobre una base con datos. Todo lleva `if not exists` o `create or replace`.
+- Lo nuevo se agrega; nada se renombra ni se quita en el mismo cambio en que la app deja de usarlo. La app publicada debe seguir funcionando con la base nueva.
+- Una función que cambia sus parámetros: `drop function if exists` de la firma anterior y parámetros nuevos con valor por defecto.
+- Toda función fija `set search_path = public` y comprueba el rol de quien llama. Las internas (`_nombre`) se quitan de `authenticated` al final del archivo.
+- Una tabla nueva entra en cuatro listas: bitácora, «no borrar», seguridad por fila y `verificar_integridad()`. Sus reglas llevan nombre (`ck_…`, `uq_…`).
+- Un texto, un monto o una fecha nuevos entran en la lista de límites del archivo y en `LARGOS_BD` de `web/validar.js`.
+- Si la app necesita el cambio, sube `version_esquema()` y `ESQUEMA_MINIMO` en `web/app.js`.
+- Todo saldo o avance se calcula desde los movimientos. No se guarda un total que alguien pueda editar.
+
+## Cómo se cambia la app (`web/`)
+
+- Sin compilación y sin dependencias nuevas. Usa lo que el navegador ya trae (`docs/estandares.md`).
+- Todo lo que venga de la base pasa por `esc()` antes de entrar al HTML.
+- Las validaciones van en `web/validar.js`, sin tocar la página, con su prueba en `tests/validar.test.mjs` y con las mismas reglas que la base.
+- Textos en español de Chile, cortos y sin culpar: dicen qué pasó y cómo seguir. Cada botón dice lo que hace.
+- Un formulario largo va en grupos; la ayuda va debajo de su campo; lo opcional se pliega.
+- Accesibilidad WCAG 2.2 AA: nombre en cada campo, foco visible, nada depende solo del color, 44 px en lo que se toca.
+- Al cambiar archivos de la app, sube `CACHE` en `web/sw.js`.
+- Colores, medidas y fuente salen de las variables de `web/styles.css` (`docs/identidad.md`).
+
+## Antes de dar algo por terminado
+
+Un cambio no está listo porque «debería funcionar». Corre esto y pega el resultado:
+
+```sh
+PGHOST=localhost PGUSER=postgres tests/correr.sh                                  # base de datos
+node --check web/app.js && node --test tests/*.test.mjs                           # sintaxis y validaciones
+npm install --no-save --prefix tests jsdom@26.1.0 && node tests/pantallas.mjs     # pantallas por rol
+```
+
+Si tocaste pantallas, corre también las pruebas del navegador (`tests/navegador/LEEME.md`). Si tocaste la base, comprueba que una base instalada con la versión anterior se actualiza sin errores y que `verificar_integridad()` no informa problemas.
+
+Cada regla nueva lleva su prueba. Una prueba que falla no se borra ni se relaja para que pase: se corrige la causa.
+
+## Dónde está cada cosa
+
+| Tema | Archivo |
+|---|---|
+| Puesta en marcha, actualización y respaldo | `docs/puesta-en-marcha.md` |
+| Identidad visual y forma de hablar | `docs/identidad.md` |
+| Estándares de la web que se usan | `docs/estandares.md` |
+| Qué pide el estatuto | `docs/estatuto.md` |
+| Portal de la iglesia | `docs/portal.md` |
+| Datos personales y notas legales | `docs/legal.md` |
+| Historial de cambios | `CAMBIOS.md` |
