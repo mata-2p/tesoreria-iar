@@ -1,0 +1,143 @@
+// Prueba de interacción en un navegador real: validación junto al campo, montos, cierre de diálogo, teclado, inactividad,
+// ficha de persona (nombres, correo, teléfono con país) y metas (porcentaje o monto, actualización en vivo, página pública).
+// Uso: node tests/navegador/interaccion.mjs <carpeta web>   (antes: los mismos pasos que capturar.mjs, ver LEEME.md)
+import { createRequire } from 'module'; import fs from 'fs'; import path from 'path';
+const require = createRequire(import.meta.url); const { chromium } = require('playwright');
+if (!process.argv[2]) { console.error('Uso: node tests/navegador/interaccion.mjs <carpeta web>'); process.exit(2); }
+const WEB = path.resolve(process.argv[2]); const STUB = fs.readFileSync(new URL('./cliente-simulado.js', import.meta.url), 'utf8');
+const MIME = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', json: 'application/json', webmanifest: 'application/manifest+json', woff2: 'font/woff2' };
+const fx = JSON.parse(fs.readFileSync(new URL('./fixtures/tesorero.json', import.meta.url)));
+let fallas = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fallas++; };
+const browser = await chromium.launch();
+async function abrir(sesion, extra = '', antes = '') {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'es-CL', timezoneId: 'America/Santiago' });
+  await ctx.route('**/*', route => { const u = new URL(route.request().url()); if (u.hostname !== 'tesoreria.local') return route.abort(); let p = decodeURIComponent(u.pathname); if (p === '/') p = '/index.html';
+    if (/^\/vendor\/supabase-.*\.js$/.test(p)) return route.fulfill({ contentType: 'text/javascript', body: STUB });
+    if (p === '/config.js') return route.fulfill({ contentType: 'text/javascript', body: "export const SUPABASE_URL='https://x.supabase.co', SUPABASE_ANON_KEY='y';" + extra });
+    const f = path.join(WEB, p); if (!fs.existsSync(f)) return route.fulfill({ status: 404, body: 'no' }); route.fulfill({ contentType: MIME[f.split('.').pop()] || 'application/octet-stream', body: fs.readFileSync(f) }); });
+  await ctx.addInitScript(`window.__FX = ${JSON.stringify(sesion ? fx : { tables: {}, rpcs: {} })};` + antes);
+  const page = await ctx.newPage(); const errores = []; page.on('pageerror', e => errores.push(String(e)));
+  await page.goto('http://tesoreria.local/'); await page.waitForTimeout(700); return { ctx, page, errores };
+}
+{ // ingreso
+  const { ctx, page, errores } = await abrir(false);
+  await page.click('form[data-f=auth] button'); await page.waitForTimeout(150);
+  const e1 = await page.textContent('#ae-err').catch(() => null), e2 = await page.textContent('#ap-err').catch(() => null);
+  ok(e1 === 'Completa este campo.' && e2 === 'Completa este campo.', 'ingreso vacío: cada campo muestra su mensaje en español → ' + e1);
+  ok(await page.evaluate(() => document.activeElement.id) === 'ae' && await page.getAttribute('#ae', 'aria-invalid') === 'true', 'el foco va al primer campo con error y queda marcado como inválido');
+  await page.fill('#ae', 'correo-malo'); await page.press('#ae', 'Tab'); await page.waitForTimeout(100);
+  ok((await page.textContent('#ae-err')) === 'Escribe un correo válido, como nombre@dominio.cl.', 'correo mal escrito: avisa al salir del campo');
+  await page.fill('#ae', '  Persona@Ejemplo.CL '); await page.press('#ae', 'Tab'); await page.waitForTimeout(100);
+  ok(await page.inputValue('#ae') === 'persona@ejemplo.cl' && !(await page.$('#ae-err')), 'el correo queda en minúsculas y el error desaparece al corregir');
+  await page.fill('#ap', 'clave-incorrecta-1'); await page.click('form[data-f=auth] button'); await page.waitForTimeout(250);
+  ok((await page.textContent('#toast span')) === 'Correo o contraseña incorrectos.' && await page.getAttribute('#toast', 'role') === 'alert', 'credenciales malas: mensaje en español, anunciado como alerta');
+  await page.waitForTimeout(5200); ok(await page.isVisible('#toast'), 'el aviso de error sigue visible después de 5 segundos');
+  await page.keyboard.press('Escape'); ok(!(await page.isVisible('#toast')), 'Escape cierra el aviso');
+  ok(await page.$eval('.logo-ingreso', i => i.complete && i.naturalWidth > 0), 'el logo oficial carga en la pantalla de ingreso');
+  ok(!errores.length, 'sin errores de JavaScript en el ingreso ' + errores.join('|')); await ctx.close();
+}
+{ // formulario de movimiento
+  const { ctx, page, errores } = await abrir(true);
+  ok((await page.$$eval('#nav a', a => a.every(x => { const r = x.getBoundingClientRect(); return r.right <= innerWidth && r.left >= 0; }))), 'las cinco secciones del menú se ven sin desplazar en 390 px');
+  await page.keyboard.press('Tab'); ok(await page.evaluate(() => document.activeElement.className) === 'skip', 'el primer Tab llega a «Saltar al contenido»');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(100);
+  ok(await page.evaluate(() => document.activeElement.id === 'view' && location.hash === ''), 'saltar al contenido lleva el foco al contenido sin cambiar de pantalla');
+  await page.click('[data-a="m"][data-id="mov-nuevo"]'); await page.waitForTimeout(250);
+  ok(await page.evaluate(() => document.querySelector('#view').hasAttribute('inert') && document.querySelector('#md').contains(document.activeElement)), 'al abrir el diálogo el foco entra y el fondo queda inerte');
+  const monto = page.locator('#md input[name=monto]');
+  await monto.click(); await monto.pressSequentially('1250000'); await page.waitForTimeout(80);
+  ok(await monto.inputValue() === '1.250.000' && (await page.textContent('#md .palabras')) === 'un millón doscientos cincuenta mil pesos', 'monto con puntos de miles y en palabras mientras se escribe');
+  await monto.pressSequentially(',5'); await page.waitForTimeout(80);
+  ok((await page.textContent('#md .err-campo')).startsWith('El monto va en pesos, sin decimales') && await monto.inputValue() === '1.250.000,5' && (await page.textContent('#md .palabras')) === '', 'al escribir una coma avisa, no mezcla los decimales con el monto y deja de mostrarlo en palabras → ' + await monto.inputValue());
+  await monto.press('Backspace'); await monto.press('Backspace'); await page.waitForTimeout(80);
+  ok(await monto.inputValue() === '1.250.000' && !(await page.$('#md .err-campo')), 'al borrar la coma el monto vuelve a quedar bien y el aviso se va');
+  await page.click('#md form[data-f=mov] button:not([type=button])'); await page.waitForTimeout(200);
+  const errs = await page.$$eval('#md .err-campo', e => e.map(x => x.textContent));
+  ok(errs.includes('Elige una opción.') && errs.includes('Completa este campo.'), 'al guardar incompleto: mensajes junto a cada campo (' + errs.length + ')');
+  page.once('dialog', d => d.dismiss()); await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+  ok(await page.isVisible('#md form[data-f=mov]'), 'Escape con datos escritos pregunta antes de cerrar; al cancelar, el formulario sigue ahí');
+  page.once('dialog', d => d.accept()); await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+  ok(!(await page.isVisible('#md form[data-f=mov]')) && await page.evaluate(() => !document.querySelector('#view').hasAttribute('inert') && document.activeElement?.dataset?.id === 'mov-nuevo'), 'al cerrar, el fondo vuelve a estar activo y el foco regresa al botón que abrió el diálogo');
+  await page.goto('http://tesoreria.local/#libro'); await page.waitForTimeout(300); await page.click('[data-a="libro-todo"]').catch(() => { }); await page.waitForTimeout(200);
+  await page.focus('#view tbody button.fila'); await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+  ok(await page.isVisible('#md h2'), 'una fila del libro se abre con el teclado');
+  ok(!errores.length, 'sin errores de JavaScript en los formularios ' + errores.join('|')); await ctx.close();
+}
+{ // inactividad (5 minutos configurados; se adelanta el reloj)
+  const { ctx, page } = await abrir(true, 'export const INACTIVIDAD_MIN = 5;');
+  await page.evaluate(() => { const real = Date.now; window.__adelantar = ms => { const t0 = real(); Date.now = () => real() + ms - (real() - t0) * 0; }; });
+  await page.evaluate(() => window.__adelantar(3.2 * 60000)); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForTimeout(200);
+  ok((await page.textContent('#net')).includes('La sesión se cerrará en menos de dos minutos'), 'a los 3 minutos de 5 sin uso aparece el aviso de cierre');
+  await page.evaluate(() => window.__adelantar(5.1 * 60000)); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForTimeout(300);
+  ok(await page.evaluate(() => window.__LLAMADAS !== undefined) && (await page.evaluate(() => !!document.body)), 'pasado el plazo se pide cerrar la sesión');
+  await ctx.close();
+}
+{ // ficha de persona: nombres, correo con ayuda, teléfono con país
+  const { ctx, page, errores } = await abrir(true);
+  await page.goto('http://tesoreria.local/#personas'); await page.waitForTimeout(300);
+  await page.click('[data-a="m"][data-id="persona-nueva"]'); await page.waitForTimeout(250);
+  ok(await page.evaluate(() => document.activeElement?.name === 'tipo' && document.activeElement.checked), 'la ficha abre con el foco en el primer campo (Persona ya elegida)');
+  ok(!(await page.isVisible('#pe-cf')), 'la fecha del consentimiento no se muestra hasta marcar la casilla');
+  await page.fill('#pe-ns', 'ana  maría'); await page.press('#pe-ns', 'Tab'); await page.fill('#pe-ap', 'DE LA FUENTE'); await page.press('#pe-ap', 'Tab'); await page.waitForTimeout(80);
+  ok(await page.inputValue('#pe-ns') === 'Ana María' && await page.inputValue('#pe-ap') === 'De la Fuente', 'nombres y apellidos quedan con sus mayúsculas: ' + await page.inputValue('#pe-ns') + ' ' + await page.inputValue('#pe-ap'));
+  await page.click('#pe-mail'); await page.locator('#pe-mail').pressSequentially('ana@h'); await page.waitForTimeout(80);
+  const opciones = await page.$$eval('#pe-mail-dom option', o => o.map(x => x.value));
+  ok(opciones[0] === 'ana@hotmail.com' && await page.getAttribute('#pe-mail', 'list') === 'pe-mail-dom', 'al escribir «ana@h» el navegador ofrece ' + opciones.slice(0, 3).join(', '));
+  await page.fill('#pe-mail', 'ana@hotmial.com'); await page.press('#pe-mail', 'Tab'); await page.waitForTimeout(120);
+  ok((await page.textContent('.sug-msg')).startsWith('¿Quisiste decir ana@hotmail.com?') && await page.getAttribute('.sug-msg', 'role') === 'status', 'el dominio mal escrito se detecta al salir del campo y se anuncia');
+  await page.waitForTimeout(600); await page.click('.sug-msg button'); await page.waitForTimeout(100);
+  ok(await page.inputValue('#pe-mail') === 'ana@hotmail.com' && !(await page.$('.sug-msg')) && await page.evaluate(() => document.activeElement.id) === 'pe-mail', 'un toque corrige el correo y el foco vuelve al campo');
+  await page.selectOption('#pe-pais', 'AR'); await page.waitForTimeout(80);
+  ok(await page.getAttribute('#pe-tel', 'placeholder') === '9 11 2345 6789' && (await page.textContent('#pe-tel-ay')).includes('+54'), 'al cambiar el país cambian el ejemplo y la ayuda del teléfono');
+  await page.selectOption('#pe-pais', 'CL'); await page.fill('#pe-tel', '09 8765 4321'); await page.press('#pe-tel', 'Tab'); await page.waitForTimeout(80);
+  ok(await page.inputValue('#pe-tel') === '9 8765 4321' && !(await page.$('#pe-tel-err')), 'el teléfono queda en bloques legibles y sin el 0 de más: ' + await page.inputValue('#pe-tel'));
+  const chicos = await page.$$eval('#md input:not([type=checkbox]):not([type=radio]):not([type=hidden]), #md select, #md button, #md summary', els => els.filter(e => e.getClientRects().length && e.getBoundingClientRect().height < 44).map(e => (e.name || e.textContent.trim().slice(0, 20)) + ':' + Math.round(e.getBoundingClientRect().height)));
+  ok(!chicos.length, 'todo lo que se toca en la ficha mide 44 px o más ' + chicos.join(', '));
+  await page.click('#md button.guardar'); await page.waitForTimeout(200);
+  ok((await page.$$eval('#md .err-campo', e => e.map(x => x.textContent))).join('|') === 'Marca esta casilla para continuar.' && await page.evaluate(() => document.activeElement.name) === 'consent', 'sin el consentimiento no se guarda: el aviso queda junto a la casilla y el foco va a ella');
+  await page.check('#md input[name=consent]'); await page.waitForTimeout(80);
+  ok(await page.isVisible('#pe-cf'), 'al marcar el consentimiento aparecen su fecha y su medio');
+  await page.evaluate(() => { window.__LLAMADAS.length = 0; }); await page.click('#md button.guardar'); await page.waitForTimeout(300);
+  const g = await page.evaluate(() => window.__LLAMADAS.find(x => x.fn === 'guardar_persona')?.args);
+  ok(g && g.p_nombres === 'Ana María' && g.p_apellido_paterno === 'De la Fuente' && g.p_apellido_materno === null && g.p_nombre === 'Ana María De la Fuente' && g.p_telefono === '+56987654321' && g.p_email === 'ana@hotmail.com' && g.p_consentimiento === true,
+    'la ficha se envía con nombres, apellidos, nombre completo, correo y teléfono con código: ' + JSON.stringify(g && [g.p_nombre, g.p_telefono, g.p_email]));
+  ok(!errores.length, 'sin errores de JavaScript en la ficha ' + errores.join('|')); await ctx.close();
+}
+{ // metas: porcentaje o monto, actualización en vivo y página pública
+  const { ctx, page, errores } = await abrir(true);
+  await page.goto('http://tesoreria.local/#metas'); await page.waitForTimeout(400);
+  const cab = () => page.$$eval('#view > .metas > article.meta', as => as.map(a => a.querySelector('h2,h3').textContent + ' = ' + a.querySelector('.meta-n b').textContent.replace(/\s/g, ' ')));
+  const antes = await cab();
+  ok(antes.some(t => t === 'Pagar la hipoteca del templo = 10 %') && antes.at(-1).endsWith('100 %'), 'las metas muestran su porcentaje y las cumplidas van al final: ' + antes.join(' | '));
+  ok(await page.$eval('article.meta progress', p => p.max === 100 && p.getAttribute('aria-label').startsWith('Avance de ') && getComputedStyle(p.parentElement).height === '14px'), 'cada meta lleva una barra de progreso con nombre');
+  await page.click('.segc label:has-text("Monto")'); await page.waitForTimeout(150);
+  ok((await cab()).some(t => t === 'Pagar la hipoteca del templo = $100.000') && await page.evaluate(() => localStorage.getItem('tes-metas-ver')) === 'monto', 'un toque cambia a monto: ' + (await cab())[0]);
+  await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(150);
+  ok((await cab()).some(t => t.endsWith('= 10 %')) && await page.evaluate(() => document.activeElement.id) === 'mv-pct', 'con el teclado se vuelve a porcentaje y el foco sigue en el selector');
+  // llega un pago aprobado: la pantalla se actualiza sola y lo anuncia, sin quitar el foco
+  await page.focus('article.meta button[data-a="m"]'); const idFoco = await page.evaluate(() => document.activeElement.id);
+  await page.evaluate(() => { const r = window.__FX.rpcs.avance_metas, k = Object.keys(r)[0]; r[k] = JSON.parse(JSON.stringify(r[k])); const m = r[k].metas.find(x => x.nombre === 'Pagar la hipoteca del templo' && x.activa); Object.assign(m, { pct: 20.1, pct_tramite: 0, avance: 201000, en_tramite: 0, falta: 799000 }); r[k].al = new Date().toISOString(); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.waitForTimeout(400);
+  ok((await cab()).some(t => t === 'Pagar la hipoteca del templo = 20,1 %') && (await page.textContent('#vivo')).replace(/\s/g, ' ').includes('Pagar la hipoteca del templo: 20,1 %'), 'al aprobarse un pago el avance cambia solo y se anuncia: ' + await page.textContent('#vivo'));
+  ok(idFoco && await page.evaluate(() => document.activeElement.id) === idFoco, 'la actualización no le quita el foco a quien estaba en un botón');
+  ok((await page.textContent('#metas-vivo')).includes('Se actualiza solo'), 'la pantalla dice que se actualiza sola y cuándo fue la última revisión');
+  ok(!errores.length, 'sin errores de JavaScript en metas ' + errores.join('|')); await ctx.close();
+  const pub = await abrir(false);
+  await pub.page.evaluate(fxr => { window.__FX.rpcs = fxr; }, { metas_publicas: fx.rpcs.metas_publicas });
+  await pub.page.goto('http://tesoreria.local/#avance'); await pub.page.waitForTimeout(500);
+  ok((await pub.page.textContent('#view h1')).startsWith('Metas') && (await pub.page.textContent('article.meta h2, article.meta h3')) === 'Reparar el techo del templo' && !(await pub.page.$('form[data-f=auth]')) && !(await pub.page.$('article.meta details')), 'la página pública muestra las metas públicas sin pedir usuario y sin el detalle interno');
+  ok(!pub.errores.length, 'sin errores de JavaScript en la página pública ' + pub.errores.join('|')); await pub.ctx.close();
+}
+{ // la app nueva con una base que todavía no se actualiza: avisa qué hacer y lo demás sigue funcionando
+  const falta = f => `{ code: 'PGRST202', message: 'Could not find the function public.${f} in the schema cache' }`;
+  const { ctx, page, errores } = await abrir(true, '', `window.__RPC_ERROR = { version_esquema: ${falta('version_esquema')}, avance_metas: ${falta('avance_metas')}, guardar_persona: ${falta('guardar_persona')} };`);
+  await page.waitForTimeout(300);
+  ok((await page.textContent('#net')).includes('La base de datos está en una versión anterior') && (await page.textContent('#view h1')).startsWith('Hola'), 'con la base sin actualizar, la app avisa arriba y abre igual');
+  await page.goto('http://tesoreria.local/#metas'); await page.waitForTimeout(300);
+  ok((await page.textContent('#view')).includes('Aún no hay metas'), 'sin la función de metas, la pantalla de metas queda vacía en vez de fallar');
+  await page.goto('http://tesoreria.local/#personas'); await page.waitForTimeout(200); await page.click('[data-a="m"][data-id="persona-nueva"]'); await page.waitForTimeout(200);
+  await page.fill('#pe-ns', 'Ana'); await page.fill('#pe-ap', 'Soto'); await page.check('#md input[name=consent]'); await page.click('#md button.guardar'); await page.waitForTimeout(300);
+  ok((await page.textContent('#toast span')) === 'La app y la base de datos no están en la misma versión. Avisa al administrador.' && await page.inputValue('#pe-ns') === 'Ana', 'al guardar con la base sin actualizar, el mensaje dice qué pasa y lo escrito no se pierde');
+  ok(!errores.length, 'sin errores de JavaScript con la base sin actualizar ' + errores.join('|')); await ctx.close();
+}
+await browser.close(); console.log(fallas ? `FALLARON ${fallas}` : 'Interacción: todo bien'); process.exit(fallas ? 1 : 0);

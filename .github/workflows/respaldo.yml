@@ -25,7 +25,9 @@ jobs:
         id: cfg
         run: |
           if [ -z "$DB_URL" ] || [ -z "$CLAVE" ]; then
-            echo "::notice::Faltan los secretos SUPABASE_DB_URL o RESPALDO_CLAVE; no se hizo respaldo."
+            # Sin los secretos no hay respaldo. Se deja a la vista (aviso amarillo y resumen) para que no pase inadvertido.
+            echo "::warning title=Hoy no se hizo respaldo::Faltan los secretos SUPABASE_DB_URL o RESPALDO_CLAVE. Configúralos en Settings, Secrets and variables, Actions (docs/puesta-en-marcha.md)."
+            { echo "### Hoy no se hizo respaldo"; echo; echo "Faltan los secretos \`SUPABASE_DB_URL\` o \`RESPALDO_CLAVE\`. Mientras falten, la base de datos **no tiene copia**."; echo; echo "Cómo configurarlos: \`docs/puesta-en-marcha.md\`, sección de respaldos."; } >> "$GITHUB_STEP_SUMMARY"
             echo "listo=no" >> "$GITHUB_OUTPUT"
           else
             if [ ${#CLAVE} -lt 20 ]; then echo "::error::RESPALDO_CLAVE debe tener al menos 20 caracteres"; exit 1; fi

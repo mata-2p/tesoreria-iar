@@ -6,6 +6,7 @@
 # Opcionales:    IGLESIA          nombre que acompaña al logo en la pantalla de ingreso
 #                PORTAL_URL       dirección https del sitio de la iglesia (muestra «Volver al sitio de la iglesia»)
 #                INACTIVIDAD_MIN  minutos sin uso antes de cerrar la sesión (5 a 240; por defecto 30)
+#                SEGURIDAD_CONTACTO  a dónde avisar un problema de seguridad (mailto:... o https://...). Publica /.well-known/security.txt (RFC 9116)
 set -eu
 : "${SUPABASE_URL:?Falta la variable SUPABASE_URL}"
 : "${SUPABASE_ANON_KEY:?Falta la variable SUPABASE_ANON_KEY}"
@@ -36,4 +37,13 @@ case "$SUPABASE_ANON_KEY" in *[!A-Za-z0-9._-]*) echo "SUPABASE_ANON_KEY tiene ca
 # La app solo puede conectarse a su propio proyecto: se reemplaza el comodín de las cabeceras por la dirección exacta.
 sed "s#\*\.supabase\.co#$host#g" web/_headers > web/_headers.tmp && mv web/_headers.tmp web/_headers
 grep -q "connect-src 'self' https://$host wss://$host" web/_headers || { echo "No se pudieron ajustar las cabeceras" >&2; exit 1; }
+# Contacto para avisar problemas de seguridad (RFC 9116). La norma pide que venza en menos de un año: se renueva con cada publicación.
+if [ -n "${SEGURIDAD_CONTACTO:-}" ]; then
+  case "$SEGURIDAD_CONTACTO" in mailto:*@*.*|https://*) ;; *) echo "SEGURIDAD_CONTACTO debe empezar con mailto: o con https://" >&2; exit 1;; esac
+  case "$SEGURIDAD_CONTACTO" in *[!A-Za-z0-9@:/._+~%-]*) echo "SEGURIDAD_CONTACTO tiene caracteres no permitidos" >&2; exit 1;; esac
+  mkdir -p web/.well-known
+  vence=$(date -u -d '+330 days' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v+330d +%Y-%m-%dT%H:%M:%SZ)
+  printf 'Contact: %s\nExpires: %s\nPreferred-Languages: es\n' "$SEGURIDAD_CONTACTO" "$vence" > web/.well-known/security.txt
+  echo "security.txt publicado (vence el $vence)"
+fi
 echo "config.js generado y cabeceras ajustadas a $host"
