@@ -72,11 +72,14 @@ El proyecto visto desde seis oficios. En cada uno: qué se miró, qué se corrig
 **Qué se miró.** Integridad, índices, permisos, y que la actualización no rompa la versión que está corriendo.
 
 - Reglas con nombre en la tabla nueva y en las columnas nuevas; el nombre completo no puede dejar de calzar con sus partes.
+- **Permisos sobrantes.** Supabase entrega por defecto todos los permisos sobre lo que se crea en `public`. El esquema cerraba la escritura en las tablas, pero quedaban permisos sin uso sobre las secuencias (también sin sesión) y sobre las vistas. Las vistas respetan los permisos de quien consulta, así que no se podía escribir a través de ellas; igual se quitó todo lo que no es lectura, y tres pruebas lo vigilan.
+- Las pruebas parten ahora de los mismos permisos por defecto que Supabase. Antes partían de un Postgres limpio, más cerrado que el real, y por eso no veían este punto.
 - Una deuda tiene a lo más una meta activa (índice único filtrado).
 - Los índices que usan las consultas nuevas ya existían; no se agregó ninguno que encarezca la escritura.
 - La verificación de la bitácora distingue una columna recién agregada de una alteración.
 - La actualización se probó sobre una base instalada con la versión anterior y con datos: sin errores, repetible, bitácora íntegra.
-- El cambio se aplica en una sola transacción: si algo falla, no queda a medias.
+- Cada parte del cambio se aplica en una transacción: si algo falla, no queda a medias.
+- Antes de aplicar el cambio se comparó la base instalada con el repositorio, objeto por objeto. Después de aplicarlo, lo mismo.
 
 **Pendiente.** Hacer una vez la prueba de restauración del respaldo en un proyecto vacío ([puesta-en-marcha.md](puesta-en-marcha.md#6-respaldo-diario-y-proyecto-siempre-activo)). Un respaldo que nunca se restauró no cuenta.
 
@@ -92,7 +95,7 @@ El proyecto visto desde seis oficios. En cada uno: qué se miró, qué se corrig
 
 | Prueba | Resultado |
 |---|---|
-| Base de datos (`tests/correr.sh`) | 230 reglas, todas bien |
+| Base de datos (`tests/correr.sh`) | 233 reglas, todas bien |
 | Validaciones, mensajes y paleta (`node --test tests/*.test.mjs`) | 21 de 21 |
 | Pantallas por rol (`tests/pantallas.mjs`) | 86 de 86 |
 | Navegador real, accesibilidad y desbordes (`tests/navegador/capturar.mjs`) | 118 pantallas y diálogos con cuatro roles, 0 problemas. También a 320, 360, 768 y 1.024 px de ancho, en modo oscuro y con la política de contenido activa |

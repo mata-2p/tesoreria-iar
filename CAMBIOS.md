@@ -42,6 +42,8 @@ Versión del esquema: `20261215`. Para actualizar, sigue [la guía](docs/puesta-
 - Tabla `metas` y funciones `guardar_meta`, `avance_metas` y `metas_publicas`. Las metas quedan en la bitácora y no se borran: se archivan.
 - `verificar_integridad()` ya no toma por alteración una columna agregada después y todavía vacía. En cuanto alguien la llena por fuera del sistema, lo detecta.
 - 8 límites más de largo, monto y fecha (65 en total).
+- **Permisos al mínimo.** Supabase entrega por defecto todos los permisos sobre lo que se crea en `public`. El esquema ya cerraba la escritura en las tablas; ahora también quita lo que sobraba: sin sesión no queda ningún permiso sobre tablas, vistas ni secuencias, y con sesión solo se pueden leer tablas y vistas. No se podía aprovechar desde la app, pero sobraba.
+- Las pruebas de la base parten de esos mismos permisos por defecto (`tests/supabase-stub.sql`), así una tabla o función nueva que quede abierta hace fallar la prueba.
 
 ### Estándares de la web
 
@@ -49,7 +51,7 @@ Ver [docs/estandares.md](docs/estandares.md). Lo nuevo: campo de búsqueda con s
 
 ### Pruebas
 
-- Base de datos: de 167 a 230 reglas verificadas (`tests/metas-y-nombres.sql`).
+- Base de datos: de 167 a 233 reglas verificadas (`tests/metas-y-nombres.sql` y tres reglas de permisos en `tests/endurecimiento.sql`).
 - Validaciones: de 14 a 21 pruebas (nombres, correo, teléfono por país).
 - Pantallas por rol: de 49 a 86 comprobaciones.
 - Navegador real (`tests/navegador/`): accesibilidad con axe-core, desbordes e interacción con teclado y toque.

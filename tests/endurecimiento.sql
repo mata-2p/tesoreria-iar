@@ -28,6 +28,16 @@ select t_ok((select count(*) = 0 from pg_policies where schemaname in ('public',
               and regexp_replace(coalesce(qual, '') || coalesce(with_check, ''), 'SELECT (auth\.)?(ve_tesoreria|ve_aportes|ve_bitacora|es_staff|es_miembro|mi_persona|uid)\(\)', '', 'g')
                   ~ '(ve_tesoreria|ve_aportes|ve_bitacora|es_staff|es_miembro|mi_persona|uid)\(\)'),
   'E4 las políticas evalúan el rol una vez por consulta, no por fila');
+-- Supabase entrega todos los permisos sobre lo nuevo en public (el stub de pruebas hace lo mismo): el esquema debe dejar solo la lectura.
+select t_ok(coalesce((select string_agg(c.relname || ' (' || a.privilege_type || ')', ', ') from pg_class c cross join lateral aclexplode(c.relacl) a
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','v','S') and c.relname not like 't\_%' and a.grantee = 'anon'::regrole), '') = '',
+  'E18 sin sesión no hay ningún permiso sobre tablas, vistas ni secuencias');
+select t_ok(coalesce((select string_agg(c.relname || ' (' || a.privilege_type || ')', ', ') from pg_class c cross join lateral aclexplode(c.relacl) a
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','v','S') and c.relname not like 't\_%' and a.grantee = 'authenticated'::regrole
+     and not (c.relkind in ('r','v') and a.privilege_type = 'SELECT')), '') = '',
+  'E19 con sesión solo se pueden leer tablas y vistas: ningún otro permiso, y nada sobre secuencias');
+select t_ok((select count(*) = 0 from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname not like 't\_%' and not c.relrowsecurity),
+  'E20 toda tabla tiene seguridad por fila');
 set role authenticated;
 select t_as(:T);
 select t_fail($q$select _actor(array['tesorero'])$q$, 'E5 _actor no se puede llamar desde la app');

@@ -31,7 +31,7 @@ psql -X -q -d "$BD" -f tests/endurecimiento.sql > "$OUT/endurecimiento.txt" 2>&1
 grep -E '^(ok|FAIL|psql)' "$OUT/endurecimiento.txt" | cut -c1-160
 if grep -qE '^(FAIL|psql:.*ERROR)' "$OUT/endurecimiento.txt"; then echo "Una regla de endurecimiento dejó de cumplirse"; exit 1; fi
 e=$(grep -c '^ok' "$OUT/endurecimiento.txt"); echo "Reglas de endurecimiento verificadas: $e"
-test "$e" -ge 35
+test "$e" -ge 38
 
 echo "== Nombres por partes y metas"
 psql -X -q -d "$BD" -f tests/metas-y-nombres.sql > "$OUT/metas.txt" 2>&1 || true

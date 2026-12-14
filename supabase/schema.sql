@@ -884,8 +884,7 @@ begin
                            'anulaciones','conteos','recibos','movimientos','arqueos','cierres','observaciones','observacion_respuestas',
                            'cartola_lineas','adjuntos','bitacora','metas'] loop
     execute format('alter table public.%I enable row level security', t);
-    execute format('revoke all on public.%I from anon', t);
-    execute format('revoke insert, update, delete, truncate on public.%I from authenticated', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select on public.%I to authenticated', t);
     execute format('drop policy if exists leer on public.%I', t);
   end loop;
@@ -909,8 +908,10 @@ create policy leer on public.adjuntos for select to authenticated
 create policy leer on public.bitacora for select to authenticated
   using ((select public.ve_bitacora()) and (not restringido or (select public.ve_aportes()))
          and not (tabla = 'conteos' and public._conteo_oculto(registro)));
-revoke all on public.v_asientos, public.v_cuotas, public.v_movimientos from anon;
+revoke all on public.v_asientos, public.v_cuotas, public.v_movimientos from anon, authenticated;
 grant select on public.v_asientos, public.v_cuotas, public.v_movimientos to authenticated;
+-- Supabase entrega por defecto todos los permisos sobre lo que se crea en public. La app solo lee: las secuencias las usan las funciones de la base.
+revoke all on all sequences in schema public from anon, authenticated;
 
 -- ---------- archivos (Storage): se agregan, nunca se reemplazan ni borran (A6) ----------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
