@@ -29,6 +29,8 @@ Las reglas viven en la base de datos, no solo en la pantalla:
 - Bitácora encadenada con SHA-256 que también detecta cambios hechos directo en la base de datos.
 - Seguridad a nivel de fila (RLS): cada rol ve lo que le corresponde. Los aportes individuales los ven solo quien los registra, los aprobadores y la comisión revisora.
 - Segundo factor (TOTP) para quien registra o aprueba.
+- Validación en tres capas con las mismas reglas: el formulario (en español, junto a cada campo), las funciones y, como última barrera, límites en las tablas.
+- La app no carga nada de terceros (código, estilos, fuente e imágenes son propios) y solo puede conectarse a su proyecto de Supabase. La sesión se cierra sola tras 30 minutos sin uso.
 
 ## Arquitectura
 
@@ -40,10 +42,11 @@ Las reglas viven en la base de datos, no solo en la pantalla:
 
 ```
 supabase/schema.sql      Esquema completo: tablas, reglas, funciones y bitácora
-web/                     La aplicación (index.html, app.js, styles.css)
-scripts/build-config.sh  Genera web/config.js desde variables de entorno al publicar
-tests/                   Pruebas de aceptación contra un Postgres real
-docs/                    Guía de puesta en marcha y notas legales
+web/                     La aplicación (index.html, app.js, validar.js, styles.css)
+web/marca, web/fuentes   Logo, íconos y fuente, servidos desde el propio sitio
+scripts/build-config.sh  Genera web/config.js y ajusta las cabeceras al publicar
+tests/                   Pruebas contra un Postgres real, de las validaciones, de la paleta y de las pantallas
+docs/                    Puesta en marcha, identidad visual, estatuto, portal y notas legales
 ```
 
 Este repositorio no contiene datos, claves ni la dirección del proyecto Supabase: se configuran como variables de entorno en Cloudflare y como secretos en GitHub.
@@ -54,13 +57,25 @@ Sigue la [guía paso a paso](docs/puesta-en-marcha.md). Toma unos 30 minutos y n
 
 ## Pruebas
 
-Cada cambio corre en GitHub Actions las 13 pruebas de aceptación del documento de requerimientos y cerca de 100 reglas de control contra un Postgres limpio: cambiar un monto, registrar en un mes cerrado, aprobar lo propio o de un familiar, cerrar con un egreso sin comprobante, folios consecutivos con un anulado, registro tardío, ofrenda con gasto del día, suma de la exportación, alteración directa en la base, vista del aportante, recibo sin conexión sincronizado dos veces y restauración del respaldo en una base nueva.
+Cada cambio corre en GitHub Actions las 13 pruebas de aceptación del documento de requerimientos y más de 150 reglas de control y de endurecimiento contra un Postgres limpio: cambiar un monto, registrar en un mes cerrado, aprobar lo propio o de un familiar, cerrar con un egreso sin comprobante, folios consecutivos con un anulado, registro tardío, ofrenda con gasto del día, suma de la exportación, alteración directa en la base, vista del aportante, recibo sin conexión sincronizado dos veces y restauración del respaldo en una base nueva.
 
-Para correrlas en tu equipo (Postgres 16 o superior, con `psql`, `pg_dump` y `pg_restore`):
+Además se prueban las validaciones y los mensajes en español, el contraste de la paleta en modo claro y oscuro, y lo que ve cada rol en pantalla.
+
+Para correrlas en tu equipo (Postgres 16 o superior, con `psql`, `pg_dump` y `pg_restore`, y Node 22):
 
 ```sh
-PGHOST=localhost PGUSER=postgres tests/correr.sh
+PGHOST=localhost PGUSER=postgres tests/correr.sh        # base de datos: aceptación, control y endurecimiento
+node --test tests/*.test.mjs                             # validaciones, mensajes y paleta
+npm install --no-save --prefix tests jsdom@26.1.0 && node tests/pantallas.mjs   # pantallas por rol
 ```
+
+## Documentos
+
+- [Puesta en marcha](docs/puesta-en-marcha.md) y [actualización](docs/puesta-en-marcha.md#5-actualizar-a-una-versión-nueva)
+- [Identidad visual](docs/identidad.md): logo, paleta, tipografía y forma de hablar
+- [El estatuto y el sistema](docs/estatuto.md): qué pide el estatuto y cómo responde la tesorería
+- [Portal de la iglesia](docs/portal.md): cómo encaja la tesorería en el sitio principal
+- [Notas legales](docs/legal.md) · [Cambios](CAMBIOS.md)
 
 ## Aviso
 

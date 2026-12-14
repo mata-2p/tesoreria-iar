@@ -20,7 +20,7 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Revisar configuración
         id: cfg
         run: |
@@ -52,7 +52,7 @@ jobs:
           ls -l "$f.dump.gpg" | awk '{print "Respaldo cifrado:", $5, "bytes"}'
       - name: Guardar respaldo (90 días)
         if: steps.cfg.outputs.listo == 'si'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: respaldo-cifrado
           path: "*.dump.gpg"
