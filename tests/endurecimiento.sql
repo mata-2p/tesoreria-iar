@@ -12,16 +12,16 @@
 reset role;
 select t_ok((select count(*) = 0 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname not like 't\_%'
               and p.proconfig is null), 'E1 toda función fija su search_path');
-select t_ok((select array_agg(p.proname::text order by p.proname) = array['confirmar_entrega_enlace','resumen_publico','verificar_recibo']
+select t_ok((select array_agg(p.proname::text order by p.proname) = array['confirmar_entrega_enlace','metas_publicas','resumen_publico','verificar_recibo']
                from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname not like 't\_%'
-                and has_function_privilege('anon', p.oid, 'execute')), 'E2 sin sesión solo se pueden llamar las tres funciones públicas');
+                and has_function_privilege('anon', p.oid, 'execute')), 'E2 sin sesión solo se pueden llamar las cuatro funciones públicas');
 -- Negar por defecto: toda función que la app puede llamar comprueba quién llama (rol, pertenencia o identidad),
 -- o está en la lista de las que son públicas por diseño o no entregan datos.
 select t_ok(coalesce((select string_agg(p.proname, ', ') from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.proname not like 't\_%' and p.prosecdef
      and has_function_privilege('authenticated', p.oid, 'execute')
      and p.prosrc !~ '(_actor\(|ve_tesoreria\(\)|ve_aportes\(\)|ve_bitacora\(\)|es_staff\(\)|es_miembro\(\)|mi_persona\(\)|auth\.uid\(\))'
-     and p.proname not in ('resumen_publico','verificar_recibo','confirmar_entrega_enlace','_tiene_respaldo')), '') = '',
+     and p.proname not in ('resumen_publico','verificar_recibo','confirmar_entrega_enlace','metas_publicas','_tiene_respaldo')), '') = '',
   'E3 toda función que la app puede llamar comprueba quién llama');
 select t_ok((select count(*) = 0 from pg_policies where schemaname in ('public','storage')
               and coalesce(qual, '') || coalesce(with_check, '') ~ '(ve_tesoreria|ve_aportes|ve_bitacora|es_staff|es_miembro|mi_persona|uid)\(\)'
@@ -37,7 +37,7 @@ select t_fail($q$select _hoy()$q$, 'E5 _hoy no se puede llamar desde la app');
 select t_fail($q$select _mes_cerrado(current_date)$q$, 'E5 _mes_cerrado no se puede llamar desde la app');
 select t_fail($q$select _familia(t_id('T'), t_id('A'))$q$, 'E5 _familia no se puede llamar desde la app');
 select t_fail($q$select _vinculado(t_id('A'))$q$, 'E5 _vinculado no se puede llamar desde la app');
-select t_ok(version_esquema() >= 20261214, 'E6 la app puede leer la versión del esquema');
+select t_ok(version_esquema() >= 20261215, 'E6 la app puede leer la versión del esquema');
 
 -- ===== validaciones de formato =====
 select t_ok(validar_email('nombre.apellido@iglesia.cl') and not validar_email('sin-arroba.cl') and not validar_email('a@b') and not validar_email('a b@c.cl')
@@ -64,7 +64,7 @@ select t_fail(format($q$select registrar_movimiento('egreso', 1, 1000, current_d
 select t_fail($q$select registrar_movimiento('egreso', 1, 100000000000, current_date, 1, 'Monto con ceros de más', (select id from categorias where nombre='Aseo'), 'efectivo')$q$,
               'E12 monto de doce cifras');
 reset role;
-select t_ok((select count(*) >= 57 from pg_constraint where conname ~ '^ck_.*_(largo|tope|rango)$' and convalidated), 'E13 los límites de largo, monto y fecha están activos y validados');
+select t_ok((select count(*) >= 65 from pg_constraint where conname ~ '^ck_.*_(largo|tope|rango)$' and convalidated), 'E13 los límites de largo, monto y fecha están activos y validados');
 set role authenticated;
 
 -- ===== enlace de confirmación de entrega =====

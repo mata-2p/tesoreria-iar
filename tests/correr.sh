@@ -33,6 +33,13 @@ if grep -qE '^(FAIL|psql:.*ERROR)' "$OUT/endurecimiento.txt"; then echo "Una reg
 e=$(grep -c '^ok' "$OUT/endurecimiento.txt"); echo "Reglas de endurecimiento verificadas: $e"
 test "$e" -ge 35
 
+echo "== Nombres por partes y metas"
+psql -X -q -d "$BD" -f tests/metas-y-nombres.sql > "$OUT/metas.txt" 2>&1 || true
+grep -E '^(ok|FAIL|psql)' "$OUT/metas.txt" | cut -c1-160
+if grep -qE '^(FAIL|psql:.*ERROR)' "$OUT/metas.txt"; then echo "Una regla de nombres o de metas dejó de cumplirse"; exit 1; fi
+m=$(grep -c '^ok' "$OUT/metas.txt"); echo "Reglas de nombres y metas verificadas: $m"
+test "$m" -ge 55
+
 COMO_REVISORA="set role authenticated; select set_config('request.jwt.claims', '{\"sub\":\"77777777-7777-7777-7777-777777777777\",\"email\":\"revisora@ejemplo.cl\"}', false);"
 
 echo "== Prueba 9: sumar en una planilla la exportación de un fondo"
