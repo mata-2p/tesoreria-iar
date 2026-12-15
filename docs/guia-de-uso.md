@@ -4,9 +4,10 @@
 
 La misma guía está dentro de la app, siempre a mano:
 
-- **Inicio** dice qué te toca hacer ahora según tu rol, y la primera vez te explica por dónde empezar.
-- El botón **Ayuda**, arriba en todas las pantallas, muestra paso a paso lo que se hace en esa pantalla y qué significan sus palabras.
-- La pantalla **Guía** reúne todo: tu rol, los demás roles, cada tarea y el glosario.
+- **La primera vez**, la app ofrece mostrarte la pantalla: un recorrido de un minuto que ilumina cada parte y la explica en una frase. Se puede saltar, y se repite desde Ayuda.
+- **Inicio** dice qué te toca hacer ahora según tu rol. Si la tesorería recién se instaló, muestra los pasos para dejarla lista.
+- El botón **Ayuda**, arriba en todas las pantallas, dice para qué sirve esa pantalla, muestra paso a paso lo que se hace ahí y explica sus palabras.
+- La pantalla **Guía** reúne todo: tu rol, los demás roles, cada tarea y el glosario. Al tocar el botón de una tarea, sus pasos quedan a la vista mientras la haces.
 
 No hace falta saber de contabilidad. Cada tarea tiene pocos pasos, dice cuándo se hace y por qué importa.
 

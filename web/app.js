@@ -8,6 +8,7 @@ import { Aviso, celdaCsv, errorEnEspanol, esErrorDeRed, mensajeDeCampo, montoLee
   claveRevisar, largoDe, FECHA_MIN, FECHA_MAX } from './validar.js';
 import { ORDEN_ROLES, ROLES_GUIA, GLOSARIO, GUIA_VISTA, RECORRIDO_INICIO, VISTA_PARA, VISTA_BOTON, proceso, rolesDeGuia, procesosDe, puedeHacer } from './guia.js';
 import { iniciarRecorrido, cerrarRecorrido, recorridoActivo } from './recorrido.js';
+import { ico } from './iconos.js';
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CFG;
 // Opcionales en config.js: minutos sin uso antes de cerrar la sesión y dirección del sitio de la iglesia (enlace «Sitio de la iglesia»).
 const INACTIVIDAD_MIN = Number(CFG.INACTIVIDAD_MIN) > 0 ? Number(CFG.INACTIVIDAD_MIN) : 30;
@@ -104,11 +105,11 @@ const GRUPOS = [['inicio', 'Inicio', ['inicio', 'guia']], ['registrar', 'Registr
 function navHtml(v) {
   const vs = VIEWS(), nombre = Object.fromEntries(vs), cnt = k => k === 'aprobar' && nAprobar() ? ` <span class="cnt">${nAprobar()}</span>` : '';
   const grupos = GRUPOS.map(([g, t, ks]) => [g, t, ks.filter(k => nombre[k])]).filter(([, , ks]) => ks.length);
-  if (vs.length <= 4 || grupos.length < 3) return { nav: vs.map(([k, t]) => `<a href="#${k}" class="${k === v ? 'on' : ''}"${k === v ? ' aria-current="page"' : ''}>${t}${cnt(k)}</a>`).join(''), sub: '' };
+  if (vs.length <= 4 || grupos.length < 3) return { nav: vs.map(([k, t]) => `<a href="#${k}" class="${k === v ? 'on' : ''}"${k === v ? ' aria-current="page"' : ''}>${ico(k)}<span>${t}${cnt(k)}</span></a>`).join(''), sub: '' };
   const act = grupos.find(([, , ks]) => ks.includes(v)) || grupos[0];
   return {
-    nav: grupos.map(([g, t, ks]) => `<a href="#${ks[0]}" class="${g === act[0] ? 'on' : ''}"${g === act[0] ? ' aria-current="true"' : ''}>${ks.length === 1 ? nombre[ks[0]] : t}${ks.includes('aprobar') ? cnt('aprobar') : ''}</a>`).join(''),
-    sub: act[2].length > 1 ? act[2].map(k => `<a href="#${k}" class="${k === v ? 'on' : ''}"${k === v ? ' aria-current="page"' : ''}>${nombre[k]}${cnt(k)}</a>`).join('') : ''
+    nav: grupos.map(([g, t, ks]) => `<a href="#${ks[0]}" class="${g === act[0] ? 'on' : ''}"${g === act[0] ? ' aria-current="true"' : ''}>${ico(ks.length === 1 ? ks[0] : g)}<span>${ks.length === 1 ? nombre[ks[0]] : t}${ks.includes('aprobar') ? cnt('aprobar') : ''}</span></a>`).join(''),
+    sub: act[2].length > 1 ? act[2].map(k => `<a href="#${k}" class="${k === v ? 'on' : ''}"${k === v ? ' aria-current="page"' : ''}>${ico(k)}${nombre[k]}${cnt(k)}</a>`).join('') : ''
   };
 }
 const view = () => { const h = location.hash.slice(1); return VIEWS().some(v => v[0] === h) ? h : VIEWS()[0][0]; };
@@ -196,10 +197,14 @@ async function recargar(llamadas) {
 }
 async function run(fn, ok) {
   if (S.busy) return false; S.busy = true; document.body.style.cursor = 'progress'; document.body.classList.add('ocupado'); $('#view').setAttribute('aria-busy', 'true');
+  // El botón que se tocó dice «Guardando…» mientras la base responde: en un teléfono con poca señal, es lo que avisa que el toque sí llegó.
+  const b = S.boton?.tagName === 'BUTTON' && document.contains(S.boton) ? S.boton : null, antes = b?.innerHTML;
+  if (b) { b.style.minWidth = b.getBoundingClientRect().width + 'px'; b.textContent = 'Guardando…'; b.setAttribute('aria-busy', 'true'); }
   S.llamadas = new Set();
   try { const r = await fn(); const ll = S.llamadas; S.llamadas = null; S.bal = null; if (ok) toast(ok); await recargar(ll); draw(); return r === undefined || r === null || r === '' || r === false ? true : r; }
   catch (e) { toast(errMsg(e), true); return false; }
-  finally { S.busy = false; S.llamadas = null; document.body.style.cursor = ''; document.body.classList.remove('ocupado'); $('#view').removeAttribute('aria-busy'); }
+  finally { S.busy = false; S.llamadas = null; document.body.style.cursor = ''; document.body.classList.remove('ocupado'); $('#view').removeAttribute('aria-busy');
+    if (b && document.contains(b)) { b.innerHTML = antes; b.style.minWidth = ''; b.removeAttribute('aria-busy'); } }
 }
 
 /* ---------- sin conexión: copia local de listas y cola de registros ---------- */
@@ -468,7 +473,7 @@ function publicaView() {
   return '';
 }
 function resumenHTML(r, sello, cerradoAt) {
-  return `<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">${fmes(r.periodo)}</h3><div class="grid">${(r.fondos || []).map(f => `<div><b>${esc(f.fondo)}</b><dl class="dl"><dt>Saldo inicial</dt><dd>${sclp(f.inicial)}</dd><dt>Entradas</dt><dd style="color:var(--ok)">+${clp(f.entradas)}</dd><dt>Salidas</dt><dd style="color:var(--alerta)">−${clp(f.salidas)}</dd><dt>Saldo final</dt><dd><b>${sclp(f.final)}</b></dd></dl>${(f.conceptos || []).length ? `<table><tbody>${f.conceptos.map(c => `<tr><td>${esc(c.concepto)}</td><td class="n">${sclp(c.total)}</td></tr>`).join('')}</tbody></table>` : ''}</div>`).join('')}</div>
+  return `<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">${fmes(r.periodo)}</h3><div class="grid">${(r.fondos || []).map(f => `<div><b>${esc(f.fondo)}</b><dl class="dl"><dt>Saldo inicial</dt><dd>${sclp(f.inicial)}</dd><dt>Entradas</dt><dd style="color:var(--ok)">+${clp(f.entradas)}</dd><dt>Salidas</dt><dd style="color:var(--alerta)">−${clp(f.salidas)}</dd><dt>Saldo final</dt><dd><b>${sclp(f.final)}</b></dd></dl>${(f.conceptos || []).length ? `<table class="conc"><tbody>${f.conceptos.map(c => `<tr><td>${esc(c.concepto)}</td><td class="n">${sclp(c.total)}</td></tr>`).join('')}</tbody></table>` : ''}</div>`).join('')}</div>
   ${(r.obligaciones || []).length ? `<h3>Deudas</h3>${r.obligaciones.map(o => `<p>${esc(o.nombre)}: saldo ${clp(o.saldo)} de ${clp(o.monto)} (${Math.round((1 - o.saldo / o.monto) * 100)}% pagado)</p><div class="bar" style="width:${Math.max(0, Math.min(100, (1 - o.saldo / o.monto) * 100))}%"></div>`).join('')}` : ''}
   ${sello ? `<p class="small mut sello">Sello del cierre${cerradoAt ? ' (' + fts(cerradoAt) + ')' : ''}: <code>${esc(sello)}</code></p>` : ''}</div>`;
 }
@@ -539,7 +544,8 @@ function draw() {
   if (!S.loaded) { $('#view').innerHTML = '<p class="mut" role="status">Cargando…</p>'; return; }
   if (!p) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(gateView()); return; }
   const v = view();
-  $('#hero').innerHTML = v === 'inicio' && veTes() && S.fondos.length ? S.fondos.filter(f => f.activo).map((f, i) => `<a href="#saldos" class="hk"><small>Saldo ${esc(f.nombre)}</small><div class="${i ? 's' : 'big'}">${sclp(saldo(a => a.fondo === f.id))}</div></a>`).join('') : '';
+  $('#hero').innerHTML = v === 'inicio' && veTes() && S.fondos.length ? S.fondos.filter(f => f.activo).map((f, i) => { const v = saldo(a => a.fondo === f.id), cifras = String(Math.abs(Math.round(v))).length;   // una cifra muy larga se achica para no salirse en un teléfono angosto
+    return `<a href="#saldos" class="hk"><small>Saldo ${esc(f.nombre)}</small><div class="${i ? 's' : 'big'}${cifras > 12 ? ' xl' : cifras > 9 ? ' l' : ''}">${sclp(v)}</div></a>`; }).join('') : '';
   const nv = navHtml(v); $('#nav').innerHTML = nv.nav; $('#sub').innerHTML = nv.sub;
   // D3: la pestaña activa siempre a la vista
   for (const n of [$('#nav'), $('#sub')]) { const on = n.querySelector('.on'); if (on && n.scrollWidth > n.clientWidth) n.scrollLeft = Math.max(0, on.offsetLeft - (n.clientWidth - on.offsetWidth) / 2); }
@@ -560,25 +566,30 @@ function inicioContador() {
   const porConf = S.conteos.filter(c => c.estado === 'por_confirmar' && c.contador1_id !== p.id), arq = S.arqueos.filter(a => a.estado === 'por_confirmar' && a.persona1_id !== p.id);
   return `<div class="row sp" style="margin-bottom:14px"><h2 style="margin:0">Hola, ${esc(nombrePila(p))}</h2><span class="small mut">Hoy ${fdate(hoy())}</span></div>
   ${bienvenida()}
-  <div class="acts"><button class="big-act" data-a="m" data-id="conteo-nuevo">Contar ofrenda</button></div>
-  <h3 data-t="esperan">Conteos que esperan tu confirmación</h3>
-  ${porConf.length ? porConf.map(c => `<div class="card row sp"><div><b>${esc(c.reunion)}</b> · ${fdate(c.fecha)}<div class="small mut">Contó ${esc(pname(c.contador1_id))}. Cuenta tú el dinero sin mirar su registro y anota lo que te dé.</div></div><button data-a="m" data-id="conteo:${esc(c.id)}">Confirmar mi conteo</button></div>`).join('') : '<div class="empty">No hay conteos esperando a un segundo contador.</div>'}
+  <div class="acts"><button class="big-act" data-a="m" data-id="conteo-nuevo">${ico('ofrendas')}Contar ofrenda</button></div>
+  <section data-t="esperan"><h3>Conteos que esperan tu confirmación</h3>
+  ${porConf.length ? porConf.map(c => `<div class="card row sp"><div><b>${esc(c.reunion)}</b> · ${fdate(c.fecha)}<div class="small mut">Contó ${esc(pname(c.contador1_id))}. Cuenta tú el dinero sin mirar su registro y anota lo que te dé.</div></div><button data-a="m" data-id="conteo:${esc(c.id)}">Confirmar mi conteo</button></div>`).join('') : '<div class="empty">No hay conteos esperando a un segundo contador.</div>'}</section>
   ${arq.length ? `<h3>Arqueos que esperan una segunda firma</h3>${arq.map(a => `<div class="card row sp"><div><b>${esc(cname(a.custodia_id))}</b> · ${fdate(a.fecha)} · contado ${clp(a.contado)}<div class="small mut">Registró ${esc(pname(a.persona1_id))}. Firma solo si estuviste en el conteo.</div></div><button class="sec" data-a="arqueo-ok" data-id="${esc(a.id)}">Confirmar como segunda persona</button></div>`).join('')}` : ''}
   <h3>Tus últimos conteos</h3>${tbl(['Folio', 'Fecha', 'Reunión', 'Estado'], mios.map(c => ({ attrs: `class="clk" data-a="m" data-id="conteo:${esc(c.id)}"`, cells: [fol('C', c.folio), fdate(c.fecha), esc(c.reunion), est(c.estado)] })), 'Aún no registras conteos.')}`;
 }
 // D12: lista de pasos para dejar el sistema listo; desaparece cuando todo está hecho
-function pasosAdmin() {
+function pasosLista() {
   const act = S.personas.filter(x => x.activo && !x.anonimizado), con = r => act.filter(x => (x.roles || []).includes(r));
   const tes = con('tesorero'), apr = con('aprobador').filter(x => !tes.some(t => t.id === x.id));
-  const l = [
+  return [
     [!!(S.cfg.iglesia && S.cfg.fecha_inicio), 'Datos de la iglesia y fecha de inicio del registro oficial', 'config'],
     [S.custodias.length > 0, 'Al menos una custodia (caja o cuenta bancaria)', 'config'],
     [tes.length > 0, 'Una persona con el rol de tesorero', 'personas'],
     [apr.length > 0, 'Un aprobador que no sea el tesorero', 'personas'],
     [con('contador').length >= 2, 'Dos contadores para las ofrendas', 'personas'],
     [!!S.cfg.historia_cerrada, 'Saldo de apertura e historia cargados y la carga cerrada por un aprobador', has('aprobador') ? 'aprobar' : 'config']];
+}
+// Lo que le falta al administrador para dejar lista la tesorería (vacío si no administra o si ya está todo)
+const pasosFaltan = () => has('admin') ? pasosLista().filter(x => !x[0]) : [];
+function pasosAdmin() {
+  const l = pasosLista();
   if (l.every(x => x[0])) return '';
-  return `<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">Para dejar lista la tesorería</h3><p class="small mut" style="margin:0">${l.filter(x => x[0]).length} de ${l.length} pasos hechos.</p><ul class="pasos">${l.map(([ok, t, h]) => `<li><span class="${ok ? 'ok' : 'no'}" aria-hidden="true">${ok ? '✓' : '○'}</span><span>${ok ? esc(t) : `<a href="#${h}">${esc(t)}</a>`}<span class="sr">${ok ? ' (hecho)' : ' (pendiente)'}</span></span></li>`).join('')}</ul></div>`;
+  return `<div class="card" data-t="listo" style="margin-bottom:16px"><h3 style="margin-top:0">Para dejar lista la tesorería</h3><p class="small mut" style="margin:0">${l.filter(x => x[0]).length} de ${l.length} pasos hechos.</p><ul class="pasos">${l.map(([ok, t, h]) => `<li><span class="${ok ? 'ok' : 'no'}" aria-hidden="true">${ok ? '✓' : '○'}</span><span>${ok ? esc(t) : `<a href="#${h}">${esc(t)}</a>`}<span class="sr">${ok ? ' (hecho)' : ' (pendiente)'}</span></span></li>`).join('')}</ul></div>`;
 }
 V.inicio = () => {
   if (soloConteo()) return inicioContador();
@@ -596,16 +607,18 @@ V.inicio = () => {
   const atrasados = mesesAbiertos.filter(m => hoy() > plazoCierre(m)).reverse();
   const metasAct = (S.metas || []).filter(x => x.activa !== false).sort((a, b) => !!a.cumplida - !!b.cumplida);
   const acc = [
-    has('contador') && `<button class="big-act" data-a="m" data-id="conteo-nuevo">Contar ofrenda</button>`,
-    has('receptor', 'tesorero') && `<button class="big-act" data-a="m" data-id="recibo-nuevo">Emitir recibo</button>`,
-    has('tesorero', 'secretario') && `<button class="big-act sec" data-a="m" data-id="mov-nuevo">Registrar movimiento</button>`,
-    has('aprobador') && nAprobar() && `<a class="big-act warn" href="#aprobar">Por aprobar (${nAprobar()})</a>`].filter(Boolean).join('');
+    has('contador') && `<button class="big-act" data-a="m" data-id="conteo-nuevo">${ico('ofrendas')}Contar ofrenda</button>`,
+    has('receptor', 'tesorero') && `<button class="big-act" data-a="m" data-id="recibo-nuevo">${ico('recibos')}Emitir recibo</button>`,
+    has('tesorero', 'secretario') && `<button class="big-act sec" data-a="m" data-id="mov-nuevo">${ico('movimiento')}Registrar movimiento</button>`,
+    has('aprobador') && nAprobar() && `<a class="big-act warn" href="#aprobar">${ico('aprobar')}Por aprobar (${nAprobar()})</a>`].filter(Boolean).join('');
   const pasos = has('admin') ? pasosAdmin() : null;
   // Lo que espera a esta persona según su rol, de lo más urgente a lo menos. Cada línea lleva a la pantalla y ofrece el paso a paso.
   const confOtros = porConf.filter(c => c.contador1_id !== p.id), arqOtros = arq.filter(a => a.persona1_id !== p.id);
   const porCerrar = S.cierres.filter(c => c.estado === 'preparado' && c.preparado_por !== p.id);
   const n = (k, uno, varios) => k === 1 ? uno : `${k} ${varios}`;
+  const faltan = pasosFaltan();
   const toca = [
+    faltan.length && [`Deja lista la tesorería: ${faltan.length === 1 ? 'falta un paso' : `faltan ${faltan.length} pasos`}`, faltan[0][2], 'puesta-en-marcha'],
     has('contador') && confOtros.length && [`Confirma ${n(confOtros.length, 'el conteo', 'conteos')} que registró otra persona`, 'ofrendas', 'confirmar-conteo'],
     has('tesorero') && porRecibir.length && [`Recibe ${n(porRecibir.length, 'la ofrenda ya contada', 'ofrendas ya contadas')}`, 'ofrendas', 'recibir-conteo'],
     has('aprobador') && nAprobar() && [`Revisa ${n(nAprobar(), 'la solicitud que espera', 'solicitudes que esperan')} tu aprobación`, 'aprobar', 'aprobar'],
@@ -617,8 +630,13 @@ V.inicio = () => {
     has('tesorero', 'secretario', 'receptor', 'aprobador') && obsA.length && [`Responde ${n(obsA.length, 'la observación', 'observaciones')} de la comisión revisora`, 'revision', null]
   ].filter(Boolean);
   const nombreVista = Object.fromEntries(VIEWS());
+  const pend = [[porConf.length, 'Conteos esperando al segundo contador', 'ofrendas'], [porRecibir.length, 'Conteos por recibir (tesorero)', 'ofrendas'],
+    [sinResp.length, 'Movimientos sin comprobante', 'libro'], [S.movs.filter(m => m.estado === 'por_aprobar').length, 'Movimientos por aprobar', has('aprobador') ? 'aprobar' : 'libro'],
+    [entregas.length, 'Entregas sin confirmar por quien recibe', 'libro'], [S.anuls.filter(a => a.estado === 'solicitada').length, 'Anulaciones por resolver', has('aprobador') ? 'aprobar' : 'libro'],
+    [arq.length, 'Arqueos sin segunda firma', 'saldos'], [obsA.length, 'Observaciones de la comisión abiertas', 'revision'],
+    [mesesAbiertos.length, 'Meses terminados sin cerrar' + (mesesAbiertos.length ? ': ' + mesesAbiertos.map(fmes).join(', ') : ''), 'cierre']];
   const tocaHtml = `<section class="card toca" aria-labelledby="toca-t"><h3 id="toca-t" style="margin-top:0">Lo que te toca ahora</h3>${toca.length
-    ? `<ul class="toca-l">${toca.slice(0, 5).map(([t, v, pr]) => `<li><span>${esc(t)}</span><span class="row">${nombreVista[v] ? `<button type="button" class="sec" data-a="ir" data-id="${v}">Ir a ${esc(nombreVista[v])}</button>` : ''}${pr ? `<button type="button" class="lnk" data-a="guia" data-id="${pr}">¿Cómo se hace?</button>` : ''}</span></li>`).join('')}</ul>`
+    ? `<ul class="toca-l">${toca.slice(0, 5).map(([t, v, pr]) => `<li><span>${esc(t)}</span><span class="row">${nombreVista[v] ? `<button type="button" class="sec" data-a="ir" data-id="${v}">${ico(v)}Ir a ${esc(nombreVista[v])}</button>` : ''}${pr ? `<button type="button" class="lnk" data-a="guia" data-id="${pr}">¿Cómo se hace?</button>` : ''}</span></li>`).join('')}</ul>`
     : `<p style="margin:0">Estás al día: no hay nada esperándote. <button type="button" class="lnk" data-a="ir" data-id="guia">Ver mi guía</button></p>`}</section>`;
   return `<div class="row sp" style="margin-bottom:14px"><h2 style="margin:0">Hola, ${esc(nombrePila(p))}</h2><span class="small mut">Hoy ${fdate(hoy())}, hora de Chile</span></div>
   ${bienvenida()}
@@ -628,13 +646,9 @@ V.inicio = () => {
   ${tocaHtml}
   ${atrasados.length ? `<div class="note"><b>${atrasados.length === 1 ? 'Hay un cierre atrasado' : 'Hay cierres atrasados'}.</b> ${atrasados.map(m => `${fmes(m)} debía cerrarse a más tardar el ${fdate(plazoCierre(m))}`).join('; ')}. <a href="#cierre">Ir al cierre mensual</a></div>` : ''}
   ${venc.length ? `<div class="note"><b>Avisos de vencimiento</b>${venc.map(c => `<div>${esc(c.obligacion)} · cuota ${c.numero} de ${clp(c.monto)} ${c.vencimiento < hoy() ? '<b>vencida</b> el' : 'vence el'} ${fdate(c.vencimiento)}${c.pagado ? ` (pagado ${clp(c.pagado)})` : ''}</div>`).join('')}</div>` : ''}
-  <div class="grid"><div class="card"><h3 style="margin-top:0">Pendientes</h3><ul class="pend">
-  ${li(porConf.length, 'Conteos esperando al segundo contador', 'ofrendas')}${li(porRecibir.length, 'Conteos por recibir (tesorero)', 'ofrendas')}
-  ${li(sinResp.length, 'Movimientos sin comprobante', 'libro')}${li(S.movs.filter(m => m.estado === 'por_aprobar').length, 'Movimientos por aprobar', has('aprobador') ? 'aprobar' : 'libro')}
-  ${li(entregas.length, 'Entregas sin confirmar por quien recibe', 'libro')}${li(S.anuls.filter(a => a.estado === 'solicitada').length, 'Anulaciones por resolver', has('aprobador') ? 'aprobar' : 'libro')}
-  ${li(arq.length, 'Arqueos sin segunda firma', 'saldos')}${li(obsA.length, 'Observaciones de la comisión abiertas', 'revision')}
-  ${li(mesesAbiertos.length, 'Meses terminados sin cerrar' + (mesesAbiertos.length ? ': ' + mesesAbiertos.map(fmes).join(', ') : ''), 'cierre')}</ul></div>
-  <div class="card"><h3 style="margin-top:0">Dónde está el dinero</h3>${tbl(['Custodia', '$Saldo'], S.custodias.map(c => ({ cells: [esc(c.nombre) + ` <span class="small mut">${esc(CUSTODIA_T[c.tipo])}</span>`, sclp(saldo(a => a.cust === c.id))] })), 'Sin custodias.')}
+  <div class="grid"><div class="card"><h3 style="margin-top:0">Pendientes</h3>${pend.some(x => x[0]) ? `<ul class="pend">${pend.map(x => li(...x)).join('')}</ul>`
+    : '<p class="mut" style="margin:0">Nada pendiente. Aquí aparece lo que espera por alguien: conteos, comprobantes, aprobaciones y cierres.</p>'}</div>
+  <div class="card"><h3 style="margin-top:0">Dónde está el dinero</h3>${tbl(['Custodia', '$Saldo'], S.custodias.map(c => ({ cells: [esc(c.nombre) + ` <span class="small mut">${esc(CUSTODIA_T[c.tipo])}</span>`, sclp(saldo(a => a.cust === c.id))] })), 'Aún no hay cajas ni cuentas (custodias).')}
   <p class="small mut">Saldos calculados desde los movimientos. <a href="#saldos">Ver la suma que forma cada saldo</a>.</p></div>
   ${metasAct.length ? `<div class="card"><div class="row sp"><h3 style="margin:0">Metas</h3><a class="small" href="#metas">Ver todas</a></div><ul class="metas-mini">${metasAct.slice(0, 4).map(x => `<li><div class="row sp"><span>${esc(x.nombre)}</span><b>${fpct(x.pct)}</b></div><div class="meta-bar chica${x.cumplida ? ' ok' : ''}"><progress max="100" value="${+x.pct || 0}" aria-label="Avance de ${esc(x.nombre)}">${fpct(x.pct)}</progress></div>${x.total != null ? `<div class="small mut">${x.cumplida ? 'Cumplida' : `${x.tipo === 'deuda' ? 'Falta pagar' : 'Falta reunir'} ${clp(x.falta)}`}</div>` : ''}</li>`).join('')}</ul></div>` : ''}</div>
   <h3>Últimos movimientos</h3>${movTable(S.movs.slice(0, 10))}`;
@@ -658,7 +672,7 @@ const pasosHtml = p => `<ol class="pasos-n">${p.pasos.map(x => `<li>${esc(x)}</l
 // Pasos de la tarea que se está haciendo, arriba de la pantalla donde se hace. Se ocultan con un botón.
 function acompana(v) {
   const p = S.acomp && proceso(S.acomp); if (!p || p.accion?.[1] !== v) return '';
-  return `<section class="card acomp" aria-label="Pasos de la tarea"><div class="row sp"><b>Estás haciendo: ${esc(p.titulo)}</b><button type="button" class="lnk" data-a="acomp-fin">Ocultar los pasos</button></div>${pasosHtml(p)}</section>`;
+  return `<section class="card acomp" aria-label="Pasos de la tarea"><div class="row sp"><b>${ico('guia')}Estás haciendo: ${esc(p.titulo)}</b><button type="button" class="lnk" data-a="acomp-fin">Ocultar los pasos</button></div>${pasosHtml(p)}</section>`;
 }
 // Recorrido de una pantalla: para qué sirve, su botón principal y dónde está la ayuda. La de entrada tiene el suyo.
 function paradasDe(v) {
@@ -685,10 +699,11 @@ const palabrasHtml = ks => `<dl class="glos">${ks.filter(k => GLOSARIO[k]).map(k
 // Primera vez, o rol nuevo: quién eres aquí, qué haces y por dónde empezar. Se cierra con «Entendido» y no vuelve a salir.
 function bienvenida() {
   if (!me() || guiaVista()) return '';
-  const roles = misRolesGuia(), g = ROLES_GUIA[roles[0]];
-  return `<section class="card bienvenida" aria-labelledby="bv-t"><h3 id="bv-t" style="margin-top:0">${roles.length > 1 ? 'Tus roles: ' : 'Tu rol: '}${esc(roles.map(r => ROLES_GUIA[r].titulo).join(', '))}</h3>
+  // Quien administra y todavía no deja lista la tesorería parte por eso, aunque tenga además otro rol.
+  const mios = misRolesGuia(), primero = pasosFaltan().length ? 'admin' : mios[0], roles = [primero, ...mios.filter(r => r !== primero)], g = ROLES_GUIA[primero];
+  return `<section class="card bienvenida" aria-labelledby="bv-t"><h3 id="bv-t" style="margin-top:0">${ico('guia')}${roles.length > 1 ? 'Tus roles: ' : 'Tu rol: '}${esc(roles.map(r => ROLES_GUIA[r].titulo).join(', '))}</h3>
   <p style="margin:4px 0 12px">${esc(g.frase)} ¿Te muestro la pantalla? Toma un minuto.</p>
-  <div class="row"><button type="button" data-a="recorrido">Mostrarme la pantalla</button><button type="button" class="sec" data-a="ir" data-id="guia">Ver mi guía</button><button type="button" class="lnk" data-a="guia-ok">Ahora no</button></div></section>`;
+  <div class="row"><button type="button" data-a="recorrido">${ico('mostrar')}Mostrarme la pantalla</button><button type="button" class="sec" data-a="ir" data-id="guia">${ico('guia')}Ver mi guía</button><button type="button" class="lnk" data-a="guia-ok">Ahora no</button></div></section>`;
 }
 V.guia = () => {
   const mios = misRolesGuia(), rol = ROLES_GUIA[S.guiaRol] ? S.guiaRol : mios[0], g = ROLES_GUIA[rol], otros = ORDEN_ROLES.filter(r => !mios.includes(r));
@@ -1036,8 +1051,8 @@ V.mios = () => {
   return `<h2>Mis aportes</h2><p class="mut" style="margin-top:0">${esc(ec.persona)} · solo tú y tesorería ven esta información.</p>
   ${bienvenida()}
   ${(S.entregas || []).length ? `<div class="note"><b>Tesorería registró una entrega a tu nombre.</b> Confirma solo si ya recibiste el dinero.${S.entregas.map(x => `<div class="row sp" style="margin-top:8px"><span>${fdate(x.fecha)} · ${esc(x.glosa)} · <b>${clp(x.monto)}</b></span><button data-a="entrega-usuario" data-id="${esc(x.id)}">Confirmo que lo recibí</button></div>`).join('')}</div>` : ''}
-  <h3 data-t="aportes">Compromisos</h3>${tbl(['Fondo', 'Tu compromiso', 'Desde', '$Lo que has aportado'], (ec.compromisos || []).map(c => ({ cells: [esc(c.fondo), clp(c.cuota) + ' ' + esc(PERIODIC[c.periodicidad].toLowerCase()), fdate(c.inicio), clp(c.pagado)] })), 'No tienes compromisos registrados.')}
-  <p class="small mut">Gracias por tu aporte. Si ves algún dato que no calza, avísale a tesorería.</p>
+  <section data-t="aportes"><h3>Compromisos</h3>${tbl(['Fondo', 'Tu compromiso', 'Desde', '$Lo que has aportado'], (ec.compromisos || []).map(c => ({ cells: [esc(c.fondo), clp(c.cuota) + ' ' + esc(PERIODIC[c.periodicidad].toLowerCase()), fdate(c.inicio), clp(c.pagado)] })), 'No tienes compromisos registrados.')}
+  <p class="small mut">Gracias por tu aporte. Si ves algún dato que no calza, avísale a tesorería.</p></section>
   <h3>Recibos</h3>${tbl(['Folio', 'Fecha', 'Concepto', 'Medio', 'Estado', '$Monto', ''], (ec.recibos || []).map(r => ({ cells: [fol('R', r.folio), fdate(r.fecha), r.clase === 'cuota' ? 'Cuota ' + esc(r.periodo ? fmes(r.periodo) : '') : 'Aporte', esc(MEDIOS[r.medio]), est(r.estado), clp(r.monto), `<a href="#v=${esc(r.codigo)}">Verificar</a>`] })), 'Aún no tienes recibos.')}`;
 };
 
@@ -1339,7 +1354,7 @@ MODALS['ayuda'] = id => {
   const rol = ROLES_GUIA[misRolesGuia()[0]];
   return `<h2>Ayuda · ${esc(nombre)}</h2>
   <p class="lead">${esc(VISTA_PARA[v] || '')}</p>
-  <div class="row" style="margin-bottom:6px"><button type="button" class="sec" data-a="recorrido" data-id="${esc(v)}">Mostrarme esta pantalla</button></div>
+  <div class="row" style="margin-bottom:6px"><button type="button" class="sec" data-a="recorrido" data-id="${esc(v)}">${ico('mostrar')}Mostrarme esta pantalla</button></div>
   ${l.length ? `<h3>Paso a paso</h3>${l.map((x, i) => procHtml(x, i === 0)).join('')}`
     : `<p class="lead">${esc(rol.frase)}</p><h3>Lo que haces en tu rol</h3>${procesosDe(me()?.roles).slice(0, 4).map((x, i) => procHtml(x, i === 0)).join('')}`}
   ${g.palabras.length ? `<h3>Palabras que verás aquí</h3>${palabrasHtml(g.palabras)}` : ''}${pie}`;
@@ -1639,9 +1654,12 @@ document.addEventListener('click', e => {
   if (e.target.id === 'ov') { pedirCierre(); return; }
   if (e.target.closest('.skip')) { e.preventDefault(); $('#view').focus(); $('#view').scrollIntoView(); return; }   // sin cambiar la dirección: el # es la pantalla
   const env = e.target.closest('[data-enviado]'); if (env && env.dataset.enviado) rpc('marcar_recibo_enviado', { p_id: env.dataset.enviado }).catch(() => { });
-  const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; e.preventDefault(); A[b.dataset.a]?.(b.dataset.id, b);
+  const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; e.preventDefault(); mientras(b, () => A[b.dataset.a]?.(b.dataset.id, b));
 });
-document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; if (!validarFormulario(f)) return; F[f.dataset.f]?.(f, f.dataset.f === 'auth' ? f.dataset.id : e); });
+// Mientras dura la acción se recuerda qué botón la pidió, para que run() pueda mostrar en él que se está guardando.
+function mientras(boton, accion) { S.boton = boton; let r; try { r = accion(); } finally { Promise.resolve(r).catch(() => { }).finally(() => { if (S.boton === boton) S.boton = null; }); } return r; }
+document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; if (!validarFormulario(f)) return;
+  mientras(e.submitter || f.querySelector('button.guardar, button[type=submit], button:not([type])'), () => F[f.dataset.f]?.(f, f.dataset.f === 'auth' ? f.dataset.id : e)); });
 // Montos con punto de miles mientras se escriben; un error marcado se borra apenas se corrige.
 document.addEventListener('input', e => {
   const t = e.target; if (!t?.dataset) return;
@@ -1697,6 +1715,8 @@ document.addEventListener('keydown', e => {
 // Un grupo plegable de un formulario recuerda si quedó abierto cuando el diálogo se vuelve a dibujar.
 document.addEventListener('toggle', e => { const d = e.target; if (S.modal && d.dataset?.k && $('#md').contains(d)) S.modal[d.dataset.k] = d.open; marcarDesplazables(); }, true);
 addEventListener('hashchange', () => { cerrarRecorrido(false); const r = rutaPublica(); if (r) { cargarPublica(r); return; } if (S.pub) { S.pub = null; } closeM(); draw(); scrollTo(0, 0); });
+// Ayuda y Salir llevan su ícono; la palabra ya está en la página
+for (const id of ['ayuda', 'salir']) $('#' + id).insertAdjacentHTML('afterbegin', ico(id));
 $('#salir').addEventListener('click', async () => {
   const n = cola().length + rechazados().length;
   if (n && !confirm(`Hay ${n} registro(s) guardados en este teléfono que no se han registrado. Si sales, se borran del teléfono. ¿Salir igual?`)) return;

@@ -19,7 +19,7 @@ Sigue el documento «Sistema de tesorería IAR: requerimientos para pasar del pa
 - **Cierre mensual:** lista de pendientes (sin comprobante, sin aprobación, sin confirmación); no cierra con pendientes sin justificar; lo prepara el tesorero y lo cierra un aprobador; queda un sello que se puede recalcular; resumen publicado a la congregación sin nombres.
 - **Comisión revisora** con acceso de lectura permanente, bitácora, observaciones con estado e historial, verificación de huellas y exportación completa.
 - **Aportantes** ven solo sus compromisos, aportes y recibos, y las metas que tesorería publica para los miembros.
-- **Guía para quien no conoce la tesorería:** Inicio dice qué te toca según tu rol, el botón «Ayuda» muestra paso a paso lo que se hace en cada pantalla, y la pantalla «Guía» explica los ocho roles, cada tarea y las palabras del oficio en simple.
+- **Guía para quien no conoce la tesorería:** la primera vez, un recorrido de un minuto muestra cada parte de la pantalla; Inicio dice qué te toca según tu rol; el botón «Ayuda» explica cada pantalla; y al hacer una tarea desde la «Guía», sus pasos quedan a la vista. Menú y botones llevan íconos propios, siempre con su palabra ([guía de uso](docs/guia-de-uso.md)).
 - **Personas** con nombres y apellidos por separado, teléfono con país y correo con ayuda contra errores de tipeo, siempre con su consentimiento.
 
 ## Cómo protege la información
@@ -49,7 +49,7 @@ web/                     La aplicación (index.html, app.js, validar.js, styles.
 web/marca, web/fuentes   Logo, íconos y fuente, servidos desde el propio sitio
 scripts/build-config.sh  Genera web/config.js y ajusta las cabeceras al publicar
 tests/                   Pruebas contra un Postgres real, de las validaciones, de la paleta y de las pantallas
-tests/navegador/         Pruebas en un navegador real: accesibilidad, desbordes e interacción
+tests/navegador/         Pruebas en un navegador real: accesibilidad, datos extremos, interacción y experiencia de cada rol
 docs/                    Guía de uso, puesta en marcha, identidad visual, estándares, estatuto, portal y notas legales
 CLAUDE.md                Reglas del proyecto para quien lo modifique con un asistente de programación
 ```
@@ -64,13 +64,13 @@ Sigue la [guía paso a paso](docs/puesta-en-marcha.md). Toma unos 30 minutos y n
 
 Cada cambio corre en GitHub Actions las 13 pruebas de aceptación del documento de requerimientos y más de 200 reglas de control y de endurecimiento contra un Postgres limpio: cambiar un monto, registrar en un mes cerrado, aprobar lo propio o de un familiar, cerrar con un egreso sin comprobante, folios consecutivos con un anulado, registro tardío, ofrenda con gasto del día, suma de la exportación, alteración directa en la base, vista del aportante, recibo sin conexión sincronizado dos veces y restauración del respaldo en una base nueva.
 
-Además se prueban las validaciones y los mensajes en español, el contraste de la paleta en modo claro y oscuro, y lo que ve cada rol en pantalla. Un navegador real recorre todas las pantallas midiendo accesibilidad (WCAG 2.2 AA) y revisa la interacción con teclado y con toque.
+Además se prueban las validaciones y los mensajes en español, el contraste de la paleta en modo claro y oscuro, y lo que ve cada rol en pantalla. Un navegador real recorre todas las pantallas midiendo accesibilidad (WCAG 2.2 AA), las repite con datos extremos, revisa la interacción con teclado y con toque, y hace las tareas de cada rol de principio a fin como quien entra por primera vez, también en el motor de Safari.
 
 Para correrlas en tu equipo (Postgres 16 o superior, con `psql`, `pg_dump` y `pg_restore`, y Node 22):
 
 ```sh
 PGHOST=localhost PGUSER=postgres tests/correr.sh        # base de datos: aceptación, control y endurecimiento
-node --test tests/*.test.mjs                             # validaciones, mensajes, paleta, guía y copia sin señal
+node --test tests/*.test.mjs                             # validaciones, mensajes, paleta, guía, íconos y copia sin señal
 npm install --no-save --prefix tests jsdom@26.1.0 && node tests/pantallas.mjs   # pantallas por rol
 ```
 
@@ -80,7 +80,8 @@ Las pruebas en el navegador se explican en [tests/navegador/LEEME.md](tests/nave
 
 - [Guía de uso](docs/guia-de-uso.md): qué hace cada rol, cada tarea paso a paso y el glosario. Es la misma guía que trae la app
 - [Puesta en marcha](docs/puesta-en-marcha.md) y [actualización](docs/puesta-en-marcha.md#5-actualizar-a-una-versión-nueva)
-- [Identidad visual](docs/identidad.md): logo, paleta, tipografía y forma de hablar
+- [Identidad visual](docs/identidad.md): logo, paleta, tipografía, íconos y forma de hablar
+- [Verificación de experiencia](docs/verificacion-de-experiencia.md): cómo se comprueba que cada rol llega a lo suyo, qué se encontró y qué normas se cumplen
 - [Estándares de la web](docs/estandares.md): qué se usa de la plataforma y cómo se comprueba
 - [Revisión de diciembre de 2026](docs/revision-2026-12.md): el proyecto visto desde ingeniería, diseño, arquitectura, seguridad, base de datos e inteligencia artificial
 - [El estatuto y el sistema](docs/estatuto.md): qué pide el estatuto y cómo responde la tesorería

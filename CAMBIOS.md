@@ -4,25 +4,49 @@
 
 No cambia la base de datos: la versión del esquema sigue siendo `20261215`. Basta publicar la app.
 
-### Guía dentro de la app
+### La app muestra y acompaña
 
+- **Recorrido de primera vez.** Inicio ofrece «Mostrarme la pantalla»: ilumina cada parte real de la pantalla y la explica en una frase. Toma un minuto, tiene entre 3 y 5 pasos según el rol, se maneja también con el teclado, se puede saltar y se repite desde «Ayuda». Cada pantalla tiene el suyo: «Mostrarme esta pantalla».
+- **Bienvenida corta.** El rol en dos líneas y tres salidas: mostrarme la pantalla, ver mi guía, ahora no. Vuelve a salir solo si la persona recibe un rol nuevo.
 - **Inicio dice qué te toca.** La tarjeta «Lo que te toca ahora» sale de los datos reales y cambia según el rol: recibir una ofrenda ya contada, aprobar lo que espera, pagar la cuota que vence, preparar el cierre. Cada línea lleva a su pantalla y ofrece «¿Cómo se hace?».
-- **Bienvenida por rol.** La primera vez, Inicio explica en una frase qué hace tu rol y por dónde empezar. Se cierra con «Entendido» y vuelve a salir solo si recibes un rol nuevo.
-- **Botón «Ayuda» en todas las pantallas**, siempre en el mismo lugar. Muestra, paso a paso, lo que se hace en esa pantalla y qué significan sus palabras. Primero lo que hace tu rol; después lo que hacen otros, diciendo quién.
+- **Tareas acompañadas.** Al hacer una tarea desde la guía, sus pasos quedan a la vista arriba del formulario o de la pantalla. Quien abre el formulario con el botón de siempre no ve nada extra: la guía no estorba a quien ya sabe.
+- **Botón «Ayuda» en todas las pantallas**, siempre en el mismo lugar. Dice para qué sirve la pantalla, muestra paso a paso lo que se hace ahí y explica sus palabras. Primero lo que hace tu rol; después lo que hacen otros, diciendo quién.
 - **Pantalla «Guía».** Tu rol, los otros siete, cada tarea con sus pasos, cuándo se hace y por qué importa, y un glosario de 28 palabras en simple. Cada tarea trae el botón para hacerla, solo si tu rol puede.
-- La guía sirve también a quien ya sabe: no tapa nada ni obliga a seguir un recorrido.
-- **Un solo lugar donde está escrita:** `web/guia.js`. De ahí salen la pantalla, la ayuda y el documento [docs/guia-de-uso.md](docs/guia-de-uso.md) (`node scripts/guia-md.mjs`).
+- **El primer día.** En una tesorería recién instalada, la bienvenida, la lista «Para dejar lista la tesorería» y «Lo que te toca ahora» dicen lo mismo: qué falta y por dónde seguir. Antes Inicio decía «Estás al día» con seis pasos pendientes.
+- **Un solo lugar donde está escrita:** `web/guia.js`. De ahí salen el recorrido, la ayuda, la pantalla y el documento [docs/guia-de-uso.md](docs/guia-de-uso.md) (`node scripts/guia-md.mjs`).
+
+### Íconos
+
+- El menú, cada pantalla, los botones grandes de Inicio, «Ayuda» y «Salir» llevan ícono. Son propios (`web/iconos.js`), van siempre con su palabra y toman el color del texto. No se carga nada de otro sitio.
+- En el teléfono el menú queda como una barra de pestañas, con el ícono arriba y la palabra debajo.
+
+### Detalles que cambian
+
+- El botón que se tocó dice «Guardando…» mientras la base responde. Un segundo toque no guarda dos veces.
+- Sin pendientes, Inicio lo dice en una frase en vez de mostrar nueve filas en cero.
+- Una palabra más larga que su línea se corta en vez de salirse de la pantalla, y un saldo de muchas cifras se achica.
+- Lo que la app oculta queda oculto también en pantallas táctiles: había un botón del recorrido que seguía a la vista.
 
 ### Copia para usar sin señal
 
 - La versión de la copia sale ahora del contenido publicado: si cambia cualquier archivo de la app, el teléfono descarga todo de nuevo y borra la copia anterior. Ya no depende de acordarse de subir un número.
 - La copia incluye los íconos que faltaban (el de la pestaña y el del teléfono).
 
-### Pruebas
+### Verificación de experiencia
 
-- `tests/guia.test.mjs` (10): la guía nombra los mismos roles, pantallas y botones que la app. Si alguien cambia el nombre de un botón o agrega una pantalla sin actualizar la guía, la prueba falla.
+Se sumó un séptimo oficio a la revisión: mirar si la persona llega ([docs/verificacion-de-experiencia.md](docs/verificacion-de-experiencia.md)). Lo que se puede comprobar solo quedó como prueba:
+
+- `tests/navegador/experiencia.mjs`: cada uno de los siete roles entra por primera vez en un teléfono y hace sus tareas de principio a fin (44 tareas). También el primer día de una tesorería recién instalada, y el Inicio de cada rol solo con el teclado.
+- `tests/navegador/capturar.mjs --datos=extremos`: todas las pantallas con cada texto al largo máximo, una palabra de 35 letras, montos de once cifras y un libro de mil movimientos. Encontró tres pantallas que se salían del ancho.
+- Las mismas pruebas de experiencia corren además en el motor de Safari, que es el de los iPhone.
+- `tests/navegador/preparar.sh` deja lista la base de pruebas, la tesorería recién instalada y lo que ve cada rol.
+
+### Otras pruebas
+
+- `tests/guia.test.mjs` (12): la guía y el recorrido nombran los mismos roles, pantallas, bloques y botones que la app. Si alguien cambia el nombre de un botón o agrega una pantalla sin actualizar la guía, la prueba falla.
+- `tests/iconos.test.mjs` (5): cada ícono es solo dibujo, la app no pide uno que no existe y toda pantalla tiene el suyo.
 - `tests/sw.test.mjs` (11): la copia sin señal guarda todo lo que la app necesita, con señal entrega siempre la versión publicada, sin señal entrega la copia, borra la anterior al actualizarse y nunca guarda lo que va a la base de datos.
-- Pantallas por rol: de 86 a 108 comprobaciones. Navegador real: de 50 a 61 de interacción, y la ayuda de cada pantalla entra en la revisión de accesibilidad.
+- Pantallas por rol: de 86 a 111 comprobaciones. Navegador real: de 50 a 71 de interacción.
 
 ## Diciembre de 2026 · nombres por partes, teléfono con país, deudas y metas
 

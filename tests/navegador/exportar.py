@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Exporta, para cada rol de prueba, lo que la base entrega a esa persona (con RLS aplicado) como fixture JSON.
-# Los datos son los ficticios que dejan las pruebas de aceptación (tests/aceptacion.sql). Uso: exportar.py <base>
+# Los datos son los ficticios que dejan las pruebas de aceptación (tests/aceptacion.sql). Uso: exportar.py <base> [nombre=id de usuario ...]
+# Sin pares «nombre=id» exporta los siete roles de las pruebas de aceptación; con ellos, solo esos usuarios (por ejemplo, el de una base recién instalada).
 import json, subprocess, sys, os
 BD = sys.argv[1] if len(sys.argv) > 1 else 'prueba_tesoreria'
 SALIDA = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures')
@@ -8,6 +9,7 @@ os.makedirs(SALIDA, exist_ok=True)
 ROLES = {'tesorero': '11111111-1111-1111-1111-111111111111', 'aprobador': '22222222-2222-2222-2222-222222222222', 'revisor': '77777777-7777-7777-7777-777777777777',
          'contador': '55555555-5555-5555-5555-555555555555', 'receptor': '66666666-6666-6666-6666-666666666666', 'secretario': '99999999-9999-9999-9999-999999999999',
          'aportante': '88888888-8888-8888-8888-888888888888'}
+if any('=' in a for a in sys.argv[2:]): ROLES = dict(a.split('=', 1) for a in sys.argv[2:] if '=' in a)
 TABLAS = ['personas', 'fondos', 'custodias', 'categorias', 'acuerdos', 'v_movimientos', 'conteos', 'recibos', 'compromisos', 'obligaciones', 'v_cuotas', 'anulaciones', 'arqueos',
           'cierres', 'observaciones', 'observacion_respuestas', 'adjuntos', 'cartola_lineas']
 SETOF = ['conteos_por_confirmar()', 'arqueos_por_confirmar()', 'equipo()', "pendientes('2026-11')", "pendientes('2026-12')", 'verificar_integridad()']

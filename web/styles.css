@@ -47,8 +47,9 @@
 
 /* ---------- base ---------- */
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}   /* lo oculto queda oculto aunque otra regla le ponga display */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body{margin:0;background:var(--papel);color:var(--tinta);font:16px/1.55 var(--fuente);overflow-x:clip}
+body{margin:0;background:var(--papel);color:var(--tinta);font:16px/1.55 var(--fuente);overflow-x:clip;overflow-wrap:break-word}   /* una palabra más larga que su línea se corta en vez de salirse */
 h1,h2,h3{font-family:var(--fuente);font-weight:700;letter-spacing:-.015em;line-height:1.15;margin:0;text-wrap:balance}
 h1,h2{font-size:26px;margin-bottom:14px}h3,h2.h3{font-size:18px;margin:20px 0 8px}
 a{color:var(--enlace)}
@@ -74,16 +75,17 @@ main[tabindex]:focus,main[tabindex]:focus-visible{outline:0}   /* recibe el foco
 .hero{display:flex;flex-wrap:wrap;gap:20px 48px;align-items:flex-end;max-width:var(--ancho);margin:22px auto 18px}
 .hero:empty{margin:8px auto}
 .hero .big{font-weight:700;font-size:clamp(34px,8vw,56px);line-height:1;letter-spacing:-.025em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hero .big.l{font-size:clamp(24px,6vw,44px)}.hero .big.xl{font-size:clamp(17px,4.4vw,32px)}.hero .s.xl{font-size:16px}
 .hero small{display:block;color:var(--sobre-marca-2);font-size:14px;margin-bottom:6px}
 .hero .s{font-weight:600;font-size:22px;letter-spacing:-.015em;white-space:nowrap;font-variant-numeric:tabular-nums}
 .hero a.hk{color:var(--sobre-marca);text-decoration:none}
 nav{display:flex;gap:2px;overflow-x:auto;max-width:var(--ancho);margin:auto;scrollbar-width:thin}
-nav a{flex:none;color:var(--sobre-marca-2);text-decoration:none;padding:12px 13px;border-radius:10px 10px 0 0;font-weight:500;font-size:15px;min-height:44px}
+nav a{flex:none;display:flex;align-items:center;gap:7px;color:var(--sobre-marca-2);text-decoration:none;padding:12px 13px;border-radius:10px 10px 0 0;font-weight:500;font-size:15px;min-height:44px}
 nav a.on{background:var(--papel);color:var(--tinta)}
 .cnt{background:var(--atencion);color:var(--sobre-atencion);border-radius:99px;padding:0 7px;font-size:12px;font-weight:700}
 .sub{display:flex;gap:6px;overflow-x:auto;max-width:var(--ancho);margin:12px auto 0;padding:2px max(var(--borde),env(safe-area-inset-right)) 2px max(var(--borde),env(safe-area-inset-left));scrollbar-width:thin}
 .sub:empty{display:none}
-.sub a{flex:none;color:var(--tinta);text-decoration:none;padding:7px 14px;border-radius:999px;box-shadow:inset 0 0 0 1.5px var(--borde-campo);font-weight:500;font-size:14px}
+.sub a{flex:none;display:inline-flex;flex-direction:row;align-items:center;gap:6px;color:var(--tinta);text-decoration:none;padding:7px 14px;border-radius:999px;box-shadow:inset 0 0 0 1.5px var(--borde-campo);font-weight:500;font-size:14px}
 .sub a.on{background:var(--enlace);color:var(--papel);box-shadow:none}
 .sub+main{padding-top:18px}
 /* pantallas sin sesión (ingreso, recibo verificable, resumen publicado): solo la marca */
@@ -121,6 +123,12 @@ button.sec{background:transparent;color:var(--enlace);box-shadow:inset 0 0 0 1.5
 button.warn{background:var(--atencion);color:var(--sobre-atencion)}
 button.lnk{background:none;color:var(--enlace);padding:0 4px;min-height:32px;text-decoration:underline}
 button:disabled{opacity:.45;cursor:not-allowed}
+/* Íconos propios (web/iconos.js): toman el color del texto y siempre van junto a su palabra */
+.ico{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.24em}
+button .ico{margin-right:8px}
+.sub .ico{width:17px;height:17px}
+.big-act .ico{width:24px;height:24px;margin-right:10px}
+.chipbtn .ico{width:17px;height:17px;margin-right:6px}
 body.ocupado button{pointer-events:none;opacity:.6}
 form>button.guardar,form>button:last-child{margin-top:20px}
 a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:var(--radio-campo);background:var(--accion);color:var(--sobre-accion);font-weight:600;text-decoration:none}
@@ -186,7 +194,8 @@ th{text-align:left;font-weight:600;color:var(--tinta-2);font-size:13px;border-bo
 td{border-bottom:1px solid var(--linea);padding:10px 8px;vertical-align:top}
 tr.clk{cursor:pointer}tr.clk:hover td{background:var(--superficie)}
 .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.d{white-space:nowrap}
-.scroll{overflow-x:auto}
+.scroll{overflow-x:auto;position:relative}   /* relative: lo oculto para lectores de pantalla queda dentro y no ensancha la página */
+table.conc td:first-child{overflow-wrap:anywhere}   /* concepto y monto: el concepto se angosta, el monto no se corta */
 .tag{display:inline-block;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600;white-space:nowrap;background:var(--superficie);box-shadow:inset 0 0 0 1px var(--linea)}
 .t-ok{color:var(--ok)}.t-pe{color:var(--alerta)}.t-gr{color:var(--tinta-2)}
 .pend{list-style:none;margin:0;padding:0}
@@ -205,7 +214,7 @@ tr.clk{cursor:pointer}tr.clk:hover td{background:var(--superficie)}
 .tot{font-weight:700;font-size:28px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .dl{display:grid;grid-template-columns:11em minmax(0,1fr);gap:6px 14px;font-size:15px;margin:8px 0}.dl dt{color:var(--tinta-2)}.dl dd{margin:0}
 .pasos{list-style:none;padding:0;margin:8px 0 0}.pasos li{display:flex;gap:10px;align-items:baseline;padding:6px 0;border-top:1px solid var(--linea)}.pasos li:first-child{border-top:0}
-.pasos .ok{color:var(--ok);font-weight:600}.pasos .no{color:var(--alerta);font-weight:600}
+.pasos .ok{color:var(--ok);font-weight:600;flex:none}.pasos .no{color:var(--alerta);font-weight:600;flex:none}
 .pasos.estado li{display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:10px}
 .pasos.estado li>span:first-child{font-size:14px;font-weight:600}
 /* ---------- metas y deudas ---------- */
@@ -299,8 +308,9 @@ tr.clk{cursor:pointer}tr.clk:hover td{background:var(--superficie)}
   .punto{background:CanvasText}
 }
 /* las cinco secciones del menú caben sin desplazar en un teléfono */
-@media(max-width:480px){nav{gap:0}nav a{padding:12px 9px;font-size:14px}}
-@media(max-width:359px){nav a{padding:12px 6px;font-size:13px}.hero .s{font-size:19px}}
+/* En el teléfono el menú es una barra de pestañas: el ícono arriba y la palabra debajo, repartidas a lo ancho */
+@media(max-width:480px){nav{gap:0}nav a{flex:1 0 auto;flex-direction:column;justify-content:center;gap:2px;padding:8px 8px 9px;font-size:13px}}
+@media(max-width:359px){nav a{padding:8px 4px 9px}.chipbtn .ico{display:none}.hero .s{font-size:19px}}
 /* computador: folio, fecha y montos en una sola línea */
 @media(min-width:601px){td[data-l=Folio],td[data-l=Fecha],td[data-l=Mes],td[data-l=Vence],td[data-l=Vencimiento]{white-space:nowrap}}
 
@@ -352,7 +362,7 @@ dl.glos dd,dl.ritmo dd{margin:2px 0 0;color:var(--tinta-2);max-width:var(--medid
 .toca-l li{display:flex;gap:8px 12px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--linea)}
 .toca-l li:first-child{border-top:0}
 .toca-l li>span:first-child{flex:1 1 16em}
-.bienvenida{border-left:4px solid var(--accion)}
+h3 .ico,.h3 .ico,b .ico{margin-right:8px}   /* las tarjetas donde habla la guía se reconocen por su ícono, el mismo de «Guía» */
 .roles-b{padding-left:1.2em;margin:6px 0;max-width:var(--medida)}
 .roles-b li{margin:6px 0}
 @media (forced-colors:active){.chipr.on{outline:2px solid CanvasText;outline-offset:-2px}}
@@ -362,13 +372,18 @@ dl.glos dd,dl.ritmo dd{margin:2px 0 0;color:var(--tinta-2);max-width:var(--medid
 .rec{position:fixed;inset:0;z-index:300}
 .rec-foco{position:fixed;border-radius:12px;box-shadow:0 0 0 9999px rgba(8,18,32,.66);outline:2px solid #fff;pointer-events:none}
 .rec-caja{position:fixed;background:var(--papel);color:var(--tinta);border-radius:14px;padding:16px 18px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
-.rec-caja h2{font-size:18px;margin:2px 0 6px}
+.rec-caja h2{font-size:18px;margin:8px 0 6px}
 .rec-caja p{margin:0 0 12px;max-width:none}
 .rec-caja .rec-n{font-size:13px;color:var(--tinta-2);margin:0}
-.rec-b{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.acomp{margin-bottom:16px;border-left:4px solid var(--accion)}
+.rec-c{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:28px}
+.rec-c .lnk{margin:-8px -4px -8px 0;white-space:nowrap}
+.rec-b{display:flex;justify-content:flex-end;gap:8px}
+.rec-b [data-rec=sig]{min-width:7.5em}
+.acomp{margin-bottom:16px}
 .acomp .pasos-n{margin-bottom:0}
 details.pasos-f{background:var(--superficie);border-radius:12px;padding:4px 14px 6px;margin:6px 0 14px}
 @media (prefers-reduced-motion:no-preference){.rec-foco{transition:left .18s,top .18s,width .18s,height .18s}}
+/* En modo oscuro la explicación se separa del fondo con un borde: sin él se pierde contra la página atenuada */
+@media (prefers-color-scheme:dark){.rec-caja{background:var(--superficie);box-shadow:0 0 0 1px var(--borde-campo),0 10px 40px rgba(0,0,0,.6)}}
 @media (forced-colors:active){.rec-foco{outline:3px solid Highlight}.rec-caja{border:1px solid CanvasText}}
 @media print{.rec,.acomp{display:none!important}}

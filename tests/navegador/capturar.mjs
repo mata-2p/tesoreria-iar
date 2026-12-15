@@ -1,11 +1,12 @@
 // Recorre la app en un navegador real con cada rol de prueba: saca capturas, mide accesibilidad con axe-core (WCAG 2.2 AA),
 // busca contenido que se salga del ancho de la pantalla y junta los errores de JavaScript. Termina con error si encuentra algo.
 // Uso: node tests/navegador/capturar.mjs <carpeta web> <carpeta salida> [roles separados por coma | todos]
-//        [--anchos=320,768] [--esquema=dark] [--csp] [--sin-axe] [--sin-modales]
+//        [--anchos=320,768] [--esquema=dark] [--csp] [--sin-axe] [--sin-modales] [--datos=extremos] [--motor=webkit]
 // Antes: tests/correr.sh, tests/navegador/muestra.sql y tests/navegador/exportar.py (ver LEEME.md).
 import { createRequire } from 'module'; import fs from 'fs'; import path from 'path';
+import { extremar } from './extremos.mjs';
 const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
+const pw = require('playwright');
 const [,, WEB0, OUT, rolesArg, ...flags] = process.argv;
 if (!WEB0 || !OUT) { console.error('Uso: node tests/navegador/capturar.mjs <carpeta web> <carpeta salida> [roles | todos] [opciones]'); process.exit(2); }
 const WEB = path.resolve(WEB0);
@@ -20,6 +21,9 @@ const hallazgos = [], errores = [], desbordes = [], medidas = [];
 const ANCHOS = (flags.find(f => f.startsWith('--anchos=')) || '').slice(9).split(',').filter(Boolean).map(Number);
 const ESQUEMA = (flags.find(f => f.startsWith('--esquema=')) || '').slice(10) || 'light';
 const CSP = flags.includes('--csp') ? (fs.readFileSync(path.join(WEB, '_headers'), 'utf8').match(/Content-Security-Policy: (.*)/) || [])[1] : '';
+const MOTOR = (flags.find(f => f.startsWith('--motor=')) || '').slice(8) || 'chromium';   // webkit = el motor de Safari
+if (!pw[MOTOR]) { console.error('Motor desconocido: ' + MOTOR); process.exit(2); }
+const EXTREMOS = flags.includes('--datos=extremos');     // textos y montos al máximo que acepta la base, y un libro de mil movimientos
 const CSS_EXTRA = (flags.find(f => f.startsWith('--css=')) || '').slice(6);
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 async function abrir(browser, fx, vp, esquema) {
@@ -56,11 +60,11 @@ async function medir(page, etiqueta, archivo, opts = {}) {
   const r = await page.evaluate(async tags => { const r = await axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] }); return r.violations.map(v => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 40).map(n => ({ t: n.target.join(' '), h: n.html.slice(0, 160), m: (n.any[0] || n.all[0] || n.none[0] || {}).message })) })); }, TAGS);
   for (const v of r) hallazgos.push({ pantalla: etiqueta, ...v });
 }
-const browser = await chromium.launch();
+const browser = await pw[MOTOR].launch();
 const VPS = ANCHOS.length ? Object.fromEntries(ANCHOS.map(w => ['w' + w, { width: w, height: w < 700 ? 780 : 900 }])) : { escritorio: { width: 1280, height: 860 }, movil: { width: 390, height: 844 } };
 // pantallas sin sesión
 for (const [vn, vp] of Object.entries(VPS)) {
-  const anon = { tables: { config: { iglesia: 'Iglesia Ejemplo' } }, rpcs: JSON.parse(fs.readFileSync(new URL('./fixtures/tesorero.json', import.meta.url))).rpcs };
+  const anon0 = { tables: { config: { iglesia: 'Iglesia Ejemplo' } }, rpcs: JSON.parse(fs.readFileSync(new URL('./fixtures/tesorero.json', import.meta.url))).rpcs }, anon = EXTREMOS ? extremar(anon0) : anon0;
   const { ctx, page } = await abrir(browser, anon, vp);
   await page.goto('http://tesoreria.local/'); await page.waitForTimeout(400);
   await medir(page, `ingreso/${vn}`, `ingreso-${vn}.png`);
@@ -71,7 +75,7 @@ for (const [vn, vp] of Object.entries(VPS)) {
   await ctx.close();
 }
 for (const rol of ROLES) {
-  const fx = JSON.parse(fs.readFileSync(new URL(`./fixtures/${rol}.json`, import.meta.url)));
+  const fx0 = JSON.parse(fs.readFileSync(new URL(`./fixtures/${rol}.json`, import.meta.url))), fx = EXTREMOS ? extremar(fx0) : fx0;
   for (const [vn, vp] of Object.entries(VPS)) {
     const { ctx, page } = await abrir(browser, fx, vp);
     await page.goto('http://tesoreria.local/'); await page.waitForTimeout(700);
@@ -118,6 +122,6 @@ for (const r of resumen) console.log(` ${r.impacto.padEnd(8)} ${r.id.padEnd(34)}
 if (errores.length) console.log('Errores:', [...new Set(errores)].slice(0, 8));
 console.log(`Pantallas con algo fuera del ancho: ${desbordes.length}`);
 for (const d of desbordes.slice(0, 25)) console.log('  ', d.pantalla, 'página +' + d.pagina + 'px', JSON.stringify(d.fuera.slice(0, 3)));
-if (!medidas.some(m => /^(tesorero|aprobador|revisor|contador|receptor|secretario|aportante)\//.test(m))) { console.log('No se recorrió ninguna pantalla con sesión: revisa los datos de tests/navegador/fixtures.'); process.exit(1); }
+if (!medidas.some(m => /^(tesorero|aprobador|revisor|contador|receptor|secretario|aportante|recien)\//.test(m))) { console.log('No se recorrió ninguna pantalla con sesión: revisa los datos de tests/navegador/fixtures.'); process.exit(1); }
 console.log(`Pantallas y diálogos revisados: ${medidas.length}`);
 process.exit(resumen.length || errores.length || desbordes.length ? 1 : 0);

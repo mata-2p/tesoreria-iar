@@ -251,10 +251,11 @@ export const GUIA_VISTA = {
 export const RECORRIDO_INICIO = [
   { sel: '#hero', titulo: 'Los saldos', texto: 'Cuánto hay en cada fondo. Lo calcula el sistema desde lo registrado; nadie lo escribe a mano.' },
   { sel: '#nav', titulo: 'El menú', texto: 'Las secciones de la tesorería. Solo aparecen las que corresponden a tu rol.' },
+  { sel: '#view [data-t="listo"]', titulo: 'Los pasos para empezar', texto: 'Lo que falta para dejar lista la tesorería. Toca un paso para ir a donde se hace.' },
   { sel: '#view .acts', titulo: 'Lo que más harás', texto: 'Los botones grandes abren lo que harás más seguido. Cada uno dice lo que hace.' },
   { sel: '#view .toca', titulo: 'Lo que te toca ahora', texto: 'Lo que espera por ti hoy. Un botón te lleva a hacerlo y «¿Cómo se hace?» te muestra los pasos.' },
   { sel: '#view [data-t="esperan"]', titulo: 'Conteos por confirmar', texto: 'Si otra persona contó primero, aquí aparece su conteo para que anotes el tuyo.' },
-  { sel: '#view [data-t="aportes"]', titulo: 'Tus aportes', texto: 'Tus compromisos y tus recibos. Solo tú y tesorería ven esta información.' },
+  { sel: '#view [data-t="aportes"]', titulo: 'Tus aportes', texto: 'Tus compromisos y, más abajo, tus recibos. Solo tú y tesorería ven esta información.' },
   { sel: '#ayuda', titulo: 'Ayuda, siempre aquí', texto: 'En cualquier pantalla, este botón muestra paso a paso lo que se hace ahí. También repite este recorrido.' }
 ];
 // Para qué sirve cada pantalla, en una frase (primera parada de su recorrido).

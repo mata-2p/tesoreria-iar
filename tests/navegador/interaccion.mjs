@@ -97,7 +97,13 @@ async function abrir(sesion, extra = '', antes = '') {
   ok((await page.$$eval('#md .err-campo', e => e.map(x => x.textContent))).join('|') === 'Marca esta casilla para continuar.' && await page.evaluate(() => document.activeElement.name) === 'consent', 'sin el consentimiento no se guarda: el aviso queda junto a la casilla y el foco va a ella');
   await page.check('#md input[name=consent]'); await page.waitForTimeout(80);
   ok(await page.isVisible('#pe-cf'), 'al marcar el consentimiento aparecen su fecha y su medio');
-  await page.evaluate(() => { window.__LLAMADAS.length = 0; }); await page.click('#md button.guardar'); await page.waitForTimeout(300);
+  await page.evaluate(() => { window.__LLAMADAS.length = 0; window.__RPC_ESPERA = 700; }); const rotulo = (await page.textContent('#md button.guardar')).trim();
+  await page.click('#md button.guardar'); await page.waitForTimeout(150);
+  const esperando = await page.evaluate(() => { const b = document.querySelector('#md button.guardar'); return b && { t: b.textContent.trim(), busy: b.getAttribute('aria-busy'), veces: window.__LLAMADAS.filter(x => x.fn === 'guardar_persona').length }; });
+  await page.click('#md button.guardar', { force: true, timeout: 1000 }).catch(() => { }); await page.waitForTimeout(100);
+  ok(esperando?.t === 'Guardando…' && esperando.busy === 'true' && rotulo !== 'Guardando…' && await page.evaluate(() => window.__LLAMADAS.filter(x => x.fn === 'guardar_persona').length) === 1,
+    `con la red lenta el botón dice «Guardando…» y un segundo toque no guarda dos veces (antes decía «${rotulo}»)`);
+  await page.waitForTimeout(900); await page.evaluate(() => { window.__RPC_ESPERA = 0; });
   const g = await page.evaluate(() => window.__LLAMADAS.find(x => x.fn === 'guardar_persona')?.args);
   ok(g && g.p_nombres === 'Ana María' && g.p_apellido_paterno === 'De la Fuente' && g.p_apellido_materno === null && g.p_nombre === 'Ana María De la Fuente' && g.p_telefono === '+56987654321' && g.p_email === 'ana@hotmail.com' && g.p_consentimiento === true,
     'la ficha se envía con nombres, apellidos, nombre completo, correo y teléfono con código: ' + JSON.stringify(g && [g.p_nombre, g.p_telefono, g.p_email]));
@@ -142,7 +148,7 @@ async function abrir(sesion, extra = '', antes = '') {
   const vistos = [e.t], mal = [];
   for (let k = 0; k < 4; k++) { await page.keyboard.press('Enter'); await page.waitForTimeout(300); e = await rec(); vistos.push(e.t); if (!e.dentro) mal.push(e.t + ': la explicación sale de la pantalla'); if (!e.foco) mal.push(e.t + ': el marco no se ve'); if (e.tapa) mal.push(e.t + ': la explicación tapa el bloque'); if (e.x.length > 130) mal.push(e.t + ': texto largo'); }
   ok(vistos.join(' > ') === 'Los saldos > El menú > Lo que más harás > Lo que te toca ahora > Ayuda, siempre aquí' && !mal.length, 'con Enter recorre los cinco bloques del tesorero, cada uno a la vista y sin taparlo ' + mal.join('; '));
-  ok(e.boton === 'Listo' && await page.evaluate(() => document.querySelector('[data-rec=fin]').hidden), 'en la última parada el botón dice «Listo» y ya no hace falta «Saltar»');
+  ok(e.boton === 'Listo' && await page.evaluate(() => document.querySelector('[data-rec=fin]').getClientRects().length === 0 && document.querySelector('[data-rec=ant]').getClientRects().length > 0), 'en la última parada el botón dice «Listo», «Saltar» ya no se ve y se puede volver atrás');
   await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(250);
   for (let k = 0; k < 5; k++) await page.keyboard.press('Tab');
   ok((await rec()).n === 'Paso 4 de 5' && await page.evaluate(() => !!document.activeElement.closest('.rec-caja')), 'la flecha izquierda vuelve atrás y el tabulador no sale de la explicación');

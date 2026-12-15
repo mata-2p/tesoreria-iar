@@ -28,6 +28,7 @@
     from: consulta,
     async rpc(fn, args) {
       LLAMADAS.push({ fn, args });
+      if (window.__RPC_ESPERA) await new Promise(r => setTimeout(r, window.__RPC_ESPERA));   // una red lenta, para ver qué muestra la app mientras espera
       if (window.__RPC_ERROR && window.__RPC_ERROR[fn]) return { data: null, error: window.__RPC_ERROR[fn] };
       if (fn === 'version_esquema') return ok(20261215);
       const r = FX.rpcs[fn];

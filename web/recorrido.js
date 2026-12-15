@@ -1,6 +1,7 @@
 // Recorrido guiado: muestra una parte de la pantalla a la vez, la ilumina y la explica en una frase.
 // Sin dependencias. Se maneja con el teclado (Tab, Enter, flechas, Esc), se puede saltar en cualquier momento
 // y no depende del color: la parte que se explica queda dentro de un marco.
+// «Siguiente» no cambia de lugar entre un paso y otro: quien toca dos veces seguidas no retrocede sin querer.
 let act = null;
 
 export const recorridoActivo = () => !!act;
@@ -16,8 +17,9 @@ export function iniciarRecorrido(paradas, { alCerrar, fondo = [] } = {}) {
   capa.className = 'rec';
   capa.innerHTML = `<div class="rec-foco" aria-hidden="true"></div>
     <section class="rec-caja" role="dialog" aria-modal="true" aria-labelledby="rec-t" aria-describedby="rec-x" tabindex="-1">
-      <p class="rec-n" id="rec-n"></p><h2 id="rec-t"></h2><p id="rec-x"></p>
-      <div class="rec-b"><button type="button" class="sec" data-rec="ant">Anterior</button><button type="button" data-rec="sig">Siguiente</button><button type="button" class="lnk" data-rec="fin">Saltar el recorrido</button></div>
+      <div class="rec-c"><p class="rec-n" id="rec-n"></p><button type="button" class="lnk" data-rec="fin">Saltar el recorrido</button></div>
+      <h2 id="rec-t"></h2><p id="rec-x"></p>
+      <div class="rec-b"><button type="button" class="sec" data-rec="ant">Anterior</button><button type="button" data-rec="sig">Siguiente</button></div>
     </section>`;
   document.body.append(capa);
   const inertes = fondo.map(q => document.querySelector(q)).filter(e => e && !e.hasAttribute('inert'));
