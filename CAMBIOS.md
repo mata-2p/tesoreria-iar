@@ -20,12 +20,27 @@ No cambia la base de datos: la versión del esquema sigue siendo `20261215`. Bas
 - El menú, cada pantalla, los botones grandes de Inicio, «Ayuda» y «Salir» llevan ícono. Son propios (`web/iconos.js`), van siempre con su palabra y toman el color del texto. No se carga nada de otro sitio.
 - En el teléfono el menú queda como una barra de pestañas, con el ícono arriba y la palabra debajo.
 
+### Listas largas: por páginas, con buscador y filtros
+
+Una lista que crece con el uso ya no alarga la pantalla. En el teléfono la Bitácora medía más de 35.000 px con 180 registros; ahora ninguna pantalla pasa de 8.000 px, haya los registros que haya.
+
+- **Una página a la vez.** Diez filas en el teléfono y 25 en una pantalla ancha, con «Anterior», «Siguiente» y la cuenta («11 a 20 de 812») arriba y abajo. Los botones no cambian de lugar: el que no se puede usar queda apagado. Si para otra página sobrarían muy pocas filas, van todas en una.
+- **Buscador** en cada lista que pasa de una página. No depende de tildes ni de mayúsculas, y busca todas las palabras en cualquier orden. Mientras se escribe se repinta solo la tabla, no la casilla: el teclado del teléfono no pierde la palabra a medias.
+- **Filtros** donde sirven: mes y estado en Ofrendas y Recibos; mes, fondo, tipo y estado en el Libro; estado en las observaciones; tipo en las categorías. En el teléfono van plegados bajo «Filtros», que dice cuáles están puestos.
+- **Dónde:** Libro, Ofrendas, Recibos, arqueos, Por aprobar, pendientes y meses del Cierre, Deudas y las cuotas de cada una, Personas, Acuerdos, observaciones, Cartola, categorías, «Mis aportes», los conteos del contador y la suma que hay detrás de un saldo.
+- **Abre en lo que importa.** Las cuotas de una deuda abren en la página de la próxima cuota por pagar; la suma de un saldo, en la última, donde queda el saldo de hoy.
+- **Bitácora.** Se pide al servidor de a una página, ya filtrada por mes, por lugar («Dónde») y por persona. La columna «Tabla» pasó a llamarse «Dónde» y usa las palabras de la tesorería («Cajas y cuentas», «Cuotas de deudas»). Si el servidor falla, lo dice y ofrece reintentar.
+- **Al imprimir o guardar como PDF** cada lista va completa, con lo buscado y los filtros puestos.
+- **El mes se elige de una lista** en el Cierre mensual y en los filtros. Antes era un campo de mes que en Firefox y en Safari de escritorio se ve como una casilla de texto sin calendario. La lista del Cierre dice además qué meses están cerrados.
+- En Revisión, una observación larga se muestra en tres líneas; completa está en su ficha.
+
 ### Detalles que cambian
 
 - El botón que se tocó dice «Guardando…» mientras la base responde. Un segundo toque no guarda dos veces.
 - Sin pendientes, Inicio lo dice en una frase en vez de mostrar nueve filas en cero.
 - Una palabra más larga que su línea se corta en vez de salirse de la pantalla, y un saldo de muchas cifras se achica.
 - Lo que la app oculta queda oculto también en pantallas táctiles: había un botón del recorrido que seguía a la vista.
+- Al salir, o si entra otra persona en el mismo equipo, se borra de la pantalla lo que la anterior buscó, filtró o consultó (bitácora, balance, pendientes del cierre). Antes quedaba en memoria hasta recargar la página.
 
 ### Copia para usar sin señal
 
@@ -39,14 +54,25 @@ Se sumó un séptimo oficio a la revisión: mirar si la persona llega ([docs/ver
 - `tests/navegador/experiencia.mjs`: cada uno de los siete roles entra por primera vez en un teléfono y hace sus tareas de principio a fin (44 tareas). También el primer día de una tesorería recién instalada, y el Inicio de cada rol solo con el teclado.
 - `tests/navegador/capturar.mjs --datos=extremos`: todas las pantallas con cada texto al largo máximo, una palabra de 35 letras, montos de once cifras y un libro de mil movimientos. Encontró tres pantallas que se salían del ancho.
 - Las mismas pruebas de experiencia corren además en el motor de Safari, que es el de los iPhone.
+- `tests/navegador/capturar.mjs --datos=muchos`: cada lista con cientos de filas. Falla si una pantalla o un diálogo mide más de 8.000 px: así se nota si alguien agrega una lista sin páginas.
 - `tests/navegador/preparar.sh` deja lista la base de pruebas, la tesorería recién instalada y lo que ve cada rol.
+
+### Pruebas que no estaban probando
+
+Al revisar por qué falló la corrida en Safari aparecieron tres cosas que las pruebas daban por buenas sin mirarlas:
+
+- **La revisión de sintaxis no revisaba.** `node --check web/app.js` responde que todo está bien aunque el archivo tenga un error, porque lo lee como programa clásico y la app es un módulo. Ahora cada archivo se lee como módulo (`tests/listas.test.mjs` y el paso de CI). El código publicado pasa la revisión nueva.
+- **Faltaban datos en las pruebas del navegador.** La exportación de lo que ve cada rol fallaba en `pendientes()` y `verificar_sello()` por unas comillas, sin avisar. «Revisar pendientes» y «Recalcular sello» nunca se habían probado en un navegador. La exportación ahora se detiene ante cualquier error, toma los meses del reloj de la base y no de una fecha fija, y las dos acciones tienen su prueba.
+- **La Cartola se probaba siempre vacía.** Los datos de muestra traen ahora tres líneas de banco, una conciliada.
 
 ### Otras pruebas
 
 - `tests/guia.test.mjs` (12): la guía y el recorrido nombran los mismos roles, pantallas, bloques y botones que la app. Si alguien cambia el nombre de un botón o agrega una pantalla sin actualizar la guía, la prueba falla.
 - `tests/iconos.test.mjs` (5): cada ícono es solo dibujo, la app no pide uno que no existe y toda pantalla tiene el suyo.
 - `tests/sw.test.mjs` (11): la copia sin señal guarda todo lo que la app necesita, con señal entrega siempre la versión publicada, sin señal entrega la copia, borra la anterior al actualizarse y nunca guarda lo que va a la base de datos.
-- Pantallas por rol: de 86 a 111 comprobaciones. Navegador real: de 50 a 71 de interacción.
+- `tests/listas.test.mjs` (11): qué filas pasan lo buscado y los filtros, cuáles van en cada página, y que un mes de Chile se cuenta de medianoche a medianoche de Santiago, también el día del cambio de hora.
+- Pantallas por rol: de 86 a 125 comprobaciones. Navegador real: de 50 a 119 de interacción.
+- La política de contenido del sitio (`web/_headers`) se prueba ahora en cada cambio, con las pantallas de dos roles.
 
 ## Diciembre de 2026 · nombres por partes, teléfono con país, deudas y metas
 

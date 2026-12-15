@@ -4,13 +4,13 @@ Abren la app en Chromium con un cliente de Supabase simulado y los datos fictici
 
 | Archivo | Qué revisa |
 |---|---|
-| `capturar.mjs` | Todas las pantallas y diálogos de cada rol: accesibilidad con axe-core (WCAG 2.2 AA), contenido que se sale del ancho y errores de JavaScript. Deja una captura de cada pantalla |
-| `interaccion.mjs` | Lo que no se ve en una captura: validación junto al campo, montos, teclado, foco en los diálogos, recorrido guiado, «Guardando…», cierre por inactividad, ficha de persona y metas en vivo |
+| `capturar.mjs` | Todas las pantallas y diálogos de cada rol: accesibilidad con axe-core (WCAG 2.2 AA), contenido que se sale del ancho, pantallas de más de 8.000 px de alto y errores de JavaScript. Abre también lo que solo aparece al usar la pantalla: los pendientes del cierre, los filtros en el teléfono y la segunda página de cada lista. Deja una captura de cada pantalla |
+| `interaccion.mjs` | Lo que no se ve en una captura: validación junto al campo, montos, teclado, foco en los diálogos, recorrido guiado, «Guardando…», cierre por inactividad, ficha de persona, metas en vivo, y las listas por páginas (buscar, filtrar, cambiar de página, imprimir, la bitácora pedida al servidor y el cierre del mes) |
 | `experiencia.mjs` | Cada rol entra por primera vez en un teléfono y hace sus tareas de principio a fin; el primer día de una tesorería recién instalada; el Inicio de cada rol solo con el teclado ([qué exige](../../docs/verificacion-de-experiencia.md)) |
-| `extremos.mjs` | Convierte los datos de prueba en datos extremos: textos al largo máximo, montos al máximo y mil movimientos |
+| `extremos.mjs` | Convierte los datos de prueba en datos extremos: textos y montos al máximo, mil movimientos y cientos de filas en cada lista que crece. Con `--datos=muchos` solo multiplica las filas |
 | `preparar.sh` | Deja listo todo lo que sigue: base de pruebas, metas de muestra, tesorería recién instalada y `fixtures/` |
-| `exportar.py` | Saca de una base lo que ve cada rol (con sus permisos) y lo deja en `fixtures/` |
-| `muestra.sql` | Agrega metas de muestra a la base de pruebas |
+| `exportar.py` | Saca de una base lo que ve cada rol (con sus permisos) y lo deja en `fixtures/`. Se detiene si una consulta falla; solo acepta que la base le niegue una función a un rol |
+| `muestra.sql` | Agrega metas de muestra y una cartola de banco a la base de pruebas |
 | `recien.sql` | Inicializa una tesorería recién instalada, sin nada registrado |
 | `cliente-simulado.js` | Reemplaza al cliente de Supabase y responde con lo exportado |
 
@@ -24,6 +24,7 @@ npm install --no-save --prefix tests playwright@1.63.0 axe-core@4.10.3
 tests/node_modules/.bin/playwright install chromium
 node tests/navegador/capturar.mjs web /tmp/capturas todos
 node tests/navegador/capturar.mjs web /tmp/extremos tesorero,aportante,contador --datos=extremos --sin-axe
+node tests/navegador/capturar.mjs web /tmp/muchos tesorero,aportante,contador --datos=muchos      # cientos de filas por lista: ninguna pantalla pasa de 8.000 px
 node tests/navegador/interaccion.mjs web
 node tests/navegador/experiencia.mjs web
 ```

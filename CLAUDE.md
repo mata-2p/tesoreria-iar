@@ -34,6 +34,9 @@ Este repositorio es **público** y la app maneja dinero y datos personales de un
 - El recorrido guiado también sale de `web/guia.js` (`RECORRIDO_INICIO`, `VISTA_PARA`, `VISTA_BOTON`). Un bloque nuevo de Inicio que la persona deba conocer lleva su `data-t` y su parada: una frase, y que ilumine el bloque completo, no solo su título.
 - Los íconos son propios y están en `web/iconos.js`. Siempre van antes de su palabra; nunca solos. Una pantalla nueva lleva su ícono.
 - `hidden` oculta siempre. No escribas una regla que le ponga `display` a algo que la app oculta.
+- Una lista que crece con el uso (movimientos, recibos, personas, cuotas…) se pinta con `lista()`: una página a la vez, con buscador y, si sirve, filtros. La lógica está en `web/listas.js`. Ninguna pantalla pasa de 8.000 px de alto por muchos registros que haya (`tests/navegador/capturar.mjs --datos=muchos`).
+- El mes se elige de una lista (`<select>`), no con `<input type="month">`: en Firefox y en Safari de escritorio ese campo es una casilla de texto sin calendario.
+- `node --check archivo.js` no sirve para los archivos de la app: da por bueno un módulo con errores. La sintaxis la revisa `tests/listas.test.mjs`, que lee cada archivo como módulo.
 - Un texto que escribe una persona puede traer una palabra larguísima o un monto enorme: no debe salirse del ancho (`tests/navegador/capturar.mjs --datos=extremos`).
 - Los textos de la guía son para quien no sabe de tesorería: pocos pasos, frases cortas, cada paso parte por lo que la persona hace, y toda palabra del oficio está en el glosario.
 - Colores, medidas y fuente salen de las variables de `web/styles.css` (`docs/identidad.md`).
@@ -44,7 +47,7 @@ Un cambio no está listo porque «debería funcionar». Corre esto y pega el res
 
 ```sh
 PGHOST=localhost PGUSER=postgres tests/correr.sh                                  # base de datos
-node --check web/app.js && node --test tests/*.test.mjs                           # sintaxis y validaciones
+node --test tests/*.test.mjs                                                      # sintaxis de cada archivo, validaciones y listas
 npm install --no-save --prefix tests jsdom@26.1.0 && node tests/pantallas.mjs     # pantallas por rol
 ```
 

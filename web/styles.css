@@ -122,7 +122,7 @@ button{font:600 15px var(--fuente);border:0;border-radius:var(--radio-campo);pad
 button.sec{background:transparent;color:var(--enlace);box-shadow:inset 0 0 0 1.5px var(--borde-campo)}
 button.warn{background:var(--atencion);color:var(--sobre-atencion)}
 button.lnk{background:none;color:var(--enlace);padding:0 4px;min-height:32px;text-decoration:underline}
-button:disabled{opacity:.45;cursor:not-allowed}
+button:disabled,button[aria-disabled=true]{opacity:.45;cursor:not-allowed}
 /* Íconos propios (web/iconos.js): toman el color del texto y siempre van junto a su palabra */
 .ico{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.24em}
 button .ico{margin-right:8px}
@@ -176,7 +176,17 @@ details.grupo[open]{padding-bottom:14px}
 /* búsqueda y filtros de una lista */
 search{display:block}
 .filtros{display:flex;flex-wrap:wrap;gap:0 14px;align-items:flex-end;margin:4px 0 12px}
-.filtros .crece{flex:1 1 240px;max-width:420px}.filtros select{width:auto;min-width:9em}
+.filtros .crece{flex:1 1 240px;max-width:420px}.filtros select{width:auto;min-width:9em;max-width:100%}
+.filtros-c{display:flex;flex-wrap:wrap;gap:0 14px;align-items:flex-end}
+/* listas por páginas (web/listas.js): los botones no cambian de lugar entre una página y otra */
+/* un texto largo dentro de una fila se muestra en tres líneas: completo está en la ficha que abre la fila */
+.corta{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.lista{scroll-margin-top:12px}.lista:focus{outline:0}.lista:focus-visible{outline:3px solid var(--foco);outline-offset:4px;border-radius:6px}
+.lista-c[aria-busy=true]{opacity:.6}
+.pag{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px 12px;margin:10px 0}
+.pag>span{font-size:14px;color:var(--tinta-2);text-align:center;font-variant-numeric:tabular-nums}
+.pag>button{min-width:7em}.pag>button:first-child{justify-self:start}.pag>button:last-child{justify-self:end}
+.empty>button{margin-top:4px}.empty>p:first-child{margin-top:0}
 .err-campo{margin:4px 0 0;font-size:14px;font-weight:500;color:var(--alerta)}
 .err-campo::before{content:"⚠ ";font-weight:400}
 .palabras{margin:4px 0 0;font-size:13px;color:var(--tinta-2);min-height:1.2em}
@@ -284,6 +294,11 @@ table.conc td:first-child{overflow-wrap:anywhere}   /* concepto y monto: el conc
   .stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}
   .stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--tinta-2)}
   .stack td:empty{display:none}
+  /* en el teléfono: el buscador a todo el ancho, los filtros plegados bajo «Filtros» y los botones de página abajo de la cuenta */
+  .filtros .crece{flex-basis:100%;max-width:none}
+  details.masf{flex:1 1 100%;margin:8px 0 0}details.masf>summary{min-height:44px}
+  .masf .filtros-c{display:grid;gap:0}.masf .filtros-c select{width:100%}
+  .pag{grid-template-columns:1fr 1fr}.pag>span{grid-column:1/-1;grid-row:1}
   .bars .r{grid-template-columns:6em minmax(0,1fr) 6.5em}
   .dl{grid-template-columns:1fr}.dl dt{margin-top:6px}
   .brand{font-size:17px}.brand img{width:34px;height:34px}
@@ -316,7 +331,7 @@ table.conc td:first-child{overflow-wrap:anywhere}   /* concepto y monto: el conc
 
 /* ---------- impresión ---------- */
 @media print{
-  .top,nav,.sub,button:not(.fila),.no-print,#toast,#net,.skip{display:none!important}
+  .top,nav,.sub,button:not(.fila),.no-print,#toast,#net,.skip,.filtros,.pag{display:none!important}
   button.fila{text-decoration:none}
   main{padding:0}body{background:#fff;color:#000}
   .only-print{display:block}

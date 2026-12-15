@@ -23,7 +23,9 @@ Lo que se puede comprobar solo quedó como prueba y corre en cada cambio. Lo que
 | `tests/navegador/experiencia.mjs` | Cada uno de los siete roles entra por primera vez en un teléfono: lee la bienvenida, sigue el recorrido y hace cada tarea de su rol hasta tener el formulario o la pantalla delante. Después abre cada pantalla y su ayuda |
 | La misma, sobre una tesorería recién instalada | El primer día de quien instala: nada registrado, seis pasos por hacer |
 | `tests/navegador/capturar.mjs --datos=extremos` | Todas las pantallas y diálogos con cada texto al largo máximo que acepta la base, una palabra de 35 letras, montos de once cifras y un libro de mil movimientos |
-| La misma prueba de experiencia, en el motor de Safari | Lo anterior en el navegador de los iPhone |
+| `tests/navegador/capturar.mjs --datos=muchos` | Todas las pantallas y diálogos con cientos de filas en cada lista que crece con el uso (mil movimientos, 600 registros de bitácora, 300 personas, una deuda de 240 cuotas). Ninguna puede medir más de 8.000 px de alto, unas diez pantallas de teléfono |
+| `tests/navegador/interaccion.mjs`, listas | En un teléfono: cambiar de página con el dedo y con el teclado, buscar sin que el teclado pierda la palabra, filtros plegados, la bitácora pedida por páginas y lo que pasa si el servidor falla |
+| La misma prueba de experiencia, en el motor de Safari | Lo anterior en el navegador de los iPhone, y las listas por páginas con cientos de registros |
 
 Qué exige la prueba de experiencia a cada rol:
 
@@ -65,12 +67,12 @@ Las 44 tareas se alcanzan en 3 toques o menos, o 4 cuando la persona tiene vario
 | 4 | Consistencia | 3 | Mismo botón para lo mismo, un ícono por pantalla, «Ayuda» siempre en el mismo lugar | En el teléfono la segunda fila del menú ocupa dos líneas en Libro y en Control |
 | 5 | Prevenir errores | 4 | El monto se lee en palabras mientras se escribe, se sugiere el correo bien escrito, no se aceptan fechas futuras, cada conteo lo hacen dos personas, y la base repite las reglas de la app | |
 | 6 | Reconocer antes que recordar | 3 | Íconos con su palabra, los pasos a la vista mientras se hace la tarea, lo pendiente en Inicio | «Registrar movimiento» sigue siendo un formulario largo |
-| 7 | Eficiencia para quien ya sabe | 2 | Botones grandes para lo frecuente; quien ya sabe no ve la guía | No hay acciones en lote, atajos de teclado ni filtros guardados |
+| 7 | Eficiencia para quien ya sabe | 3 | Botones grandes para lo frecuente; quien ya sabe no ve la guía; cada lista larga tiene buscador y filtros y recuerda en qué página iba | No hay acciones en lote ni atajos de teclado; los filtros se pierden al cerrar la app |
 | 8 | Solo lo necesario | 3 | Una acción principal por pantalla, el detalle plegado, sin pendientes se dice en una frase | El Inicio de quien tiene tres roles es largo en el teléfono |
 | 9 | Salir de un error | 3 | Cada error dice qué pasó y cómo seguir, junto al campo; lo escrito no se pierde; sin señal se guarda y se envía después | No se probó con personas qué entienden de cada mensaje |
 | 10 | Ayuda | 4 | Recorrido de primera vez, ayuda en cada pantalla, tareas acompañadas, guía por rol, glosario y pasos del primer día | |
 
-**Total: 31 de 40 (78 %).** Es una base sólida con zonas débiles. Las más claras son la eficiencia para quien usa la app todos los días y lo que solo una prueba con personas puede mostrar.
+**Total: 32 de 40 (80 %).** Es una base sólida con zonas débiles. Las más claras son la eficiencia para quien usa la app todos los días y lo que solo una prueba con personas puede mostrar. El punto 7 subió de 2 a 3 al sumar buscador y filtros a todas las listas largas; antes los tenían solo el Libro y Personas.
 
 ### Lo que encontró y se corrigió
 
@@ -85,6 +87,12 @@ Las 44 tareas se alcanzan en 3 toques o menos, o 4 cuando la persona tiene vario
 | P2 | Con poca señal, al guardar no pasaba nada a la vista | El botón dice «Guardando…» y un segundo toque no guarda dos veces |
 | P2 | El menú era solo texto | Íconos propios, siempre con su palabra |
 | P2 | Sin pendientes, Inicio mostraba nueve filas en cero | Una frase |
+| P1 | Las listas crecían sin tope. En el teléfono la Bitácora medía 35.000 px con 180 registros, y «Cargar más» estaba arriba, lejos de donde termina la lectura. Lo encontró la corrida en el motor de Safari, que no pudo capturar una pantalla tan larga | Toda lista que crece va por páginas, con buscador y filtros. La bitácora se pide al servidor de a una página. Una prueba mide el largo de cada pantalla con cientos de registros |
+| P1 | El mes del cierre se elegía con un campo que en Firefox y en Safari de escritorio es una casilla de texto: había que escribir «2026-11» a mano | El mes se elige de una lista, que además dice cuáles están cerrados |
+| P2 | Al buscar en el Libro o en Personas se repintaba la pantalla completa en cada letra, casilla incluida. En un teléfono eso puede cortar la palabra que el teclado está completando | Se repinta solo la tabla, un instante después de la última letra |
+| P2 | Ofrendas, Recibos, arqueos, acuerdos, observaciones y cartola no tenían cómo buscar | Buscador en todas; mes y estado donde sirven |
+| P2 | Al imprimir el Libro salían solo las primeras cien filas | Al imprimir va la lista completa, con sus filtros |
+| P2 | En la Bitácora la columna «Tabla» mostraba nombres de la base (`cuotas_obligacion`) y un detalle sin texto no tenía nombre para abrirlo | «Dónde», con las palabras de la tesorería; el detalle siempre tiene nombre |
 | P3 | Un saldo de 14 cifras se salía en un teléfono de 320 px | La cifra se achica |
 | P3 | En la lista del primer día, el círculo quedaba pegado al texto en el paso más largo | Corregido |
 
@@ -96,6 +104,8 @@ Las 44 tareas se alcanzan en 3 toques o menos, o 4 cuando la persona tiene vario
 | P2 | El Inicio de quien tiene varios roles es largo en el teléfono | Plegar «Pendientes» y «Dónde está el dinero» deja a la vista lo que toca | Tiempo hasta el primer toque útil |
 | P2 | Quedan palabras del oficio a la vista | Decirlas en simple en el menú («Caja y cuentas», «Cuenta del banco») baja las dudas | Cuántas veces se abre la ayuda en esas pantallas |
 | P3 | La segunda fila del menú ocupa dos líneas en el teléfono | | |
+| P3 | En el teléfono cada fila de una lista ocupa seis o siete líneas, una por dato | Una fila compacta (folio y fecha, concepto, monto) deja ver el doble por pantalla | Cuántas páginas se recorren para encontrar algo |
+| P3 | El detalle de un registro de la bitácora se muestra como datos de la base, no como «antes → después» | Una lista de cambios en simple la vuelve legible para la comisión revisora | Si quien revisa abre el detalle y lo entiende sin ayuda |
 
 ### Lo que esta verificación no reemplaza
 
@@ -117,18 +127,20 @@ Las 44 tareas se alcanzan en 3 toques o menos, o 4 cuando la persona tiene vario
 | WCAG 2.5.8, tamaño del objetivo | 24 px; la app usa 44 px | `interaccion.mjs` | Probado |
 | WCAG 3.2.6, ayuda consistente | La ayuda está en el mismo lugar en todas las pantallas | `experiencia.mjs`: cada pantalla de cada rol | Probado |
 | WCAG 3.3.1 y 3.3.3, errores | El error va junto al campo y dice cómo corregir | `interaccion.mjs` y `tests/validar.test.mjs` | Probado |
-| WCAG 4.1.3, mensajes de estado | Los avisos se anuncian sin mover el foco | `tests/pantallas.mjs` e `interaccion.mjs` (cada paso del recorrido se anuncia) | Probado |
+| WCAG 4.1.3, mensajes de estado | Los avisos se anuncian sin mover el foco | `tests/pantallas.mjs` e `interaccion.mjs` (cada paso del recorrido, cada cambio de página y cada resultado de búsqueda se anuncian) | Probado |
+| WAI-ARIA, paginación | Los botones de página forman un grupo con nombre; el que no se puede usar sigue recibiendo el foco y se anuncia apagado; al cambiar de página el foco no se pierde | `interaccion.mjs` y `tests/pantallas.mjs` | Probado |
 | WAI-ARIA, diálogo modal | Foco dentro, fondo inerte, Escape | `interaccion.mjs`, también para el recorrido | Probado |
 | Lector de pantalla | Que se entienda al oírlo | Ninguna prueba automática lo cubre | **Sin verificar** |
 | Lenguaje claro | Frases cortas, 3 a 5 pasos por tarea, toda palabra del oficio en el glosario | `tests/guia.test.mjs` | Probado |
 | Íconos | Propios, sin nada que se ejecute, nunca solos | `tests/iconos.test.mjs` y `experiencia.mjs` | Probado |
 | OWASP API Security Top 10 (2023) | Cada función comprueba quién llama; nadie lee lo que no le toca; límites en todo texto y monto | `tests/aceptacion.sql` y `tests/endurecimiento.sql` (233 reglas en la base) | Probado. Sin prueba de intrusión externa |
-| Content Security Policy 3 y cabeceras | Solo código, estilos, fuente e imágenes propios | Capturas con la política de `web/_headers` activa: ningún bloqueo | Probado |
+| Content Security Policy 3 y cabeceras | Solo código, estilos, fuente e imágenes propios | Capturas con la política de `web/_headers` activa: ningún bloqueo | Probado en cada cambio |
 | Copia sin señal (Service Worker) | La app abre sin señal y los movimientos nunca quedan en la caché | `tests/sw.test.mjs` | Probado |
 | Integridad del registro | Nada se borra; la bitácora está encadenada; los saldos se calculan | `tests/correr.sh`, incluida la restauración de un respaldo | Probado en la base de pruebas |
 | Ley 19.628, datos personales | Consentimiento con fecha y medio; cada quien ve solo lo suyo | Pruebas de la base y [legal.md](legal.md) | Probado en lo técnico. **Sin revisión de un abogado** |
 | RFC 9116, `security.txt` | Dónde avisar de una falla | `scripts/build-config.sh`, opcional | Disponible |
-| Rendimiento | Que no se sienta lenta | El libro con mil movimientos abre sin errores | **Sin medir tiempos** |
+| Rendimiento | Que no se sienta lenta | Con mil movimientos, cada lista pinta diez o 25 filas, no todas; la bitácora trae una página por consulta | **Sin medir tiempos** |
+| HTML, campos de fecha | Solo controles que todos los navegadores muestran igual | El mes se elige de una lista; `tests/pantallas.mjs` comprueba que no vuelva el campo de mes | Probado |
 
 ## Cuándo se repite
 

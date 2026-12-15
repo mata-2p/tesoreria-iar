@@ -54,6 +54,10 @@ jobs:
         run: |
           node tests/navegador/capturar.mjs web /tmp/capturas/extremos tesorero,aportante,contador --datos=extremos --sin-axe
           node tests/navegador/capturar.mjs web /tmp/capturas/extremos-angosto tesorero,aportante --datos=extremos --sin-axe --anchos=320,768
+      - name: Muchos registros, ninguna pantalla se alarga sin fin y las listas van por páginas
+        run: node tests/navegador/capturar.mjs web /tmp/capturas/muchos tesorero,aportante,contador --datos=muchos
+      - name: Con la política de contenido del sitio activa, nada queda bloqueado
+        run: node tests/navegador/capturar.mjs web /tmp/capturas/csp tesorero,aportante --csp
       - name: Interacción con teclado y con toque
         run: node tests/navegador/interaccion.mjs web
       - name: Experiencia de cada rol y del primer día, de principio a fin
@@ -95,6 +99,8 @@ jobs:
         run: node tests/navegador/experiencia.mjs web /tmp/experiencia-safari.md --motor=webkit
       - name: Pantallas en el motor de Safari, anchas y angostas, sin nada fuera del ancho
         run: node tests/navegador/capturar.mjs web /tmp/capturas-safari tesorero,aportante,recien --motor=webkit --sin-axe
+      - name: Listas por páginas en el motor de Safari, con cientos de registros
+        run: node tests/navegador/capturar.mjs web /tmp/capturas-safari/muchos tesorero --datos=muchos --motor=webkit --sin-axe
       - name: Guardar las capturas si algo falló
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -110,7 +116,12 @@ jobs:
         with:
           node-version: 22
       - name: Revisar sintaxis de la app
-        run: node --check web/app.js && node --check web/validar.js && node --check web/guia.js && node --check web/recorrido.js && node --check web/iconos.js && node --check web/sw.js && sh -n scripts/build-config.sh
+        # Cada archivo se revisa como módulo: «node --check archivo.js» da por bueno un módulo con errores.
+        run: |
+          for f in app validar guia recorrido iconos listas; do
+            node --input-type=module --check < web/$f.js || { echo "web/$f.js tiene un error de sintaxis"; exit 1; }
+          done
+          node --check web/sw.js && sh -n scripts/build-config.sh
       - name: Validaciones, mensajes en español y contraste de la paleta
         run: node --test tests/*.test.mjs
       - name: Prueba de humo de las pantallas por rol

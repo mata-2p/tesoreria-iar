@@ -20,10 +20,13 @@ La app no usa ningún marco ni compilación: es HTML, CSS y JavaScript que el na
 
 | Elemento o atributo | Dónde |
 |---|---|
-| `<search>` | Búsqueda y orden de la lista de personas |
+| `<search>` | El buscador y los filtros de cada lista larga (Libro, Recibos, Ofrendas, Personas, Bitácora…) |
+| `<select>` para elegir un mes | Cierre mensual, mes de una cuota y filtros. No se usa `<input type="month">`: Firefox y Safari de escritorio lo muestran como una casilla de texto sin calendario |
+| `role="group"` con nombre y `aria-disabled` | Los botones de página de una lista: «Anterior» y «Siguiente» no cambian de lugar, y el que no se puede usar sigue recibiendo el foco |
 | `<progress>` | Avance de cada deuda y de cada meta, con su nombre |
 | `<time datetime>` | Vencimientos, plazos y última revisión |
-| `<details>` | «Cómo funciona», datos opcionales de un formulario, calendario de cuotas |
+| `<details>` | «Cómo funciona», datos opcionales de un formulario, calendario de cuotas y, en el teléfono, los filtros de una lista |
+| `beforeprint` y `afterprint` | Al imprimir o guardar como PDF, cada lista va completa en vez de una página |
 | `<fieldset>` y `<legend>` | Grupos de cada formulario largo |
 | `<datalist>` | Completar el dominio del correo |
 | `autocomplete` (WHATWG) | `username`, `current-password`, `new-password` y `one-time-code` en el ingreso; `off` en la ficha de otra persona, para que el navegador no la rellene con los datos de quien usa la app |

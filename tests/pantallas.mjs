@@ -6,14 +6,14 @@ const WEB = new URL('../web/', import.meta.url).pathname;
 const html = fs.readFileSync(WEB + 'index.html', 'utf8').replace(/<script[^]*?<\/script>/g, '');
 // La app es un módulo con tres importaciones. Aquí se carga como texto: config.js se cambia por valores de prueba
 // y los módulos propios van dentro de una función, para que sus nombres no choquen con los de app.js.
-// Cada módulo propio (validar.js, guia.js, recorrido.js, iconos.js) va dentro de una función que devuelve lo que exporta.
+// Cada módulo propio (validar.js, guia.js, recorrido.js, iconos.js, listas.js) va dentro de una función que devuelve lo que exporta.
 const modulo = (src, archivo) => {
   const txt = fs.readFileSync(WEB + archivo, 'utf8'), exp = [...txt.matchAll(/^export (?:const|function|class) (\w+)/gm)].map(m => m[1]);
   return src.replace(new RegExp(`^import \\{([^}]*)\\} from '\\.\\/${archivo.replace('.', '\\.')}';$`, 'm'), (_, n) => `const {${n}} = (() => { ${txt.replace(/^export /gm, '')}\nreturn { ${exp.join(', ')} }; })();`);
 };
 let src = fs.readFileSync(WEB + 'app.js', 'utf8')
   .replace(/^import \* as CFG from '\.\/config\.js';$/m, "const CFG = { SUPABASE_URL: 'x', SUPABASE_ANON_KEY: 'y' };");
-src = modulo(modulo(modulo(modulo(src, 'validar.js'), 'guia.js'), 'recorrido.js'), 'iconos.js');
+src = modulo(modulo(modulo(modulo(modulo(src, 'validar.js'), 'guia.js'), 'recorrido.js'), 'iconos.js'), 'listas.js');
 if (/^import /m.test(src)) throw new Error('app.js tiene una importación que esta prueba no sabe cargar');
 src += '\nwindow.__t = { S, draw, openM, closeM, renderModal, MODALS, V, A, F, recargar, toast };';
 const uid = 'u-yo', hoy = new Date().toISOString().slice(0, 10);
@@ -63,7 +63,7 @@ async function correr(roles, conMetas = false) {
   const vistas = [], grupos = [...w.document.querySelectorAll('#nav a')].map(a => a.getAttribute('href').slice(1));
   for (const g of grupos) { w.location.hash = g; t.draw(); for (const a of [g, ...[...w.document.querySelectorAll('#sub a')].map(a => a.getAttribute('href').slice(1))]) if (!vistas.includes(a)) vistas.push(a); }
   for (const v of vistas) { w.location.hash = v; t.draw(); out[v] = w.document.querySelector('#view').textContent.length; }
-  return { t, w, errores, vistas, grupos, out, froms, llamadas, fx };
+  return { t, w, errores, vistas, grupos, out, froms, llamadas, fx, sesion: (ev, s) => cb(ev, s) };
 }
 const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 // contador solo
@@ -106,7 +106,7 @@ const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) proc
 function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1, errores: [{ fila: 3, mensaje: 'Fila 3: monto vacío' }], fondos: [{ fondo: 'General', filas: 2, ingresos: 3000, egresos: 1000, neto: 2000, desde: '2026-09-01', hasta: '2026-09-30' }] }; }
 // diseño y usabilidad (tramo 3)
 {
-  const { t, w, errores, vistas, grupos, froms } = await correr(['tesorero', 'aprobador', 'contador', 'receptor']);
+  const { t, w, errores, vistas, grupos, froms, sesion } = await correr(['tesorero', 'aprobador', 'contador', 'receptor']);
   const d = w.document, txt = sel => d.querySelector(sel).textContent;
   check(grupos.length <= 5 && vistas.length >= 12, `D2 la fila principal tiene ${grupos.length} grupos y lleva a ${vistas.length} pantallas`);
   w.location.hash = 'saldos'; t.draw();
@@ -117,8 +117,33 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
   check(txt('#view').includes('0 movimientos de') && txt('#view').includes('Ver todos los meses'), 'D4 el libro abre en el mes actual');
   t.A['libro-todo'](); check(txt('#view').includes('2 movimientos') && !txt('#view').includes('Ver todos los meses'), 'D4 un toque muestra todos los meses');
   t.S.movs = Array.from({ length: 150 }, (_, i) => ({ id: 'x' + i, folio: 200 - i, fecha: hoy, tipo: 'ingreso', monto: 1, fondo_id: 1, fondo: 'General', estado: 'vigente', con_respaldo: true, glosa: 'g' }));
-  t.draw(); check(d.querySelectorAll('#view tbody tr').length === 100 && txt('#view').includes('Mostrar 50 más'), 'D4 el libro muestra 100 filas y ofrece el resto');
-  t.A['libro-mas'](); check(d.querySelectorAll('#view tbody tr').length === 150, 'D4 Mostrar más agrega las filas que faltan');
+  // listas largas: una página a la vez (25 filas en pantalla ancha), con los botones arriba y abajo y la cuenta de lo que se ve
+  const filas = () => d.querySelectorAll('#view tbody tr').length, pags = () => [...d.querySelectorAll('#view .pag span')].map(x => x.textContent);
+  t.draw(); check(filas() === 25 && pags().join('|') === '1 a 25 de 150|1 a 25 de 150', 'D4 el libro muestra una página de 25 movimientos y dice cuántos hay, arriba y abajo');
+  check(d.querySelector('#view .pag button').getAttribute('aria-disabled') === 'true' && d.querySelectorAll('#view .pag button[aria-disabled]').length === 2, 'D4 en la primera página «Anterior» queda apagado y a la vista, sin moverse de su lugar');
+  t.A.pag('libro:1:b'); check(filas() === 25 && pags()[0] === '26 a 50 de 150' && txt('#view tbody tr').includes('M-00175') && txt('#vivo').includes('Página 2 de 6'), 'D4 «Siguiente» trae los 25 que siguen y lo anuncia');
+  t.A.pag('libro:-1:a'); t.A.pag('libro:-1:a'); check(pags()[0] === '1 a 25 de 150', 'D4 «Anterior» en la primera página no hace nada');
+  for (let i = 0; i < 9; i++) t.A.pag('libro:1:a'); check(pags()[0] === '126 a 150 de 150' && d.querySelectorAll('#view .pag button')[1].getAttribute('aria-disabled') === 'true', 'D4 «Siguiente» se detiene en la última página');
+  t.S.pg.libro.q = 'm-00051'; t.S.pg.libro.p = 0; t.draw(); check(filas() === 1 && !d.querySelector('#view .pag') && txt('#view').includes('1 movimiento ·'), 'D4 buscar por folio deja solo ese movimiento, sin botones de página');
+  t.S.pg.libro.q = 'no existe'; t.draw(); check(filas() === 0 && txt('#view').includes('Ningún movimiento coincide') && !!d.querySelector('#view [data-a="lista-limpiar"]'), 'D4 si nada coincide, la lista lo dice y ofrece quitar la búsqueda');
+  t.A['lista-limpiar']('libro'); check(filas() === 25 && d.querySelector('#lq-libro').value === '', 'D4 «Quitar búsqueda y filtros» vuelve a mostrar todo');
+  const selMes = d.querySelector('#lf-libro-mes'); check(selMes?.tagName === 'SELECT' && selMes.options[0].text === 'Todos los meses' && selMes.options.length === 2, 'D4 el mes del libro se elige de una lista con los meses que tienen movimientos');
+  selMes.value = hoy.slice(0, 7); selMes.dispatchEvent(new w.Event('change', { bubbles: true })); check(d.querySelector('#lf-libro-mes').value === hoy.slice(0, 7) && txt('#view').includes('Ver todos los meses'), 'D4 elegir un mes filtra el libro');
+  t.S.movs = t.S.movs.slice(0, 26); t.draw(); check(filas() === 26 && !d.querySelector('#view .pag'), 'D4 con 26 movimientos van todos en una página: no queda una página con uno solo');
+  // al salir, lo que se buscó o se trajo para esa persona no queda a la vista de quien entre después en el mismo equipo
+  t.S.pg.libro.q = 'pago a juan'; t.S.log = [{ id: 1, ts: hoy, accion: 'INSERT', tabla: 'recibos', datos: {}, hash: 'x' }]; t.S.logListo = true; t.S.bal = { anio: 2026, data: {} }; t.S.pend = { '2026-11': [] };
+  sesion('TOKEN_REFRESHED', { user: { id: uid, email: 'a@x.cl' } }); check(t.S.pg.libro?.q === 'pago a juan' && t.S.logListo, 'renovar la sesión de la misma persona no le borra la búsqueda ni la página en que iba');
+  sesion('SIGNED_OUT', null);
+  check(!t.S.pg.libro && !t.S.log.length && !t.S.logListo && t.S.bal == null && !Object.keys(t.S.pend).length, 'al salir no queda la búsqueda, la bitácora ni el balance de esa persona para quien entre después');
+  sesion('SIGNED_IN', { user: { id: uid, email: 'a@x.cl' } }); await new Promise(r => setTimeout(r, 300));
+  // recibo de una cuota: el mes también se elige de una lista, desde que partió el compromiso hasta un año adelante
+  t.S.compromisos = [{ id: 'co-1', persona_id: 'p-otro', activo: true, cuota: 10000, periodicidad: 'mensual', inicio: '2026-10-01', fondo_id: 1 }];
+  t.openM({ k: 'recibo-nuevo', persona: 'p-otro' }); const per = d.querySelector('#md form[data-f=recibo] [name=periodo]'), opm = [...per.options].map(o => o.value);
+  check(per.tagName === 'SELECT' && per.value === hoy.slice(0, 7) && opm[0] === '2026-10' && opm.length === opm.indexOf(hoy.slice(0, 7)) + 13 && per.required, 'el mes de la cuota se elige de una lista que parte con el compromiso, llega a un año adelante y propone el mes en curso');
+  t.closeM(); t.S.compromisos = [];
+  // cierre: el mes se elige de una lista (en Firefox y Safari de escritorio «input type=month» es una casilla de texto)
+  w.location.hash = 'cierre'; t.draw(); const cp = d.querySelector('#cp');
+  check(cp.tagName === 'SELECT' && cp.value === t.S.cierreP && [...cp.options].some(o => o.value === hoy.slice(0, 7)), 'el mes del cierre se elige de una lista que llega hasta el mes en curso');
   froms.length = 0; await t.recargar(new Set(['aprobar_movimiento']));
   check(froms.includes('v_movimientos') && !froms.includes('personas') && !froms.includes('config'), 'D5 aprobar un movimiento recarga solo los movimientos y lo que depende de ellos');
   froms.length = 0; await t.recargar(new Set(['guardar_config'])); check(froms.includes('config') && froms.includes('personas'), 'D5 lo que no está en la lista recarga todo');
@@ -231,9 +256,10 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
   t.closeM();
   // lista de personas: buscar sin tildes y ordenar por apellido
   t.S.personas.push({ id: 'p-n', nombre: 'Ángela Ñanco Soto', nombres: 'Ángela', apellido_paterno: 'Ñanco', apellido_materno: 'Soto', roles: [], activo: true, tipo: 'persona', consentimiento: true, telefono: '+56911112222' });
-  w.location.hash = 'personas'; t.S.f.pq = 'angela nanco'; t.draw();
+  w.location.hash = 'personas'; t.draw(); t.S.pg.personas.q = 'angela nanco'; t.draw();
   check(d.querySelectorAll('#view tbody tr').length === 1 && d.querySelector('#view tbody').textContent.includes('+56 9 1111 2222'), 'la búsqueda de personas no depende de las tildes y el teléfono se muestra en bloques');
-  t.S.f.pq = ''; t.S.f.pord = 'apellido'; t.draw();
+  t.S.pg.personas.q = '9 1111 2222'; t.draw(); check(d.querySelectorAll('#view tbody tr').length === 1, 'una persona también se encuentra por su teléfono, escrito con o sin espacios');
+  t.S.pg.personas.q = ''; t.S.f.pord = 'apellido'; t.draw();
   check(d.querySelector('#view tbody').textContent.includes('Ñanco Soto, Ángela') && !!d.querySelector('#view search input[type=search]'), 'la lista se puede ordenar por apellido');
   // deudas: lo que falta primero, y abono directo cuando no hay calendario
   w.location.hash = 'obligaciones'; t.draw(); const deudas = d.querySelector('#view');

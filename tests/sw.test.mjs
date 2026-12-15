@@ -44,7 +44,7 @@ test('todo lo que la app carga al abrir está en la lista: sin eso no abre sin s
   const pedir = a => { const u = a.replace(/^\.\//, ''); if (!/^(https?:|data:|#|mailto:)/.test(u) && !ARCHIVOS.includes(u)) falta.push(u); };
   const html = fs.readFileSync(WEB + 'index.html', 'utf8');
   for (const m of html.matchAll(/<(?:script|img)[^>]*\ssrc="([^"]+)"|<link[^>]*\shref="([^"]+)"/g)) pedir(m[1] || m[2]);
-  for (const f of ['app.js', 'validar.js', 'guia.js', 'recorrido.js', 'iconos.js']) for (const m of fs.readFileSync(WEB + f, 'utf8').matchAll(/^import [^;]*? from '\.\/([^']+)';/gms)) pedir(m[1]);
+  for (const f of ['app.js', 'validar.js', 'guia.js', 'recorrido.js', 'iconos.js', 'listas.js']) for (const m of fs.readFileSync(WEB + f, 'utf8').matchAll(/^import [^;]*? from '\.\/([^']+)';/gms)) pedir(m[1]);
   for (const m of fs.readFileSync(WEB + 'styles.css', 'utf8').matchAll(/url\(["']?([^"')]+)["']?\)/g)) pedir(m[1]);
   for (const m of fs.readFileSync(WEB + 'app.js', 'utf8').matchAll(/["'`](vendor\/[\w.\/-]+\.js|marca\/[\w.\/-]+\.(?:png|svg|webp))["'`]/g)) pedir(m[1]);
   assert.deepEqual([...new Set(falta)], [], 'faltan en ARCHIVOS de sw.js');
@@ -103,7 +103,7 @@ test('lo que va a la base de datos nunca pasa por la copia ni se guarda', async 
 
 test('el navegador siempre pregunta por la versión nueva de los archivos de la app', () => {
   const cab = fs.readFileSync(WEB + '_headers', 'utf8');
-  for (const f of ['/', '/index.html', '/config.js', '/app.js', '/validar.js', '/guia.js', '/recorrido.js', '/iconos.js', '/styles.css', '/sw.js', '/manifest.webmanifest'])
+  for (const f of ['/', '/index.html', '/config.js', '/app.js', '/validar.js', '/guia.js', '/recorrido.js', '/iconos.js', '/listas.js', '/styles.css', '/sw.js', '/manifest.webmanifest'])
     assert.match(cab, new RegExp(`^${f.replace(/[.\/]/g, '\\$&')}\\n(?:  .*\\n)*?  Cache-Control: no-cache$`, 'm'), `falta «Cache-Control: no-cache» para ${f} en web/_headers`);
 });
 

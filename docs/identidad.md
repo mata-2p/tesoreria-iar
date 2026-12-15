@@ -75,6 +75,20 @@ Los íconos son propios y están escritos en un solo archivo, `web/iconos.js`. N
 
 Un ícono nuevo se dibuja en `web/iconos.js` con las mismas reglas. `tests/iconos.test.mjs` comprueba que solo tenga figuras simples, que la app no pida uno que no existe y que toda pantalla tenga el suyo; la prueba de experiencia comprueba en el navegador que ninguno quede sin su palabra.
 
+## Listas largas
+
+Una lista que crece con el uso se muestra de a una página, siempre en el mismo orden de arriba abajo: buscador, filtros, cuántos hay, páginas, tabla y páginas otra vez.
+
+- **Diez filas en el teléfono y 25 en una pantalla ancha.** Si para otra página sobrarían muy pocas, van todas en una.
+- **Las páginas se nombran con lo que se ve:** «11 a 20 de 812», con «Anterior» a la izquierda y «Siguiente» a la derecha. El botón que no se puede usar queda apagado en su lugar, no desaparece.
+- **Buscar es escribir.** Sin botón: la tabla se actualiza un instante después de la última letra. No importan las tildes, las mayúsculas ni el orden de las palabras.
+- **Filtros pocos y con nombre:** mes, estado, tipo. En el teléfono van plegados bajo «Filtros», que dice cuáles están puestos («Filtros: diciembre 2026, Egreso»).
+- **Un mes se elige de una lista,** nunca de un calendario: se ve igual en todos los navegadores.
+- **Si nada coincide, la lista lo dice** y ofrece «Quitar búsqueda y filtros».
+- **Al imprimir va completa.**
+
+Una lista nueva usa `lista()` de `web/app.js`; las reglas de qué fila pasa y cuál va en cada página están en `web/listas.js`.
+
 ## Forma de hablar
 
 - Español de Chile, de tú, con frases cortas.

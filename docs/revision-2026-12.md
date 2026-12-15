@@ -14,11 +14,14 @@ El proyecto visto desde siete oficios. En cada uno: qué se miró, qué se corri
 - Las pruebas en un navegador real vivían fuera del repositorio. Ahora están en `tests/navegador/` y corren en cada cambio.
 - El flujo de respaldo terminaba «bien» aunque no respaldara nada por falta de sus secretos. Ahora lo dice con un aviso visible.
 - La copia de la app para usar sin señal no tenía pruebas y su versión se subía a mano. Ahora tiene 11 pruebas, que encontraron dos íconos sin guardar, y la versión sale sola del contenido publicado.
+- La revisión de sintaxis (`node --check web/app.js`) daba por bueno cualquier archivo, también uno con errores: Node lo lee como programa clásico y la app es un módulo. Ahora cada archivo se revisa como módulo, en las pruebas y en GitHub. El código publicado pasa la revisión nueva.
+- La exportación de los datos de prueba del navegador perdía dos funciones por un error de comillas y no avisaba: «Revisar pendientes» y «Recalcular sello» nunca se habían probado en un navegador. Ahora la exportación se detiene ante cualquier error y las dos acciones tienen su prueba.
+- La política de contenido del sitio se probaba a mano. Ahora corre en cada cambio.
 
 **Pendiente.**
 
 - `web/app.js` es un solo archivo de unas 1.500 líneas largas. Funciona y está probado, pero cuesta leerlo. Conviene partirlo por tema (registro, libro, control, ajustes) en una etapa sin cambios de comportamiento, con las pruebas actuales como red.
-- Las pruebas de la base usan la fecha del día y meses fijos de 2026. Hay que revisarlas al cambiar de año.
+- Las pruebas de la base usan la fecha del día y meses fijos de 2026. Hay que revisarlas al cambiar de año. Las del navegador ya toman los meses del reloj de la base.
 - La librería que lee Excel (`web/vendor/xlsx`, versión 0.18.5) tiene fallas conocidas que su autor corrigió en versiones posteriores, y esas solo se distribuyen desde su propio sitio. Mientras tanto la app acepta únicamente planillas de hasta 5 MB y solo de personas de tesorería. Conviene actualizarla bajándola de ese sitio y anotando su huella en `web/vendor/LEEME.md`.
 
 ## Diseño y experiencia de uso
@@ -44,6 +47,8 @@ El proyecto visto desde siete oficios. En cada uno: qué se miró, qué se corri
 
 | La guía era solo texto: mucho que leer antes de hacer algo | Alta | Recorrido de primera vez sobre la pantalla real, bienvenida corta y tareas acompañadas, con los pasos a la vista mientras se hacen |
 | El menú era solo texto | Media | Íconos propios en el menú, las pantallas y los botones grandes, siempre con su palabra ([identidad](identidad.md#íconos)) |
+| Las listas crecían sin tope: en el teléfono la Bitácora medía 35.000 px con 180 registros, y solo el Libro y Personas tenían cómo buscar | Alta | Toda lista que crece va por páginas, con buscador y filtros; la bitácora se pide al servidor de a una página ([identidad](identidad.md#listas-largas)) |
+| El mes se elegía con un campo que Firefox y Safari de escritorio muestran como una casilla de texto | Alta | El mes se elige de una lista en el Cierre, en el recibo de una cuota y en los filtros |
 
 **Pendiente.** Probar con cinco personas reales haciendo tareas (contar una ofrenda, emitir un recibo, pagar una cuota) y mirar dónde dudan. Las pautas ayudan, pero no reemplazan esa prueba.
 
@@ -69,6 +74,8 @@ El proyecto visto desde siete oficios. En cada uno: qué se miró, qué se corri
 - **Privacidad por defecto:** una meta nueva la ve solo tesorería. Publicarla es una decisión explícita y queda en la bitácora.
 - **Datos de otras personas:** el navegador ya no ofrece rellenar la ficha de un tercero con los datos de quien usa la app.
 - **Todo texto que viene de la base** pasa por el mismo filtro antes de entrar a la página; la política de contenido no cambió.
+- **Equipo compartido:** al salir, o si entra otra persona en el mismo equipo, la página olvida lo que la anterior buscó, filtró o consultó (bitácora, balance, pendientes del cierre). Antes quedaba en memoria hasta recargar.
+- **La bitácora se pide por páginas** con los mismos permisos de siempre: quien no puede ver un registro tampoco lo cuenta en el total.
 
 **Pendiente (lo decide quien administra la instalación).** Mantener cerrado el registro público de usuarios, activar el segundo factor para quien registra o aprueba, configurar los secretos del respaldo y proteger la rama principal del repositorio para que nada se publique sin pasar las pruebas.
 
@@ -102,7 +109,7 @@ El proyecto visto desde siete oficios. En cada uno: qué se miró, qué se corri
 
 **Qué se miró.** Si cada rol, entrando por primera vez en un teléfono y sin saber de tesorería, entiende qué le toca, lo encuentra y lo termina. Se recorrió como cuatro personas (quien llega por primera vez, quien usa solo el teclado, quien anda distraído con el celular y quien prueba los límites) y se puntuaron las diez heurísticas de Nielsen. El método, los puntajes y las normas están en [verificacion-de-experiencia.md](verificacion-de-experiencia.md).
 
-**Resultado.** 31 de 40 (78 %): base sólida con zonas débiles. Las 44 tareas de los siete roles se alcanzan en 3 toques o menos (4 con varios roles), con los pasos a la vista.
+**Resultado.** 32 de 40 (80 %): base sólida con zonas débiles. Las 44 tareas de los siete roles se alcanzan en 3 toques o menos (4 con varios roles), con los pasos a la vista.
 
 **Corregido.** Esta mirada encontró lo que las otras no veían, porque las pruebas partían de una tesorería con datos y de un computador:
 
@@ -111,6 +118,7 @@ El proyecto visto desde siete oficios. En cada uno: qué se miró, qué se corri
 - Con una palabra muy larga, tres pantallas se salían del ancho.
 - «Siguiente» cambiaba de lugar entre un paso y otro del recorrido.
 - Con poca señal, al guardar no pasaba nada a la vista.
+- Las listas crecían sin tope. Lo delató la corrida en el motor de Safari, que no pudo capturar una pantalla de 35.000 px.
 
 **Pendiente.** Acciones en lote para quien usa la app todos los días (adjuntar comprobantes de a uno es lento), un Inicio más corto para quien tiene varios roles, y lo que solo se ve con personas: cinco pruebas con tareas, un lector de pantalla de verdad y teléfonos reales.
 
@@ -119,11 +127,12 @@ El proyecto visto desde siete oficios. En cada uno: qué se miró, qué se corri
 | Prueba | Resultado |
 |---|---|
 | Base de datos (`tests/correr.sh`) | 233 reglas, todas bien |
-| Validaciones, mensajes, paleta, guía, íconos y copia sin señal (`node --test tests/*.test.mjs`) | 49 de 49 |
-| Pantallas por rol (`tests/pantallas.mjs`) | 111 de 111 |
-| Navegador real, accesibilidad y desbordes (`tests/navegador/capturar.mjs`) | 226 pantallas y diálogos con cuatro roles y una tesorería recién instalada, 0 problemas. También a 320, 360, 768 y 1.024 px de ancho, en modo oscuro y con la política de contenido activa |
-| Las mismas pantallas con datos extremos (`--datos=extremos`) | 214 pantallas y diálogos, nada fuera del ancho y sin errores |
-| Navegador real, interacción (`tests/navegador/interaccion.mjs`) | 71 de 71 |
+| Validaciones, mensajes, paleta, guía, íconos, listas, sintaxis y copia sin señal (`node --test tests/*.test.mjs`) | 61 de 61 |
+| Pantallas por rol (`tests/pantallas.mjs`) | 125 de 125 |
+| Navegador real, accesibilidad, desbordes y largo (`tests/navegador/capturar.mjs`) | 260 pantallas y diálogos con cuatro roles y una tesorería recién instalada, 0 problemas. También a 320, 360, 768 y 1.024 px de ancho (274), en modo oscuro (182) y con la política de contenido activa (112) |
+| Las mismas pantallas con cientos de registros por lista (`--datos=muchos`) | 157 pantallas y diálogos, ninguna de más de 8.000 px de alto, 0 problemas |
+| Las mismas pantallas con datos extremos (`--datos=extremos`) | 291 pantallas y diálogos, nada fuera del ancho y sin errores |
+| Navegador real, interacción (`tests/navegador/interaccion.mjs`) | 119 de 119 |
 | Experiencia de cada rol y del primer día (`tests/navegador/experiencia.mjs`) | 103 comprobaciones: 7 roles, 44 tareas y el Inicio de cada rol solo con el teclado |
 | La app nueva contra una base sin actualizar | Avisa qué hacer, abre igual y no pierde lo escrito |
 | Actualizar una base instalada, con datos | Mismo esquema que una instalación limpia; bitácora íntegra |

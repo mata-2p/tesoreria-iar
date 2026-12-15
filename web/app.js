@@ -9,6 +9,7 @@ import { Aviso, celdaCsv, errorEnEspanol, esErrorDeRed, mensajeDeCampo, montoLee
 import { ORDEN_ROLES, ROLES_GUIA, GLOSARIO, GUIA_VISTA, RECORRIDO_INICIO, VISTA_PARA, VISTA_BOTON, proceso, rolesDeGuia, procesosDe, puedeHacer } from './guia.js';
 import { iniciarRecorrido, cerrarRecorrido, recorridoActivo } from './recorrido.js';
 import { ico } from './iconos.js';
+import { coincide, porPagina, cabenEnUna, pagina, paginaDe, filtrar, mesesDe, mesesEntre, rangoMes } from './listas.js';
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CFG;
 // Opcionales en config.js: minutos sin uso antes de cerrar la sesión y dirección del sitio de la iglesia (enlace «Sitio de la iglesia»).
 const INACTIVIDAD_MIN = Number(CFG.INACTIVIDAD_MIN) > 0 ? Number(CFG.INACTIVIDAD_MIN) : 30;
@@ -33,7 +34,8 @@ const fdate = s => { if (!s) return ''; const p = String(s).slice(0, 10).split('
 const fts = t => t ? new Date(t).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' }) : '';
 const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const fmes = p => MES[+p.slice(5, 7) - 1] + ' ' + p.slice(0, 4);
-const mesAnt = p => { const d = new Date(+p.slice(0, 4), +p.slice(5, 7) - 2, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
+const sumaMes = (p, n) => { const d = new Date(+p.slice(0, 4), +p.slice(5, 7) - 1 + n, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
+const mesAnt = p => sumaMes(p, -1);
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
 const fol = (pre, n) => n == null ? '' : pre + '-' + String(n).padStart(5, '0');
 
@@ -56,6 +58,71 @@ const filaBtn = (ab, c) => { const i = c.search(/<div|<p[\s>]|<ul/); return `<bu
 // D12: la primera celda de una fila que abre un detalle es un botón, para llegar con el teclado; un encabezado sin texto se anuncia como «Acciones»
 const tbl = (heads, rows, empty = 'Sin registros.') => rows.length ? `<div class="scroll"><table class="stack"><thead><tr>${heads.map(h => `<th scope="col" class="${h.startsWith('$') ? 'n' : ''}">${esc(h.replace(/^\$/, '')) || '<span class="sr">Acciones</span>'}</th>`).join('')}</tr></thead><tbody>${rows.map(r => { const ab = /data-a="([^"]+)" data-id="([^"]*)"/.exec(r.attrs || ''); return `<tr${r.attrs ? ' ' + r.attrs : ''}>${r.cells.map((c, i) => `<td data-l="${esc(heads[i].replace(/^\$/, ''))}" class="${heads[i].startsWith('$') ? 'n' : ''}">${ab && i === 0 ? filaBtn(ab, String(c ?? '')) : c ?? ''}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>` : `<div class="empty">${esc(empty)}</div>`;
 
+/* ---------- listas largas: una página a la vez, con buscador y filtros ---------- */
+// Toda lista que crece con el uso (movimientos, recibos, conteos, personas, cuotas…) se pinta con lista():
+// muestra una página, deja buscar y filtrar, y recuerda en qué página iba cada una. Así ninguna pantalla se alarga sin fin.
+// Al escribir en el buscador se repinta solo la tabla: la casilla no se reemplaza, para que el teclado del teléfono no pierda la palabra a medias.
+// La lógica (qué filas pasan, cuáles van en la página) está en web/listas.js, con su prueba.
+const LISTAS = {};
+let imprimiendo = false;   // al imprimir o guardar como PDF cada lista va completa, con sus filtros: en el papel no hay «Siguiente»
+const fnum = n => Number(n).toLocaleString('es-CL');
+const paresDe = o => Array.isArray(o) ? o.map(x => Array.isArray(x) ? x : [x, x]) : Object.entries(o || {});
+// Filtros de una lista. opciones: pares [valor, texto], un objeto, o una función que los saca de las filas. pasa(fila, valor): si la fila queda.
+const fSel = (k, label, opciones, pasa, o = {}) => ({ k, label, opciones, pasa, ...o });
+const fMes = (de, inicial = '') => ({ k: 'mes', label: 'Mes', todos: 'Todos los meses', inicial, opciones: filas => mesesDe([...filas.map(de), inicial]).map(m => [m, fmes(m)]), pasa: (x, v) => String(de(x) ?? '').startsWith(v) });
+const fEstado = () => fSel('estado', 'Estado', filas => [...new Set(filas.map(x => x.estado).filter(Boolean))].map(s => [s, (EST[s] || [s])[0]]), (x, v) => x.estado === v);
+// Los botones de página. Van arriba y abajo de la lista; el que no se puede usar queda a la vista, apagado, para que los otros no cambien de lugar.
+const pieLista = (k, g, total, que, pos) => g.pags < 2 ? '' : `<div class="pag" role="group" aria-label="Páginas de ${esc(que)}${pos === 'b' ? ', al final de la lista' : ''}"><button type="button" class="sec" data-a="pag" data-id="${esc(k)}:-1:${pos}"${g.p ? '' : ' aria-disabled="true"'}>Anterior</button><span>${fnum(g.desde + 1)} a ${fnum(g.hasta)} de ${fnum(total)}</span><button type="button" class="sec" data-a="pag" data-id="${esc(k)}:1:${pos}"${g.p < g.pags - 1 ? '' : ' aria-disabled="true"'}>Siguiente</button></div>`;
+// El buscador y los filtros. En el teléfono los filtros se pliegan bajo «Filtros», que dice cuáles están puestos.
+function barraLista(k, { rotulo, buscar = null, defs = [], e, opc, extra = '' }) {
+  const plegado = [...document.querySelectorAll('details[data-lfa]')].find(x => x.dataset.lfa === k);
+  if (plegado) e.abierto = plegado.open;   // «Filtros» queda como la persona lo tiene en este momento, abierto o cerrado
+  const act = defs.filter(d => e.f[d.k]), nombre = d => (paresDe(opc(d)).find(([v]) => String(v) === String(e.f[d.k])) || [0, e.f[d.k]])[1];
+  const campos = defs.map(d => `<div><label for="lf-${esc(k)}-${d.k}">${esc(d.label)}</label><select id="lf-${esc(k)}-${d.k}" data-lf="${esc(k)}:${d.k}">${opts(opc(d), e.f[d.k], d.todos || 'Todos')}</select></div>`).join('');
+  return `<search class="filtros" aria-label="${esc(rotulo)}">${buscar == null ? '' : `<div class="crece"><label for="lq-${esc(k)}">Buscar</label><input type="search" id="lq-${esc(k)}" data-lq="${esc(k)}" value="${esc(e.q)}" placeholder="${esc(buscar)}" enterkeyhint="search" autocomplete="off" autocapitalize="none" spellcheck="false"></div>`}
+  ${!defs.length ? '' : innerWidth <= 600 ? `<details class="mas masf" data-lfa="${esc(k)}"${e.abierto ? ' open' : ''}><summary>Filtros${act.length ? ': ' + esc(act.map(nombre).join(', ')) : ''}</summary><div class="filtros-c">${campos}</div></details>` : campos}${extra}</search>`;
+}
+// k: nombre de la lista (único en la pantalla). filas: todas. o.pinta(filasDeLaPágina): su tabla. o.que: cómo se llaman, para quien no ve la pantalla.
+// o.texto(fila): de dónde se busca. o.filtros: ver fSel. o.abrirEn(filas): la fila que debe quedar a la vista al abrir. o.n: filas por página.
+function lista(k, filas, o) {
+  const defs = o.filtros || [], n = imprimiendo ? Infinity : o.n || porPagina(innerWidth);
+  const e = S.pg[k] ||= { p: null, q: '', f: Object.fromEntries(defs.map(d => [d.k, d.inicial || ''])), abierto: false };
+  const opc = d => typeof d.opciones === 'function' ? d.opciones(filas) : d.opciones;
+  // un filtro puesto en algo que ya no está entre las opciones se quita: si no, la lista quedaría filtrada sin que se vea por qué
+  for (const d of defs) if (!(d.k in e.f) || (e.f[d.k] && !paresDe(opc(d)).some(([v]) => String(v) === String(e.f[d.k])))) e.f[d.k] = d.k in e.f ? '' : d.inicial || '';
+  LISTAS[k] = { ...o, filas, defs, n };
+  const conBarra = o.siempre || o.extra || filas.length > cabenEnUna(n) || e.q || defs.some(d => e.f[d.k]);
+  return `<div class="lista" data-lista="${esc(k)}" tabindex="-1">${conBarra ? barraLista(k, { rotulo: `Buscar y filtrar ${o.que}`, buscar: o.texto || o.coincide ? o.buscar || '' : null, defs, e, opc, extra: o.extra || '' }) : ''}<div class="lista-c">${cuerpoLista(k)}</div></div>`;
+}
+function cuerpoLista(k) {
+  const L = LISTAS[k], e = S.pg[k];
+  const f = filtrar(L.filas, { buscado: e.q, texto: L.texto, coincideCon: L.coincide, defs: L.defs, elegido: e.f });
+  if (e.p == null) e.p = L.abrirEn ? paginaDe(L.abrirEn(f), f.length, L.n) : 0;
+  const g = imprimiendo ? { p: e.p, pags: 1, desde: 0, hasta: f.length } : pagina(f.length, L.n, e.p), filtrando = !!(e.q.trim() || L.defs.some(d => e.f[d.k]));
+  if (!imprimiendo) e.p = g.p;
+  L.g = g; L.total = f.length;
+  const res = L.resumen ? L.resumen(f, e) : filtrando && f.length ? `<p class="small mut">${f.length === 1 ? '1 resultado' : fnum(f.length) + ' resultados'}</p>` : '';
+  if (!f.length) return res + (filtrando && L.filas.length ? `<div class="empty"><p>${esc(L.sinCoincidencias || 'Nada coincide con lo que buscas.')}</p><button type="button" class="sec" data-a="lista-limpiar" data-id="${esc(k)}">Quitar búsqueda y filtros</button></div>` : L.pinta([], f));
+  return res + pieLista(k, g, f.length, L.que, 'a') + L.pinta(f.slice(g.desde, g.hasta), f) + pieLista(k, g, f.length, L.que, 'b');
+}
+const cajaLista = k => [...document.querySelectorAll('[data-lista]')].find(x => x.dataset.lista === k) || null;
+function repintarLista(k) {
+  const c = cajaLista(k)?.querySelector('.lista-c');
+  if (!c || !LISTAS[k]) return null;
+  const h = cuerpoLista(k);
+  c.innerHTML = h3Suben && $('#view').contains(c) ? subirH3(h) : h;   // los títulos de las tarjetas siguen el nivel del resto de la pantalla
+  marcarDesplazables(); return c;
+}
+const decir = t => { const v = $('#vivo'); if (v) v.textContent = t; };
+// Después de cambiar de página: la lista vuelve a verse desde arriba y el foco queda en el mismo botón del paginador de arriba,
+// para seguir avanzando con el teclado sin perder el lugar.
+function trasCambiarPagina(k, d, pos, g, total, que) {
+  const caja = cajaLista(k); if (!caja) return;
+  if (pos === 'b') caja.scrollIntoView?.({ block: 'start' });
+  [...caja.querySelectorAll('.pag button')].find(b => b.dataset.id === `${k}:${d}:a`)?.focus({ preventScroll: true });
+  decir(`Página ${g.p + 1} de ${g.pags} de ${que}: ${fnum(g.desde + 1)} a ${fnum(g.hasta)} de ${fnum(total)}.`);
+}
+
 /* ---------- estado ---------- */
 // Texto de apoyo de una pantalla: una frase que dice para qué sirve y, plegado, el detalle para quien lo necesite.
 const intro = (frase, puntos) => `<p class="lead">${frase}</p>${puntos?.length ? `<details class="mas"><summary>Cómo funciona</summary><ul class="prosa">${puntos.map(x => `<li>${x}</li>`).join('')}</ul></details>` : ''}`;
@@ -65,8 +132,8 @@ const ftime = s => s ? `<time datetime="${esc(String(s).slice(0, 10))}">${esc(fd
 const PF = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 1 });
 const fpct = n => PF.format(Math.max(0, Math.min(100, +n || 0))) + '\u00a0%';
 
-const S = { session: null, recovery: false, loaded: false, offline: !navigator.onLine, cfg: {}, fondos: [], custodias: [], cats: [], personas: [], acuerdos: [], movs: [], conteos: [], recibos: [], compromisos: [], obligs: [], cuotas: [], anuls: [], arqueos: [], cierres: [], obs: [], resp: [], adj: [], cartola: [], log: [], ec: null,
-  modal: null, busy: false, mfa: null, pub: null, f: { fondo: '', mes: hoy().slice(0, 7), tipo: '', estado: '', q: '', lim: 100 }, cierreP: mesAnt(hoy().slice(0, 7)), saldoF: hoy(), pend: {} };
+const S = { session: null, recovery: false, loaded: false, offline: !navigator.onLine, cfg: {}, fondos: [], custodias: [], cats: [], personas: [], acuerdos: [], movs: [], conteos: [], recibos: [], compromisos: [], obligs: [], cuotas: [], anuls: [], arqueos: [], cierres: [], obs: [], resp: [], adj: [], cartola: [], log: [], logTotal: 0, logListo: false, logCargando: false, logError: null, logDesde: null, ec: null,
+  modal: null, busy: false, mfa: null, pub: null, f: {}, pg: {}, cierreP: mesAnt(hoy().slice(0, 7)), saldoF: hoy(), pend: {} };
 const me = () => S.personas.find(p => S.session && p.user_id === S.session.user.id && p.activo);
 const has = (...r) => !!me() && r.some(x => me().roles.includes(x));
 const staff = () => has('admin', 'tesorero', 'contador', 'receptor', 'secretario', 'aprobador', 'revisor');
@@ -299,7 +366,8 @@ function openM(m) {
   if (!S.modal) { const a = document.activeElement; volverA = a && a !== document.body ? { el: a, sel: a.id ? '#' + a.id : a.dataset?.a ? `[data-a="${a.dataset.a}"]${a.dataset.id ? `[data-id="${a.dataset.id}"]` : ''}` : '' } : null; }
   S.modal = m; $('#md').innerHTML = ''; renderModal(true); $('#ov').classList.add('on');
   FONDO.forEach(q => $(q)?.setAttribute('inert', ''));
-  setTimeout(() => ($('#md').querySelector('input:not([type=file]):not([type=hidden]),select,textarea') || $('#md')).focus(), 30);
+  // El foco va al primer campo del formulario. El buscador de una lista no cuenta: en el teléfono abriría el teclado encima de lo que se vino a mirar.
+  setTimeout(() => ($('#md').querySelector('input:not([type=file]):not([type=hidden]):not([data-lq]),select,textarea') || $('#md')).focus(), 30);
 }
 function closeM() {
   const abierto = !!S.modal; S.modal = null; $('#ov').classList.remove('on'); $('#md').innerHTML = '';
@@ -504,9 +572,13 @@ function gateView() {
 /* ---------- dibujo ---------- */
 // Cada pantalla lleva un título principal (h1): el primer h2 de la vista se sube de nivel. Sus formularios quedan preparados para validar.
 // Si la vista no tiene más h2, sus subtítulos (h3) pasan a h2 con la misma apariencia, para que los niveles no se salten.
+// Los títulos de una pantalla: su <h2> pasa a ser el <h1> de la página y, si no queda otro <h2>, los <h3> suben un nivel para no saltarse uno.
+const subirH3 = h => h.replace(/<h3(\s[^>]*)?>/g, (m, a = '') => /class="/.test(a) ? `<h2${a.replace('class="', 'class="h3 ')}>` : `<h2 class="h3"${a}>`).replace(/<\/h3>/g, '</h2>');
+let h3Suben = false;   // si en la pantalla que está a la vista los <h3> subieron: lo que se repinte después dentro de ella debe hacer lo mismo
 function pintar(html) {
   let h = html.replace(/<h2(\s[^>]*)?>([\s\S]*?)<\/h2>/, '<h1$1>$2</h1>');
-  if (h !== html && !/<h2[\s>]/.test(h)) h = h.replace(/<h3(\s[^>]*)?>/g, (m, a = '') => /class="/.test(a) ? `<h2${a.replace('class="', 'class="h3 ')}>` : `<h2 class="h3"${a}>`).replace(/<\/h3>/g, '</h2>');
+  h3Suben = h !== html && !/<h2[\s>]/.test(h);
+  if (h3Suben) h = subirH3(h);
   const v = $('#view'); v.innerHTML = h; etiquetar(v, 'vc'); prepararFormularios(v); marcarDesplazables();
 }
 // Una tabla que no cabe se desliza hacia el lado. Para que también se pueda con el teclado, la zona que se desliza recibe el foco
@@ -570,7 +642,7 @@ function inicioContador() {
   <section data-t="esperan"><h3>Conteos que esperan tu confirmación</h3>
   ${porConf.length ? porConf.map(c => `<div class="card row sp"><div><b>${esc(c.reunion)}</b> · ${fdate(c.fecha)}<div class="small mut">Contó ${esc(pname(c.contador1_id))}. Cuenta tú el dinero sin mirar su registro y anota lo que te dé.</div></div><button data-a="m" data-id="conteo:${esc(c.id)}">Confirmar mi conteo</button></div>`).join('') : '<div class="empty">No hay conteos esperando a un segundo contador.</div>'}</section>
   ${arq.length ? `<h3>Arqueos que esperan una segunda firma</h3>${arq.map(a => `<div class="card row sp"><div><b>${esc(cname(a.custodia_id))}</b> · ${fdate(a.fecha)} · contado ${clp(a.contado)}<div class="small mut">Registró ${esc(pname(a.persona1_id))}. Firma solo si estuviste en el conteo.</div></div><button class="sec" data-a="arqueo-ok" data-id="${esc(a.id)}">Confirmar como segunda persona</button></div>`).join('')}` : ''}
-  <h3>Tus últimos conteos</h3>${tbl(['Folio', 'Fecha', 'Reunión', 'Estado'], mios.map(c => ({ attrs: `class="clk" data-a="m" data-id="conteo:${esc(c.id)}"`, cells: [fol('C', c.folio), fdate(c.fecha), esc(c.reunion), est(c.estado)] })), 'Aún no registras conteos.')}`;
+  <h3>Tus últimos conteos</h3>${lista('mis-conteos', mios, { que: 'tus conteos', pinta: fs => tbl(['Folio', 'Fecha', 'Reunión', 'Estado'], fs.map(c => ({ attrs: `class="clk" data-a="m" data-id="conteo:${esc(c.id)}"`, cells: [fol('C', c.folio), fdate(c.fecha), esc(c.reunion), est(c.estado)] })), 'Aún no registras conteos.') })}`;
 }
 // D12: lista de pasos para dejar el sistema listo; desaparece cuando todo está hecho
 function pasosLista() {
@@ -733,27 +805,29 @@ function movTable(l) {
     est(m.estado) + (cuenta(m) && ['ingreso', 'egreso'].includes(m.tipo) && !m.con_respaldo ? ' ' + tag(m.justificacion ? 'Justificado' : 'Sin comprobante', m.justificacion ? 't-gr' : 't-pe') : '') + (m.entrega_estado === 'por_confirmar' && cuenta(m) ? ' ' + tag('Entrega sin confirmar', 't-pe') : '') + (m.origen === 'importado' ? ' ' + tag('Importado', 't-gr') : ''),
     `<span style="color:${sign(m) > 0 ? 'var(--ok)' : sign(m) < 0 ? 'var(--alerta)' : 'inherit'};${m.estado === 'anulado' || m.estado === 'rechazado' ? 'text-decoration:line-through' : ''}">${m.tipo === 'traspaso' ? '⇄ ' + clp(m.monto) : sclp(sign(m))}</span>`] })), 'No hay movimientos.');
 }
-V.libro = () => {
-  const f = S.f;
-  let l = S.movs.filter(m => (!f.fondo || m.fondo_id === +f.fondo || m.fondo_destino_id === +f.fondo) && (!f.mes || m.fecha.startsWith(f.mes)) && (!f.tipo || m.tipo === f.tipo)
-    && (!f.estado || (f.estado === 'sinresp' ? cuenta(m) && ['ingreso', 'egreso'].includes(m.tipo) && !m.con_respaldo : f.estado === 'tardio' ? m.tardio : f.estado === 'entrega' ? m.entrega_estado === 'por_confirmar' && cuenta(m) : m.estado === f.estado)));
-  if (f.q) { const q = f.q.toLowerCase(); l = l.filter(m => [fol('M', m.folio), m.glosa, m.categoria, m.persona, m.registrado_por, m.custodia, m.folio_original].join(' ').toLowerCase().includes(q)); }
-  const tot = l.filter(cuenta).reduce((s, m) => s + sign(m), 0);
-  return `<div class="row sp"><h2>Libro de movimientos</h2><div class="row">${has('tesorero', 'secretario') ? '<button data-a="m" data-id="mov-nuevo">Registrar movimiento</button>' : ''}</div></div>
-  <div class="f2" style="margin-bottom:10px"><div><label for="ff">Fondo</label><select id="ff" data-flt="fondo">${opts(S.fondos.map(x => [x.id, x.nombre]), f.fondo, 'Todos')}</select></div><div><label for="fm">Mes</label><input type="month" id="fm" data-flt="mes" value="${esc(f.mes)}"></div><div><label for="ft">Tipo</label><select id="ft" data-flt="tipo">${opts(TIPOS, f.tipo, 'Todos')}</select></div><div><label for="fe">Estado</label><select id="fe" data-flt="estado">${opts({ vigente: 'Vigente', por_aprobar: 'Por aprobar', rechazado: 'Rechazado', anulado: 'Anulado', sinresp: 'Sin comprobante', entrega: 'Entrega sin confirmar', tardio: 'Registro tardío' }, f.estado, 'Todos')}</select></div><div><label for="fq">Buscar</label><input id="fq" data-flt="q" value="${esc(f.q)}" placeholder="Folio, glosa, persona"></div></div>
-  <p class="small mut">${l.length} movimientos${f.mes ? ' de ' + esc(fmes(f.mes)) : ''} · efecto neto ${sclp(tot)} (anulados y rechazados no suman)${f.mes ? ' · <button class="lnk" data-a="libro-todo">Ver todos los meses</button>' : ''}</p>${movTable(l.slice(0, f.lim || 100))}
-  ${l.length > (f.lim || 100) ? `<p style="text-align:center"><button class="sec" data-a="libro-mas">Mostrar ${Math.min(100, l.length - (f.lim || 100))} más (quedan ${l.length - (f.lim || 100)})</button></p>` : ''}`;
-};
+// Estados por los que se puede filtrar el libro: los del movimiento y tres avisos que salen de sus datos.
+const ESTADOS_LIBRO = { vigente: 'Vigente', por_aprobar: 'Por aprobar', rechazado: 'Rechazado', anulado: 'Anulado', sinresp: 'Sin comprobante', entrega: 'Entrega sin confirmar', tardio: 'Registro tardío' };
+V.libro = () => `<div class="row sp"><h2>Libro de movimientos</h2><div class="row">${has('tesorero', 'secretario') ? '<button data-a="m" data-id="mov-nuevo">Registrar movimiento</button>' : ''}</div></div>
+  ${lista('libro', S.movs, { que: 'movimientos', buscar: 'Folio, glosa, persona', siempre: true, sinCoincidencias: 'Ningún movimiento coincide con la búsqueda y los filtros.',
+    texto: m => [fol('M', m.folio), m.glosa, m.categoria, m.persona, m.registrado_por, m.custodia, m.folio_original].join(' '),
+    filtros: [fMes(m => m.fecha, hoy().slice(0, 7)), fSel('fondo', 'Fondo', S.fondos.map(x => [x.id, x.nombre]), (m, v) => m.fondo_id === +v || m.fondo_destino_id === +v), fSel('tipo', 'Tipo', TIPOS, (m, v) => m.tipo === v),
+      fSel('estado', 'Estado', ESTADOS_LIBRO, (m, v) => v === 'sinresp' ? cuenta(m) && ['ingreso', 'egreso'].includes(m.tipo) && !m.con_respaldo : v === 'tardio' ? !!m.tardio : v === 'entrega' ? m.entrega_estado === 'por_confirmar' && cuenta(m) : m.estado === v)],
+    resumen: (l, e) => `<p class="small mut">${l.length === 1 ? '1 movimiento' : fnum(l.length) + ' movimientos'}${e.f.mes ? ' de ' + esc(fmes(e.f.mes)) : ''} · efecto neto ${sclp(l.filter(cuenta).reduce((t, m) => t + sign(m), 0))} (anulados y rechazados no suman)${e.f.mes ? ' · <button class="lnk" data-a="libro-todo">Ver todos los meses</button>' : ''}</p>`,
+    pinta: fs => movTable(fs) })}`;
 
 /* ----- ofrendas ----- */
 V.ofrendas = () => `<div class="row sp"><h2>Ofrendas por culto</h2>${has('contador') ? '<button data-a="m" data-id="conteo-nuevo">Contar ofrenda</button>' : ''}</div>
   ${intro('Un registro por culto, también cuando no hubo ofrenda.', ['Cuentan dos personas y cada una anota su conteo con su propio usuario.', 'El tesorero confirma que recibió el dinero.', 'Un gasto pagado ese día con la ofrenda se registra aparte, como egreso.'])}
-  ${tbl(['Folio', 'Fecha', 'Reunión', 'Destino', 'Estado', '$Efectivo', '$Transferencias'], S.conteos.map(c => { const ciego = c.estado === 'por_confirmar' && c.contador1_id !== me().id; return { attrs: `class="clk" data-a="m" data-id="conteo:${esc(c.id)}"`, cells: [fol('C', c.folio), fdate(c.fecha) + (c.tardio ? ' ' + tag('Tardío', 't-pe') : ''), esc(c.reunion), esc(DESTINOS[c.destino]) + (c.destinatario_id ? '<div class="small mut">' + esc(pname(c.destinatario_id)) + '</div>' : ''), c.hubo_ofrenda ? est(c.estado) : est(c.estado) + ' ' + tag('Sin ofrenda', 't-gr'), ciego ? '•••' : clp(c.efectivo), ciego ? '•••' : clp(c.transferencias)] }; }), 'Aún no hay conteos.')}`;
+  ${lista('ofrendas', S.conteos, { que: 'conteos de ofrenda', buscar: 'Folio, reunión o destino', filtros: [fMes(c => c.fecha), fEstado()],
+    texto: c => [fol('C', c.folio), c.reunion, DESTINOS[c.destino], c.destinatario_id ? pname(c.destinatario_id) : '', fdate(c.fecha)].join(' '),
+    pinta: fs => tbl(['Folio', 'Fecha', 'Reunión', 'Destino', 'Estado', '$Efectivo', '$Transferencias'], fs.map(c => { const ciego = c.estado === 'por_confirmar' && c.contador1_id !== me().id; return { attrs: `class="clk" data-a="m" data-id="conteo:${esc(c.id)}"`, cells: [fol('C', c.folio), fdate(c.fecha) + (c.tardio ? ' ' + tag('Tardío', 't-pe') : ''), esc(c.reunion), esc(DESTINOS[c.destino]) + (c.destinatario_id ? '<div class="small mut">' + esc(pname(c.destinatario_id)) + '</div>' : ''), c.hubo_ofrenda ? est(c.estado) : est(c.estado) + ' ' + tag('Sin ofrenda', 't-gr'), ciego ? '•••' : clp(c.efectivo), ciego ? '•••' : clp(c.transferencias)] }; }), 'Aún no hay conteos.') })}`;
 
 /* ----- recibos del templo ----- */
 V.recibos = () => `<div class="row sp"><h2>Recibos del fondo del templo</h2>${has('receptor', 'tesorero') ? '<button data-a="m" data-id="recibo-nuevo">Emitir recibo</button>' : ''}</div>
   ${intro('Recibos de los aportes al fondo del templo. El folio lo asigna el sistema, sin saltos.', ['Un recibo se anula con un motivo y la aprobación de otra persona. El anulado sigue a la vista.', 'Estos datos los ven solo tesorería, los aprobadores y la comisión revisora.'])}
-  ${tbl(['Folio', 'Fecha', 'Persona', 'Concepto', 'Medio', 'Estado', '$Monto'], S.recibos.map(r => ({ attrs: `class="clk" data-a="m" data-id="recibo:${esc(r.id)}"`, cells: [fol('R', r.folio), fdate(r.fecha) + (r.tardio ? ' ' + tag('Tardío', 't-pe') : ''), esc(pname(r.persona_id)), r.clase === 'cuota' ? 'Cuota ' + esc(fmes(r.periodo_cuota)) : 'Aporte', esc(MEDIOS[r.medio]) + (r.medio !== 'efectivo' && !adjDe('recibo', r.id).length && r.estado === 'vigente' ? ' ' + tag('Sin comprobante', 't-pe') : ''), est(r.estado), `<span style="${r.estado === 'anulado' ? 'text-decoration:line-through' : ''}">${clp(r.monto)}</span>`] })), 'Aún no hay recibos.')}`;
+  ${lista('recibos', S.recibos, { que: 'recibos', buscar: 'Folio, persona o concepto', filtros: [fMes(r => r.fecha), fEstado()],
+    texto: r => [fol('R', r.folio), pname(r.persona_id), r.clase === 'cuota' ? 'Cuota ' + fmes(r.periodo_cuota) : 'Aporte', MEDIOS[r.medio], fdate(r.fecha)].join(' '),
+    pinta: fs => tbl(['Folio', 'Fecha', 'Persona', 'Concepto', 'Medio', 'Estado', '$Monto'], fs.map(r => ({ attrs: `class="clk" data-a="m" data-id="recibo:${esc(r.id)}"`, cells: [fol('R', r.folio), fdate(r.fecha) + (r.tardio ? ' ' + tag('Tardío', 't-pe') : ''), esc(pname(r.persona_id)), r.clase === 'cuota' ? 'Cuota ' + esc(fmes(r.periodo_cuota)) : 'Aporte', esc(MEDIOS[r.medio]) + (r.medio !== 'efectivo' && !adjDe('recibo', r.id).length && r.estado === 'vigente' ? ' ' + tag('Sin comprobante', 't-pe') : ''), est(r.estado), `<span style="${r.estado === 'anulado' ? 'text-decoration:line-through' : ''}">${clp(r.monto)}</span>`] })), 'Aún no hay recibos.') })}`;
 
 /* ----- saldos y arqueo (A7) ----- */
 V.saldos = () => {
@@ -766,8 +840,9 @@ V.saldos = () => {
   ${asientos().some(a => a.cust == null) ? `<tr><td>Historia sin custodia</td>${act.map(f => `<td class="n">${sclp(saldo(a => a.fondo === f.id && a.cust == null, h))}</td>`).join('')}<td class="n">${sclp(saldo(a => a.cust == null, h))}</td></tr>` : ''}
   <tr><td><b>Total del fondo</b></td>${act.map(f => `<td class="n"><b>${cel(f.id, null)}</b></td>`).join('')}<td class="n"><b>${cel(null, null)}</b></td></tr></tbody></table></div>
   <h3>Arqueos</h3><p class="small mut">Una vez al mes dos personas cuentan el efectivo y anotan los saldos de las cuentas. La diferencia con el saldo calculado queda registrada.</p>
-  ${tbl(['Folio', 'Fecha', 'Custodia', '$Contado', '$Calculado', '$Diferencia', 'Personas', 'Estado'], S.arqueos.map(a => ({ cells: [fol('A', a.folio), fdate(a.fecha), esc(cname(a.custodia_id)), clp(a.contado), sclp(a.saldo_calculado), `<b style="color:${a.diferencia ? 'var(--alerta)' : 'var(--ok)'}">${sclp(a.diferencia)}</b>`, esc(pname(a.persona1_id)) + (a.persona2_id ? ' y ' + esc(pname(a.persona2_id)) : ''),
-    est(a.estado) + (a.estado === 'por_confirmar' && a.persona1_id !== me().id && has('tesorero', 'secretario', 'aprobador', 'revisor', 'contador') ? ` <button class="lnk" data-a="arqueo-ok" data-id="${esc(a.id)}">Confirmar como segunda persona</button>` : '') + (a.estado !== 'anulado' && has('tesorero', 'secretario') ? ` <button class="lnk" data-a="m" data-id="anular:arqueo:${esc(a.id)}">Anular</button>` : '')] })), 'Aún no hay arqueos.')}`;
+  ${lista('arqueos', S.arqueos, { que: 'arqueos', buscar: 'Folio, custodia o persona', texto: a => [fol('A', a.folio), cname(a.custodia_id), pname(a.persona1_id), a.persona2_id ? pname(a.persona2_id) : '', fdate(a.fecha)].join(' '),
+    pinta: fs => tbl(['Folio', 'Fecha', 'Custodia', '$Contado', '$Calculado', '$Diferencia', 'Personas', 'Estado'], fs.map(a => ({ cells: [fol('A', a.folio), fdate(a.fecha), esc(cname(a.custodia_id)), clp(a.contado), sclp(a.saldo_calculado), `<b style="color:${a.diferencia ? 'var(--alerta)' : 'var(--ok)'}">${sclp(a.diferencia)}</b>`, esc(pname(a.persona1_id)) + (a.persona2_id ? ' y ' + esc(pname(a.persona2_id)) : ''),
+    est(a.estado) + (a.estado === 'por_confirmar' && a.persona1_id !== me().id && has('tesorero', 'secretario', 'aprobador', 'revisor', 'contador') ? ` <button class="lnk" data-a="arqueo-ok" data-id="${esc(a.id)}">Confirmar como segunda persona</button>` : '') + (a.estado !== 'anulado' && has('tesorero', 'secretario') ? ` <button class="lnk" data-a="m" data-id="anular:arqueo:${esc(a.id)}">Anular</button>` : '')] })), 'Aún no hay arqueos.') })}`;
 };
 
 /* ----- por aprobar ----- */
@@ -775,9 +850,9 @@ V.aprobar = () => {
   const movs = S.movs.filter(m => m.estado === 'por_aprobar'), an = S.anuls.filter(a => a.estado === 'solicitada');
   return `<h2>Por aprobar</h2><p class="mut" style="margin-top:0">Quien registra no aprueba. Nadie aprueba un pago a sí mismo o a un familiar; en ese caso debe hacerlo otro aprobador, con el acuerdo adjunto.</p>
   ${!S.cfg.historia_cerrada && S.movs.some(m => m.origen === 'importado' || m.origen === 'apertura') ? `<div class="card"><h3 style="margin-top:0">Carga inicial por revisar</h3><p>Hay ${S.movs.filter(m => m.origen === 'apertura').length} saldos de apertura y ${S.movs.filter(m => m.origen === 'importado').length} movimientos históricos cargados.</p><p class="small mut">Revisa los saldos contra el registro oficial y cierra la carga. La cierra un aprobador que no la haya cargado.</p><button class="warn" data-a="cerrar-historia">Revisar y cerrar la carga</button></div>` : ''}
-  <h3>Movimientos (${movs.length})</h3>${movTable(movs)}
-  <h3>Solicitudes de anulación (${an.length})</h3>${tbl(['Registro', 'Motivo', 'Pidió', 'Fecha', ''], an.map(a => ({ cells: [anulRef(a), esc(a.motivo), esc(pname(a.solicitado_por)), fts(a.solicitado_at),
-    a.solicitado_por === me().id ? '<span class="small mut">La debe resolver otra persona</span>' : `<div class="row"><button data-a="anul-ok" data-id="${esc(a.id)}">Aprobar anulación</button><button class="sec" data-a="m" data-id="anul-no:${esc(a.id)}">Rechazar</button></div>`] })), 'No hay solicitudes.')}`;
+  <h3>Movimientos (${movs.length})</h3>${lista('aprobar-movs', movs, { que: 'movimientos por aprobar', pinta: fs => movTable(fs) })}
+  <h3>Solicitudes de anulación (${an.length})</h3>${lista('aprobar-anul', an, { que: 'solicitudes de anulación', pinta: fs => tbl(['Registro', 'Motivo', 'Pidió', 'Fecha', ''], fs.map(a => ({ cells: [anulRef(a), esc(a.motivo), esc(pname(a.solicitado_por)), fts(a.solicitado_at),
+    a.solicitado_por === me().id ? '<span class="small mut">La debe resolver otra persona</span>' : `<div class="row"><button data-a="anul-ok" data-id="${esc(a.id)}">Aprobar anulación</button><button class="sec" data-a="m" data-id="anul-no:${esc(a.id)}">Rechazar</button></div>`] })), 'No hay solicitudes.') })}`;
 };
 function anulRef(a) {
   if (a.entidad === 'movimiento') { const m = S.movs.find(x => x.id === a.registro); return m ? `<button class="lnk" data-a="m" data-id="mov:${esc(m.id)}">${fol('M', m.folio)}</button> ${esc(m.glosa)} · ${clp(m.monto)}` : 'Movimiento'; }
@@ -787,14 +862,22 @@ function anulRef(a) {
 }
 
 /* ----- cierre mensual ----- */
+// Los meses que se pueden cerrar o consultar: desde el primero con algún registro hasta el mes en curso, del más nuevo al más antiguo.
+const mesesCierre = () => {
+  const actual = hoy().slice(0, 7); let ini = S.cierreP < actual ? S.cierreP : actual;
+  for (const f of [S.cfg.fecha_inicio, ...S.cierres.map(c => c.periodo)]) if (f && String(f).slice(0, 7) < ini) ini = String(f).slice(0, 7);
+  for (const m of S.movs) if (m.fecha && m.fecha.slice(0, 7) < ini) ini = m.fecha.slice(0, 7);
+  return mesesEntre(ini, S.cierreP > actual ? S.cierreP : actual);
+};
 V.cierre = () => {
   const p = S.cierreP, c = S.cierres.find(x => x.periodo === p), pend = S.pend[p];
+  const meses = mesesCierre().map(m => { const x = S.cierres.find(y => y.periodo === m); return [m, fmes(m) + (x ? ' · ' + (EST[x.estado] || [x.estado])[0].toLowerCase() : '')]; });
   const bloq = pend ? pend.filter(x => !x.justificacion) : null;
-  return `<div class="row sp no-print"><h2>Cierre mensual</h2><input type="month" id="cp" aria-label="Mes del cierre" data-cierrep="1" value="${esc(p)}" style="width:auto"></div>
+  return `<div class="row sp no-print"><h2>Cierre mensual</h2><select id="cp" aria-label="Mes del cierre" data-cierrep="1" style="width:auto">${opts(meses, p)}</select></div>
   <div class="only-print"><img src="marca/logo-horizontal-negro.png" alt="" width="180" height="58"><p class="h-imp">${esc(S.cfg.iglesia || '')} · Cierre de tesorería</p></div>
   <div class="card" style="margin-bottom:16px"><div class="row sp"><h3 style="margin:0">${fmes(p)}</h3>${c ? est(c.estado) + (c.publicado ? ' ' + tag('Publicado', 't-ok') : '') : tag('Abierto', 't-gr')}</div>
   ${c ? `<dl class="dl"><dt>Preparó</dt><dd>${esc(pname(c.preparado_por))} · ${fts(c.preparado_at)}</dd>${c.cerrado_por ? `<dt>Cerró</dt><dd>${esc(pname(c.cerrado_por))} · ${fts(c.cerrado_at)}</dd>` : ''}<dt>Sello</dt><dd><code class="sello">${esc(c.sello)}</code></dd></dl>` : ''}
-  <div class="row no-print">
+  <div class="row no-print" style="margin-top:12px">
    ${!c || c.estado === 'preparado' ? '<button class="sec" data-a="pendientes">Revisar pendientes</button>' : ''}
    ${has('tesorero') && (!c || c.estado === 'preparado') ? '<button data-a="preparar">Preparar cierre</button>' : ''}
    ${has('aprobador') && c?.estado === 'preparado' && c.preparado_por !== me().id ? '<button data-a="cerrar">Cerrar el mes</button>' : ''}
@@ -802,10 +885,10 @@ V.cierre = () => {
    ${c ? '<button class="sec" data-a="ver-sello">Recalcular sello</button><button class="sec" data-a="imprimir">Imprimir o guardar PDF</button>' : ''}</div>
   ${c?.estado === 'preparado' && c.preparado_por === me().id ? '<p class="small mut">El cierre lo hace un aprobador distinto de quien lo preparó.</p>' : ''}</div>
   ${bloq ? `<h3>Pendientes del mes (${pend.length})</h3>${bloq.length ? `<div class="note">No se puede cerrar con ${bloq.length} pendiente(s) sin resolver ni justificar.</div>` : '<div class="note ok">No hay pendientes sin justificar.</div>'}
-   ${tbl(['Tipo', 'Registro', 'Fecha', 'Detalle', '$Monto', 'Justificación'], pend.map(x => ({ cells: [esc(PEND[x.tipo] || x.tipo), x.entidad === 'movimiento' ? `<button class="lnk" data-a="m" data-id="mov:${esc(x.id)}">${fol('M', x.folio)}</button>` : x.entidad === 'conteo' ? `<button class="lnk" data-a="m" data-id="conteo:${esc(x.id)}">${fol('C', x.folio)}</button>` : esc(x.entidad), fdate(x.fecha), esc(x.detalle), x.monto != null ? clp(x.monto) : '',
-     x.justificacion ? esc(x.justificacion) : (['sin_respaldo', 'sin_confirmacion'].includes(x.tipo) && has('tesorero') ? `<button class="lnk" data-a="m" data-id="justificar:${esc(x.id)}">Justificar</button>` : '')] })), 'Sin pendientes.')}` : ''}
+   ${lista('cierre-pend-' + p, pend, { que: 'pendientes del mes', pinta: fs => tbl(['Tipo', 'Registro', 'Fecha', 'Detalle', '$Monto', 'Justificación'], fs.map(x => ({ cells: [esc(PEND[x.tipo] || x.tipo), x.entidad === 'movimiento' ? `<button class="lnk" data-a="m" data-id="mov:${esc(x.id)}">${fol('M', x.folio)}</button>` : x.entidad === 'conteo' ? `<button class="lnk" data-a="m" data-id="conteo:${esc(x.id)}">${fol('C', x.folio)}</button>` : esc(x.entidad), fdate(x.fecha), esc(x.detalle), x.monto != null ? clp(x.monto) : '',
+     x.justificacion ? esc(x.justificacion) : (['sin_respaldo', 'sin_confirmacion'].includes(x.tipo) && has('tesorero') ? `<button class="lnk" data-a="m" data-id="justificar:${esc(x.id)}">Justificar</button>` : '')] })), 'Sin pendientes.') })}` : ''}
   ${c ? `<h3>Resumen</h3>${resumenHTML(c.resumen)}${(c.pendientes || []).length ? `<h3>Pendientes justificados</h3>${tbl(['Tipo', 'Detalle', 'Justificación'], c.pendientes.map(x => ({ cells: [esc(PEND[x.tipo]), esc(x.detalle), esc(x.justificacion)] })))}` : ''}` : '<p class="mut">Al preparar el cierre se calcula el resumen por fondo y el sello del período.</p>'}
-  <h3 class="no-print">Meses cerrados</h3><div class="no-print">${tbl(['Mes', 'Estado', 'Cerró', 'Sello'], S.cierres.map(x => ({ attrs: `class="clk" data-a="ir-cierre" data-id="${esc(x.periodo)}"`, cells: [fmes(x.periodo), est(x.estado) + (x.publicado ? ' ' + tag('Publicado', 't-ok') : ''), x.cerrado_por ? esc(pname(x.cerrado_por)) : '', `<code class="small">${esc(x.sello.slice(0, 16))}…</code>`] })), 'Ningún mes cerrado aún.')}</div>`;
+  <h3 class="no-print">Meses cerrados</h3><div class="no-print">${lista('cierres', S.cierres, { que: 'meses cerrados', pinta: fs => tbl(['Mes', 'Estado', 'Cerró', 'Sello'], fs.map(x => ({ attrs: `class="clk" data-a="ir-cierre" data-id="${esc(x.periodo)}"`, cells: [fmes(x.periodo), est(x.estado) + (x.publicado ? ' ' + tag('Publicado', 't-ok') : ''), x.cerrado_por ? esc(pname(x.cerrado_por)) : '', `<code class="small">${esc(x.sello.slice(0, 16))}…</code>`] })), 'Ningún mes cerrado aún.') })}</div>`;
 };
 
 /* ----- deudas (obligaciones) ----- */
@@ -826,13 +909,13 @@ function deudaCard(o) {
   ${prox ? `<div class="prox"><div><span class="small mut">Próxima cuota</span><div><b>N° ${esc(prox.numero)}</b>: ${clp(prox.monto - prox.pagado)}, vence el ${ftime(prox.vencimiento)} ${prox.vencimiento < hoy() ? tag('Vencida', 't-pe') : prox.vencimiento <= addDays(hoy(), 7) ? tag('Vence pronto', 't-pe') : ''}</div></div>${tes ? `<button data-a="m" data-id="mov-nuevo:cuota:${esc(prox.id)}">Registrar pago</button>` : ''}</div>`
     : !cs.length && s > 0 ? `<div class="prox"><div><span class="small mut">Sin calendario de cuotas</span><div>Los abonos se registran directo contra la deuda.</div></div>${tes ? `<button data-a="m" data-id="mov-nuevo:obligacion:${esc(o.id)}">Registrar abono</button>` : ''}</div>` : ''}
   <details class="mas"><summary>Datos de la deuda</summary><dl class="dl"><dt>Acreedor</dt><dd>${esc(o.acreedor)}${o.persona_id ? ' (' + esc(pname(o.persona_id)) + ')' : ''}</dd>${o.documento ? `<dt>Documento</dt><dd>${esc(o.documento)}</dd>` : ''}<dt>Fondo que la paga</dt><dd>${esc(fname(o.fondo_id))}</dd><dt>Desde</dt><dd>${ftime(o.inicio)}</dd>${o.dia_pago ? `<dt>Día de pago</dt><dd>El ${esc(o.dia_pago)} de cada mes</dd>` : ''}</dl>${atts(adjDe('obligacion', o.id))}</details>
-  ${cs.length ? `<details class="mas"${cs.length <= 12 ? ' open' : ''}><summary>Calendario de cuotas (${cs.length})</summary>${tbl(['N°', 'Vence', '$Cuota', '$Capital', '$Pagado', 'Estado', ''], cs.map(c => ({ cells: [c.numero, fdate(c.vencimiento), clp(c.monto), clp(c.capital), clp(c.pagado), estadoCuota(c),
-    c.pagado < c.monto && tes ? `<button class="lnk" data-a="m" data-id="mov-nuevo:cuota:${esc(c.id)}">Registrar pago</button>` : ''] })))}</details>` : ''}
+  ${cs.length ? `<details class="mas"${cs.length <= 12 ? ' open' : ''}><summary>Calendario de cuotas (${cs.length})</summary>${lista('cuotas-' + o.id, cs, { que: 'cuotas de ' + o.nombre, abrirEn: l => l.findIndex(c => c.pagado < c.monto), pinta: fs => tbl(['N°', 'Vence', '$Cuota', '$Capital', '$Pagado', 'Estado', ''], fs.map(c => ({ cells: [c.numero, fdate(c.vencimiento), clp(c.monto), clp(c.capital), clp(c.pagado), estadoCuota(c),
+    c.pagado < c.monto && tes ? `<button class="lnk" data-a="m" data-id="mov-nuevo:cuota:${esc(c.id)}">Registrar pago</button>` : ''] }))) })}</details>` : ''}
   <div class="row acc">${tes ? `<button class="sec" data-a="m" data-id="cuotas:${esc(o.id)}">${cs.length ? 'Agregar cuotas' : 'Cargar calendario'}</button><button class="sec" data-a="m" data-id="adjuntar:obligacion:${esc(o.id)}">Adjuntar documento</button>${meta ? '' : `<button class="sec" data-a="m" data-id="meta:nueva:${esc(o.id)}">Crear meta</button>`}` : ''}${meta ? '<a href="#metas">Ver su meta</a>' : ''}</div></article>`;
 }
 V.obligaciones = () => `<div class="row sp"><h2 style="margin:0">Deudas</h2>${has('tesorero') ? '<button data-a="m" data-id="oblig-nueva">Agregar deuda</button>' : ''}</div>
   ${intro('Hipoteca, préstamos y otras deudas de la iglesia. Lo que falta por pagar se calcula desde los pagos registrados.', ['Cada pago se registra contra su cuota. La cuota descuenta su capital de la deuda cuando queda pagada completa.', 'Si la deuda no tiene calendario, cada abono descuenta entero.', 'Un pago anulado deja de contar. Nada se edita ni se borra.', 'En Metas se ve el mismo avance, y se puede compartir con los miembros o con toda la iglesia.'])}
-  ${S.obligs.length ? `<div class="deudas">${S.obligs.map(deudaCard).join('')}</div>` : `<div class="empty"><p>Aún no hay deudas registradas.</p>${has('tesorero') ? '<p class="small">Registra la hipoteca o un préstamo para seguir sus pagos.</p>' : ''}</div>`}`;
+  ${S.obligs.length ? lista('deudas', S.obligs, { que: 'deudas', n: 6, pinta: fs => `<div class="deudas">${fs.map(deudaCard).join('')}</div>` }) : `<div class="empty"><p>Aún no hay deudas registradas.</p>${has('tesorero') ? '<p class="small">Registra la hipoteca o un préstamo para seguir sus pagos.</p>' : ''}</div>`}`;
 
 /* ----- metas ----- */
 // Cómo quiere ver el avance quien mira: en porcentaje o en monto. Se recuerda en este equipo.
@@ -912,23 +995,24 @@ addEventListener('online', refrescarMetas);
 
 /* ----- personas ----- */
 V.personas = () => {
-  const q = sinTildes(S.f.pq || '').trim(), qn = q.replace(/\D/g, ''), ord = S.f.pord || 'nombre';
-  const l = S.personas.filter(p => !q || sinTildes([p.nombre, p.email, p.cargo].join(' ')).includes(q) || (qn.length >= 4 && String(p.telefono || '').replace(/\D/g, '').includes(qn)));
-  if (ord === 'apellido') l.sort((a, b) => sinTildes(nombreOrden(a)).localeCompare(sinTildes(nombreOrden(b)), 'es'));
+  const ord = S.f.pord || 'nombre';
+  const l = ord === 'apellido' ? [...S.personas].sort((a, b) => sinTildes(nombreOrden(a)).localeCompare(sinTildes(nombreOrden(b)), 'es')) : S.personas;
   return `<div class="row sp"><h2 style="margin:0">Personas</h2>${has('admin', 'tesorero', 'receptor', 'secretario') ? '<button data-a="m" data-id="persona-nueva">Agregar persona</button>' : ''}</div>
   ${intro('Hermanos, aportantes, beneficiarios y proveedores, con los datos justos para registrar sus aportes y pagos.', ['Cada persona se registra con su consentimiento (Ley 19.628).', 'Quien integra el directorio, o es familiar directo de alguien que lo integra, lleva una marca: sus pagos piden el acuerdo que los respalda y los aprueba otra persona.', 'Una ficha no se borra. Si la persona lo pide, se retiran sus datos y quedan solo los montos.'])}
-  <search class="filtros"><div class="crece"><label for="pq">Buscar</label><input type="search" data-flt="pq" id="pq" value="${esc(S.f.pq || '')}" placeholder="Nombre, correo o teléfono" enterkeyhint="search" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
-  <div><label for="pord">Ordenar por</label><select id="pord" data-flt="pord">${opts({ nombre: 'Nombre', apellido: 'Apellido' }, ord)}</select></div></search>
-  ${q ? `<p class="small mut" role="status">${l.length === 1 ? '1 persona encontrada' : l.length + ' personas encontradas'}</p>` : ''}
-  ${tbl(['Nombre', 'Contacto', 'Marcas', 'Roles', ''], l.map(p => ({ attrs: `class="clk" data-a="m" data-id="persona:${esc(p.id)}"`, cells: [`<b>${esc(ord === 'apellido' ? nombreOrden(p) : p.nombre)}</b>${p.cargo ? '<div class="small mut">' + esc(p.cargo) + '</div>' : ''}`, [p.email && esc(p.email), p.telefono && `<span class="d">${esc(telefonoMostrar(p.telefono))}</span>`].filter(Boolean).join('<br>'),
+  ${lista('personas', l, { que: 'personas', buscar: 'Nombre, correo o teléfono', sinCoincidencias: 'Nadie coincide con esa búsqueda.',
+    coincide: (p, q) => { const qn = q.replace(/\D/g, ''); return coincide([p.nombre, p.email, p.cargo].join(' '), q) || (qn.length >= 4 && String(p.telefono || '').replace(/\D/g, '').includes(qn)); },
+    extra: `<div><label for="pord">Ordenar por</label><select id="pord" data-flt="pord">${opts({ nombre: 'Nombre', apellido: 'Apellido' }, ord)}</select></div>`,
+    resumen: (f, e) => e.q.trim() && f.length ? `<p class="small mut">${f.length === 1 ? '1 persona encontrada' : fnum(f.length) + ' personas encontradas'}</p>` : '',
+    pinta: fs => tbl(['Nombre', 'Contacto', 'Marcas', 'Roles', ''], fs.map(p => ({ attrs: `class="clk" data-a="m" data-id="persona:${esc(p.id)}"`, cells: [`<b>${esc(ord === 'apellido' ? nombreOrden(p) : p.nombre)}</b>${p.cargo ? '<div class="small mut">' + esc(p.cargo) + '</div>' : ''}`, [p.email && esc(p.email), p.telefono && `<span class="d">${esc(telefonoMostrar(p.telefono))}</span>`].filter(Boolean).join('<br>'),
     [p.tipo === 'entidad' && tag('Empresa o entidad', 't-gr'), p.directorio && tag('Directorio', 't-pe'), p.familiar_directorio && tag('Familiar de directorio', 't-pe'), p.anonimizado && tag('Datos retirados', 't-gr'), !p.activo && !p.anonimizado && tag('Inactiva', 't-gr')].filter(Boolean).join(' '),
-    esc(p.roles.map(r => ROLES[r]).join(', ')) + (p.tope_aprobacion != null ? `<div class="small mut">Tope ${clp(p.tope_aprobacion)}</div>` : ''), veAportes() && S.compromisos.some(c => c.persona_id === p.id) ? tag('Compromiso templo', 't-ok') : ''] })), q ? 'Nadie coincide con esa búsqueda.' : 'Aún no hay personas registradas.')}`;
+    esc(p.roles.map(r => ROLES[r]).join(', ')) + (p.tope_aprobacion != null ? `<div class="small mut">Tope ${clp(p.tope_aprobacion)}</div>` : ''), veAportes() && S.compromisos.some(c => c.persona_id === p.id) ? tag('Compromiso templo', 't-ok') : ''] })), 'Aún no hay personas registradas.') })}`;
 };
 
 /* ----- acuerdos ----- */
 V.acuerdos = () => `<div class="row sp"><h2>Acuerdos</h2>${has('secretario', 'tesorero') ? '<button data-a="m" data-id="acuerdo-nuevo">Registrar acuerdo</button>' : ''}</div>
   ${intro('Acuerdos del directorio o de la asamblea que respaldan pagos y entregas habituales.', ['Con el acuerdo cargado, una entrega solo necesita la confirmación de quien la recibe.'])}
-  ${tbl(['Fecha', 'Órgano', 'Acta', 'Materia', 'Vigencia', 'Movimientos', 'Acta adjunta'], S.acuerdos.map(a => ({ cells: [fdate(a.fecha), a.organo === 'asamblea' ? 'Asamblea' : 'Directorio', esc(a.numero || ''), esc(a.materia), a.vigente_hasta ? 'Hasta ' + fdate(a.vigente_hasta) : 'Indefinida', S.movs.filter(m => m.acuerdo_id === a.id).length, (adjDe('acuerdo', a.id).length ? tag('Sí', 't-ok') : tag('Falta', 't-pe')) + (has('secretario', 'tesorero') ? ` <button class="lnk" data-a="m" data-id="adjuntar:acuerdo:${esc(a.id)}">Adjuntar</button>` : '')] })), 'Aún no hay acuerdos.')}`;
+  ${lista('acuerdos', S.acuerdos, { que: 'acuerdos', buscar: 'Acta o materia', texto: a => [a.numero, a.materia, a.organo, fdate(a.fecha)].join(' '),
+    pinta: fs => tbl(['Fecha', 'Órgano', 'Acta', 'Materia', 'Vigencia', 'Movimientos', 'Acta adjunta'], fs.map(a => ({ cells: [fdate(a.fecha), a.organo === 'asamblea' ? 'Asamblea' : 'Directorio', esc(a.numero || ''), esc(a.materia), a.vigente_hasta ? 'Hasta ' + fdate(a.vigente_hasta) : 'Indefinida', S.movs.filter(m => m.acuerdo_id === a.id).length, (adjDe('acuerdo', a.id).length ? tag('Sí', 't-ok') : tag('Falta', 't-pe')) + (has('secretario', 'tesorero') ? ` <button class="lnk" data-a="m" data-id="adjuntar:acuerdo:${esc(a.id)}">Adjuntar</button>` : '')] })), 'Aún no hay acuerdos.') })}`;
 
 /* ----- revisión ----- */
 V.revision = () => {
@@ -936,7 +1020,8 @@ V.revision = () => {
   return `<div class="row sp"><h2>Revisión</h2><div class="row">${has('revisor') ? '<button data-a="m" data-id="obs-nueva">Nueva observación</button>' : ''}<button class="sec" data-a="integridad">Verificar huellas</button><button class="sec" data-a="exportar">Exportar todo (Excel)</button><button class="sec" data-a="exportar-adj">Descargar adjuntos (zip)</button></div></div>
   ${intro('La comisión revisora puede leer todo durante el año y dejar aquí sus observaciones.', ['Cada observación queda con su estado, su responsable y su historial. Nada se borra.', 'La exportación trae todos los registros en un Excel, para rehacer los saldos por cuenta propia.'])}
   <div id="integ"></div>
-  ${tbl(['Fecha', 'Sobre', 'Observación', 'Prioridad', 'Responsable', 'Estado', 'Respuestas'], ob.map(o => ({ attrs: `class="clk" data-a="m" data-id="obs:${esc(o.id)}"`, cells: [fdate(o.created_at), esc(o.entidad) + (o.referencia ? ' ' + esc(o.referencia) : ''), esc(o.texto), esc(o.prioridad), esc(o.responsable_id ? pname(o.responsable_id) : ''), est(o.estado), S.resp.filter(r => r.observacion_id === o.id).length] })), 'No hay observaciones.')}`;
+  ${lista('observaciones', ob, { que: 'observaciones', buscar: 'Texto, referencia o responsable', filtros: [fEstado()], texto: o => [o.texto, o.entidad, o.referencia, o.responsable_id ? pname(o.responsable_id) : '', o.prioridad].join(' '),
+    pinta: fs => tbl(['Fecha', 'Sobre', 'Observación', 'Prioridad', 'Responsable', 'Estado', 'Respuestas'], fs.map(o => ({ attrs: `class="clk" data-a="m" data-id="obs:${esc(o.id)}"`, cells: [fdate(o.created_at), esc(o.entidad) + (o.referencia ? ' ' + esc(o.referencia) : ''), `<span class="corta">${esc(o.texto)}</span>`, esc(o.prioridad), esc(o.responsable_id ? pname(o.responsable_id) : ''), est(o.estado), S.resp.filter(r => r.observacion_id === o.id).length] })), 'No hay observaciones.') })}`;
 };
 
 /* ----- cartola ----- */
@@ -945,22 +1030,58 @@ V.cartola = () => {
   const sug = l => S.movs.filter(m => cuenta(m) && !m.conciliado && (m.custodia_id === l.custodia_id || m.custodia_destino_id === l.custodia_id) && (m.tipo === 'traspaso' ? (m.custodia_destino_id === l.custodia_id ? m.monto : -m.monto) : sign(m)) === +l.monto).map(m => ({ m, d: Math.abs((new Date(m.fecha) - new Date(l.fecha)) / 864e5) })).filter(x => x.d <= 10).sort((a, b) => a.d - b.d).slice(0, 3);
   return `<div class="row sp"><h2>Cartola y conciliación</h2><button data-a="m" data-id="cartola-imp">Importar cartola</button></div>
   <p class="mut" style="margin-top:0">Cuando exista una cuenta (de la iglesia o personal usada por tesorería), importa el archivo de movimientos del banco y crúzalo con lo registrado.</p>
-  <h3>Líneas por conciliar (${pend.length})</h3>${tbl(['Cuenta', 'Fecha', 'Descripción', '$Monto', 'Sugerencia', ''], pend.map(l => ({ cells: [esc(cname(l.custodia_id)), fdate(l.fecha), esc(l.descripcion), sclp(l.monto), sug(l).map(x => `<button class="lnk" data-a="conc" data-id="${esc(x.m.id)}|${esc(l.id)}">${fol('M', x.m.folio)} ${esc(x.m.glosa.slice(0, 40))}</button>`).join('<br>') || '<span class="small mut">Sin coincidencias</span>', `<button class="lnk" data-a="m" data-id="ignorar:${esc(l.id)}">Ignorar</button>`] })), 'No hay líneas pendientes.')}
-  <h3>Conciliadas</h3>${tbl(['Fecha', 'Descripción', '$Monto', 'Movimiento', ''], S.cartola.filter(l => l.movimiento_id).map(l => { const m = S.movs.find(x => x.id === l.movimiento_id); return { cells: [fdate(l.fecha), esc(l.descripcion), sclp(l.monto), m ? fol('M', m.folio) + ' ' + esc(m.glosa) : '', `<button class="lnk" data-a="desconc" data-id="${esc(l.id)}">Deshacer</button>`] }; }), 'Nada conciliado aún.')}`;
+  <h3>Líneas por conciliar (${pend.length})</h3>${lista('cartola-pend', pend, { que: 'líneas por conciliar', buscar: 'Descripción, monto o cuenta', texto: l => [l.descripcion, l.monto, cname(l.custodia_id), fdate(l.fecha)].join(' '),
+    pinta: fs => tbl(['Cuenta', 'Fecha', 'Descripción', '$Monto', 'Sugerencia', ''], fs.map(l => ({ cells: [esc(cname(l.custodia_id)), fdate(l.fecha), esc(l.descripcion), sclp(l.monto), sug(l).map(x => `<button class="lnk" data-a="conc" data-id="${esc(x.m.id)}|${esc(l.id)}">${fol('M', x.m.folio)} ${esc(x.m.glosa.slice(0, 40))}</button>`).join('<br>') || '<span class="small mut">Sin coincidencias</span>', `<button class="lnk" data-a="m" data-id="ignorar:${esc(l.id)}">Ignorar</button>`] })), 'No hay líneas pendientes.') })}
+  <h3>Conciliadas</h3>${lista('cartola-ok', S.cartola.filter(l => l.movimiento_id), { que: 'líneas conciliadas', buscar: 'Descripción o monto', texto: l => [l.descripcion, l.monto, fdate(l.fecha)].join(' '),
+    pinta: fs => tbl(['Fecha', 'Descripción', '$Monto', 'Movimiento', ''], fs.map(l => { const m = S.movs.find(x => x.id === l.movimiento_id); return { cells: [fdate(l.fecha), esc(l.descripcion), sclp(l.monto), m ? fol('M', m.folio) + ' ' + esc(m.glosa) : '', `<button class="lnk" data-a="desconc" data-id="${esc(l.id)}">Deshacer</button>`] }; }), 'Nada conciliado aún.') })}`;
 };
 
 /* ----- bitácora ----- */
-V.bitacora = () => `<div class="row sp"><h2>Bitácora</h2><div class="row"><button class="sec" data-a="integridad">Verificar huellas</button><button class="sec" data-a="bit-mas">Cargar más</button></div></div>
+// La bitácora crece con cada cosa que se hace. No se carga entera: se pide al servidor una página, ya filtrada.
+const BIT_ACCION = { INSERT: 'Alta', UPDATE: 'Cambio', LOGIN: 'Inicio de sesión' };
+const BIT_DONDE = { movimientos: 'Movimientos', recibos: 'Recibos', conteos: 'Conteos de ofrenda', arqueos: 'Arqueos', anulaciones: 'Anulaciones', adjuntos: 'Comprobantes adjuntos', personas: 'Personas', compromisos: 'Compromisos',
+  obligaciones: 'Deudas', cuotas_obligacion: 'Cuotas de deudas', metas: 'Metas', acuerdos: 'Acuerdos', cierres: 'Cierres de mes', observaciones: 'Observaciones', observacion_respuestas: 'Respuestas a observaciones',
+  cartola_lineas: 'Líneas de cartola', fondos: 'Fondos', custodias: 'Cajas y cuentas', categorias: 'Categorías', config: 'Configuración', sesion: 'Sesiones' };
+const bit = () => (S.pg.bitacora ||= { p: 0, q: '', f: { mes: '', donde: '', quien: '' }, abierto: false });
+const mesChile = t => new Date(t).toLocaleString('sv-SE', { timeZone: 'America/Santiago' }).slice(0, 7);
+V.bitacora = () => {
+  const e = bit(), g = pagina(S.logTotal, porPagina(innerWidth), e.p, true), filtrando = Object.values(e.f).some(Boolean);
+  const opc = { mes: mesesEntre(S.logDesde || hoy().slice(0, 7), hoy().slice(0, 7)).map(m => [m, fmes(m)]), donde: Object.entries(BIT_DONDE).sort((a, b) => a[1].localeCompare(b[1], 'es')),
+    quien: S.personas.filter(p => p.user_id).map(p => [p.id, p.nombre]).sort((a, b) => a[1].localeCompare(b[1], 'es')) };
+  const defs = [{ k: 'mes', label: 'Mes', todos: 'Todos los meses' }, { k: 'donde', label: 'Dónde', todos: 'Todo' }, { k: 'quien', label: 'Quién', todos: 'Todas las personas' }];
+  const filas = () => tbl(['N°', 'Fecha y hora', 'Quién', 'Acción', 'Dónde', 'Detalle'], S.log.map(b => ({ cells: [b.id, fts(b.ts), esc(b.persona_id ? pname(b.persona_id) : 'Sistema'), esc(BIT_ACCION[b.accion] || b.accion), esc(BIT_DONDE[b.tabla] || b.tabla),
+    `<details><summary class="small">${esc(resumenBit(b)) || 'Ver el detalle'}</summary><pre class="small">${esc(JSON.stringify(b.datos, null, 1))}</pre><div class="small mut">Huella ${esc(String(b.hash || '').slice(0, 16))}…</div></details>`] })));
+  return `<div class="row sp"><h2>Bitácora</h2><button class="sec" data-a="integridad">Verificar huellas</button></div>
   ${intro('Todo lo que se hace en la tesorería queda aquí, con su autor y su hora.', ['Registra altas, cambios, aprobaciones, anulaciones, cierres, ingresos al sistema y cambios de permisos.', 'En un cambio se guarda el valor anterior y el nuevo.', 'Cada registro está encadenado al anterior por su huella: nadie puede editarlo ni borrarlo sin que se note.'])}<div id="integ"></div>
-  ${tbl(['N°', 'Hora', 'Quién', 'Acción', 'Tabla', 'Detalle'], S.log.map(b => ({ cells: [b.id, fts(b.ts), esc(b.persona_id ? pname(b.persona_id) : 'Sistema'), esc({ INSERT: 'Alta', UPDATE: 'Cambio', LOGIN: 'Inicio de sesión' }[b.accion] || b.accion), esc(b.tabla), `<details><summary class="small">${esc(resumenBit(b))}</summary><pre class="small">${esc(JSON.stringify(b.datos, null, 1))}</pre><div class="small mut">Huella ${esc(b.hash.slice(0, 16))}…</div></details>`] })), 'Cargando…')}`;
-V.bitacora.after = () => { if (!S.log.length) cargarBitacora(); };
-const resumenBit = b => b.accion === 'UPDATE' ? Object.keys(b.datos || {}).join(', ') : b.accion === 'LOGIN' ? (b.datos?.email || '') : (b.datos?.glosa || b.datos?.nombre || b.datos?.motivo || b.datos?.materia || b.datos?.periodo || b.registro || '');
-async function cargarBitacora(mas) {
-  const desde = mas && S.log.length ? S.log[S.log.length - 1].id : null;
-  let q = sb.from('bitacora').select('*').order('id', { ascending: false }).limit(300);
-  if (desde && q.lt) q = q.lt('id', desde);
-  const { data, error } = await q; if (error) { toast(errMsg(error), true); return; }
-  S.log = mas ? [...S.log, ...data.filter(x => !S.log.some(y => y.id === x.id))] : data; draw();
+  <div class="lista" data-lista="bitacora" tabindex="-1">${barraLista('bitacora', { rotulo: 'Filtrar la bitácora', defs, e, opc: d => opc[d.k] })}
+  <div class="lista-c"${S.logCargando ? ' aria-busy="true"' : ''}>${S.logError ? `<div class="note"><p>No se pudo cargar la bitácora. ${esc(S.logError)}</p><button type="button" class="sec" data-a="bit-recargar">Volver a intentar</button></div>`
+    : !S.logListo ? '<div class="empty">Cargando…</div>'
+    : `<p class="small mut">${S.logTotal === 1 ? '1 registro' : fnum(S.logTotal) + ' registros'}${filtrando ? ' con esos filtros' : ''}, del más nuevo al más antiguo.</p>`
+      + (S.log.length ? pieLista('bitacora', g, S.logTotal, 'la bitácora', 'a') + filas() + pieLista('bitacora', g, S.logTotal, 'la bitácora', 'b')
+        : `<div class="empty"><p>${filtrando ? 'Ningún registro coincide con esos filtros.' : 'Aún no hay registros.'}</p>${filtrando ? '<button type="button" class="sec" data-a="lista-limpiar" data-id="bitacora">Quitar filtros</button>' : ''}</div>`)}</div></div>`;
+};
+V.bitacora.after = () => {
+  if (!S.logListo && !S.logCargando && !S.logError) { cargarBitacora(); return; }
+  if (S.logFoco && S.logListo) { const { d, pos } = S.logFoco; S.logFoco = null; trasCambiarPagina('bitacora', d, pos, pagina(S.logTotal, porPagina(innerWidth), bit().p, true), S.logTotal, 'la bitácora'); }
+};
+// Lo que se lee de un registro sin abrirlo: qué cambió, quién entró o de qué trata. Nunca un identificador interno, que no le dice nada a nadie.
+const resumenBit = b => { const d = b.datos || {}; return b.accion === 'UPDATE' ? Object.keys(d).join(', ') : b.accion === 'LOGIN' ? (d.email || '')
+  : (d.glosa || d.nombre || d.descripcion || d.motivo || d.materia || d.texto || d.reunion || (d.periodo ? fmes(d.periodo) : '') || (d.folio != null ? 'Folio ' + d.folio : '')); };
+async function cargarBitacora() {
+  const e = bit(), n = porPagina(innerWidth), turno = S.logTurno = (S.logTurno || 0) + 1;
+  S.logCargando = true; S.logError = null;
+  try {
+    if (!S.logDesde) { const { data } = await sb.from('bitacora').select('ts').order('id', { ascending: true }).limit(1); S.logDesde = data?.[0]?.ts ? mesChile(data[0].ts) : hoy().slice(0, 7); }
+    let q = sb.from('bitacora').select('*', { count: 'exact' }).order('id', { ascending: false }).range(e.p * n, e.p * n + n - 1);
+    if (e.f.donde) q = q.eq('tabla', e.f.donde);
+    if (e.f.quien) q = q.eq('persona_id', e.f.quien);
+    if (e.f.mes) { const [desde, hasta] = rangoMes(e.f.mes); q = q.gte('ts', desde).lt('ts', hasta); }
+    const { data, error, count } = await q;
+    if (turno !== S.logTurno) return;                    // llegó tarde la respuesta de una consulta anterior
+    if (error) { if (e.p > 0) { e.p = 0; cargarBitacora(); return; } throw error; }   // la página pedida ya no existe: de vuelta a la primera
+    S.log = data || []; S.logTotal = count ?? S.log.length; S.logListo = true;
+  } catch (err) { if (turno === S.logTurno) { S.logError = errMsg(err); S.logFoco = null; } }
+  finally { if (turno === S.logTurno) { S.logCargando = false; if (view() === 'bitacora') draw(); } }
 }
 
 /* ----- configuración ----- */
@@ -979,7 +1100,8 @@ V.config = () => {
   <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Revisión de seguridad</h3><p class="small mut">Lo que depende de la configuración de Supabase o de cada persona. Esta lista solo informa.</p><ul class="pasos estado" id="seg-box"><li class="mut">Revisando…</li></ul></div>` : ''}
   <div class="grid" style="margin-top:16px"><div class="card"><div class="row sp"><h3 style="margin:0">Custodias</h3><button class="sec" data-a="m" data-id="custodia">Agregar</button></div>${tbl(['Nombre', 'Tipo', 'Responsable', ''], S.custodias.map(x => ({ cells: [esc(x.nombre) + (x.activo ? '' : ' ' + tag('Inactiva', 't-gr')), esc(CUSTODIA_T[x.tipo]), esc(x.responsable_id ? pname(x.responsable_id) : ''), `<button class="lnk" data-a="m" data-id="custodia:${x.id}">Editar</button>`] })), 'Sin custodias.')}</div>
   <div class="card"><div class="row sp"><h3 style="margin:0">Fondos</h3>${has('admin') ? '<button class="sec" data-a="m" data-id="fondo">Agregar</button>' : ''}</div>${tbl(['Fondo', 'Secretario registra', ''], S.fondos.map(f => ({ cells: [esc(f.nombre) + (f.activo ? '' : ' ' + tag('Inactivo', 't-gr')), f.permite_secretario ? 'Sí' : 'No', has('admin') ? `<button class="lnk" data-a="m" data-id="fondo:${f.id}">Editar</button>` : ''] })))}</div></div>
-  <div class="card" style="margin-top:16px"><div class="row sp"><h3 style="margin:0">Categorías</h3><button class="sec" data-a="m" data-id="categoria">Agregar</button></div>${tbl(['Tipo', 'Nombre', 'Marcas', ''], S.cats.filter(x => x.clave !== 'saldo_apertura').map(x => ({ cells: [TIPOS[x.tipo], esc(x.nombre) + (x.activo ? '' : ' ' + tag('Inactiva', 't-gr')), [x.entrega && tag('Entrega con destinatario', 't-pe'), x.posible_renta && tag('Posible renta', 't-pe')].filter(Boolean).join(' '), `<button class="lnk" data-a="m" data-id="categoria:${x.id}">Editar</button>`] })))}</div>
+  <div class="card" style="margin-top:16px"><div class="row sp"><h3 style="margin:0">Categorías</h3><button class="sec" data-a="m" data-id="categoria">Agregar</button></div>${lista('categorias', S.cats.filter(x => x.clave !== 'saldo_apertura'), { que: 'categorías', buscar: 'Nombre de la categoría', texto: x => x.nombre + ' ' + TIPOS[x.tipo], filtros: [fSel('tipo', 'Tipo', TIPOS, (x, v) => x.tipo === v)],
+    pinta: fs => tbl(['Tipo', 'Nombre', 'Marcas', ''], fs.map(x => ({ cells: [TIPOS[x.tipo], esc(x.nombre) + (x.activo ? '' : ' ' + tag('Inactiva', 't-gr')), [x.entrega && tag('Entrega con destinatario', 't-pe'), x.posible_renta && tag('Posible renta', 't-pe')].filter(Boolean).join(' '), `<button class="lnk" data-a="m" data-id="categoria:${x.id}">Editar</button>`] }))) })}</div>
   ${has('tesorero') ? `<div class="card" style="margin-top:16px"><h3 style="margin-top:0">Carga inicial</h3>${c.historia_cerrada ? '<p>La carga histórica está cerrada.</p>' : `${intro('Lo que había antes del inicio del registro oficial se carga una sola vez.', ['Primero, el saldo de apertura de cada fondo, con fecha anterior a su historia.', 'Después, la historia de la planilla de auditoría. Queda marcada como importada y no se edita.', 'La cierra, desde Por aprobar, un aprobador distinto de quien la cargó.'])}
    <div class="row"><button class="sec" data-a="m" data-id="apertura">Cargar saldo de apertura</button><button class="sec" data-a="m" data-id="historia">Importar historia (CSV o Excel)</button>${has('aprobador') ? '<button class="warn" data-a="cerrar-historia">Cerrar carga histórica</button>' : ''}</div>`}
    <p class="small">${S.movs.filter(m => m.origen === 'apertura').length} saldos de apertura · ${S.movs.filter(m => m.origen === 'importado').length} movimientos importados</p></div>` : ''}`;
@@ -1053,7 +1175,8 @@ V.mios = () => {
   ${(S.entregas || []).length ? `<div class="note"><b>Tesorería registró una entrega a tu nombre.</b> Confirma solo si ya recibiste el dinero.${S.entregas.map(x => `<div class="row sp" style="margin-top:8px"><span>${fdate(x.fecha)} · ${esc(x.glosa)} · <b>${clp(x.monto)}</b></span><button data-a="entrega-usuario" data-id="${esc(x.id)}">Confirmo que lo recibí</button></div>`).join('')}</div>` : ''}
   <section data-t="aportes"><h3>Compromisos</h3>${tbl(['Fondo', 'Tu compromiso', 'Desde', '$Lo que has aportado'], (ec.compromisos || []).map(c => ({ cells: [esc(c.fondo), clp(c.cuota) + ' ' + esc(PERIODIC[c.periodicidad].toLowerCase()), fdate(c.inicio), clp(c.pagado)] })), 'No tienes compromisos registrados.')}
   <p class="small mut">Gracias por tu aporte. Si ves algún dato que no calza, avísale a tesorería.</p></section>
-  <h3>Recibos</h3>${tbl(['Folio', 'Fecha', 'Concepto', 'Medio', 'Estado', '$Monto', ''], (ec.recibos || []).map(r => ({ cells: [fol('R', r.folio), fdate(r.fecha), r.clase === 'cuota' ? 'Cuota ' + esc(r.periodo ? fmes(r.periodo) : '') : 'Aporte', esc(MEDIOS[r.medio]), est(r.estado), clp(r.monto), `<a href="#v=${esc(r.codigo)}">Verificar</a>`] })), 'Aún no tienes recibos.')}`;
+  <h3>Recibos</h3>${lista('mis-recibos', ec.recibos || [], { que: 'tus recibos', buscar: 'Folio, concepto o mes', texto: r => [fol('R', r.folio), r.clase === 'cuota' ? 'Cuota ' + (r.periodo ? fmes(r.periodo) : '') : 'Aporte', MEDIOS[r.medio], fdate(r.fecha)].join(' '),
+    pinta: fs => tbl(['Folio', 'Fecha', 'Concepto', 'Medio', 'Estado', '$Monto', ''], fs.map(r => ({ cells: [fol('R', r.folio), fdate(r.fecha), r.clase === 'cuota' ? 'Cuota ' + esc(r.periodo ? fmes(r.periodo) : '') : 'Aporte', esc(MEDIOS[r.medio]), est(r.estado), clp(r.monto), `<a href="#v=${esc(r.codigo)}">Verificar</a>`] })), 'Aún no tienes recibos.') })}`;
 };
 
 /* =========================== modales =========================== */
@@ -1167,10 +1290,13 @@ MODALS['gasto-dia'] = (id, m) => { const c = S.conteos.find(x => x.id === id); m
 MODALS['recibo-nuevo'] = (_, m) => {
   m.form = true; const pid = m.persona || '', comps = S.compromisos.filter(c => c.persona_id === pid && c.activo), clase = m.clase || (comps.length ? 'cuota' : 'aporte'), cp = comps.find(c => c.id === m.compromiso) || comps[0];
   const ultC = localStorage.getItem('tes-ult-custodia') || '', custR = custOpts().some(([id]) => String(id) === ultC) ? ultC : '';
+  // El mes de la cuota se elige de una lista: desde que partió el compromiso (o cinco años atrás, lo que sea más reciente) hasta un año adelante, para quien paga por anticipado.
+  const mesHoy = hoy().slice(0, 7), tope = sumaMes(mesHoy, -60), ini = cp?.inicio ? cp.inicio.slice(0, 7) : sumaMes(mesHoy, -24);
+  const mesesCuota = mesesEntre(ini < tope ? tope : ini > mesHoy ? mesHoy : ini, sumaMes(mesHoy, 12)).reverse();
   return `<h2>Emitir recibo · fondo del templo</h2><form data-f="recibo"><label for="rb-q">Buscar persona por nombre</label><input id="rb-q" data-pfil="persona" placeholder="Escribe parte del nombre" autocomplete="off"><label>Persona</label>${sel('persona', personasOpts(p => p.tipo === 'persona' && p.consentimiento), pid, 'Elige…', true).replace('<select', '<select data-dyn="persona"')}
   <p class="small mut">Solo aparecen personas con consentimiento registrado. <button class="lnk" type="button" data-a="m" data-id="persona-nueva">Agregar persona</button></p>
   <div class="f2"><div><label>Concepto</label><select name="clase" data-dyn="clase">${opts({ cuota: 'Cuota del compromiso', aporte: 'Aporte voluntario' }, clase)}</select></div>
-  ${clase === 'cuota' ? `<div><label>Compromiso</label>${sel('compromiso', comps.map(c => [c.id, `${clp(c.cuota)} ${PERIODIC[c.periodicidad].toLowerCase()} desde ${fdate(c.inicio)}`]), cp?.id, comps.length ? null : 'Sin compromisos', true)}</div><div><label>Mes de la cuota</label><input type="month" name="periodo" value="${hoy().slice(0, 7)}" required></div>` : ''}
+  ${clase === 'cuota' ? `<div><label>Compromiso</label>${sel('compromiso', comps.map(c => [c.id, `${clp(c.cuota)} ${PERIODIC[c.periodicidad].toLowerCase()} desde ${fdate(c.inicio)}`]), cp?.id, comps.length ? null : 'Sin compromisos', true)}</div><div><label>Mes de la cuota</label>${sel('periodo', mesesCuota.map(x => [x, fmes(x)]), mesHoy, null, true)}</div>` : ''}
   <div><label>Monto</label><input name="monto" inputmode="numeric" required value="${clase === 'cuota' && cp ? cp.cuota : ''}"></div><div><label>Medio de pago</label><select name="medio" data-dyn="medio">${opts(MEDIOS, m.medio || 'efectivo')}</select></div>
   <div><label>Dónde queda el dinero</label>${sel('custodia', custOpts(), custR, 'Elige…', true)}</div><div><label>Fecha</label><input type="date" name="fecha" value="${hoy()}" max="${hoy()}"></div></div>
   ${(m.medio || 'efectivo') !== 'efectivo' ? fileIn('comprobante_transferencia', false) : ''}
@@ -1295,8 +1421,8 @@ MODALS['arqueo-nuevo'] = (_, m) => { m.form = true; const c = m.cust; return `<h
 MODALS['suma'] = arg => {
   const [f, c] = arg.split(':'), fid = f ? +f : null, cid = c ? +c : null, h = S.saldoF;
   const l = asientos().filter(a => (fid == null || a.fondo === fid) && (cid == null || a.cust === cid) && a.m.fecha <= h).sort((a, b) => a.m.fecha.localeCompare(b.m.fecha) || a.m.folio - b.m.folio);
-  let acc = 0; const rows = l.map(a => { acc += a.imp; return { attrs: `class="clk" data-a="m" data-id="mov:${esc(a.m.id)}"`, cells: [fol('M', a.m.folio), fdate(a.m.fecha), esc(a.m.categoria || TIPOS[a.m.tipo]) + `<div class="small mut">${esc(a.m.glosa)}</div>`, a.m.con_respaldo || !['ingreso', 'egreso'].includes(a.m.tipo) ? '' : tag('Sin comprobante', 't-pe'), sclp(a.imp), sclp(acc)] }; });
-  return `<h2>${fid ? esc(fname(fid)) : 'Todos los fondos'} · ${cid ? esc(cname(cid)) : 'todas las custodias'}</h2><p class="mut">Saldo al ${fdate(h)}: <b>${sclp(acc)}</b> = suma de ${l.length} movimientos. Toca uno para ver su comprobante.</p>${tbl(['Folio', 'Fecha', 'Concepto', '', '$Importe', '$Acumulado'], rows)}`;
+  let acc = 0; const rows = l.map(a => { acc += a.imp; return { t: [fol('M', a.m.folio), a.m.categoria || TIPOS[a.m.tipo], a.m.glosa, fdate(a.m.fecha)].join(' '), attrs: `class="clk" data-a="m" data-id="mov:${esc(a.m.id)}"`, cells: [fol('M', a.m.folio), fdate(a.m.fecha), esc(a.m.categoria || TIPOS[a.m.tipo]) + `<div class="small mut">${esc(a.m.glosa)}</div>`, a.m.con_respaldo || !['ingreso', 'egreso'].includes(a.m.tipo) ? '' : tag('Sin comprobante', 't-pe'), sclp(a.imp), sclp(acc)] }; });
+  return `<h2>${fid ? esc(fname(fid)) : 'Todos los fondos'} · ${cid ? esc(cname(cid)) : 'todas las custodias'}</h2><p class="mut">Saldo al ${fdate(h)}: <b>${sclp(acc)}</b> = suma de ${l.length} movimientos. Toca uno para ver su comprobante.</p>${lista('suma-' + (fid ?? 'todos') + '-' + (cid ?? 'todas'), rows, { que: 'movimientos de esta suma', buscar: 'Folio o concepto', texto: r => r.t, abrirEn: fs => fs.length - 1, pinta: fs => tbl(['Folio', 'Fecha', 'Concepto', '', '$Importe', '$Acumulado'], fs) })}`;
 };
 MODALS['obs-nueva'] = (arg, m) => { const [ent, ref] = (arg || '').split(':'); m.form = true; return `<h2>Nueva observación</h2><form data-f="obs"><div class="f2"><div><label>Sobre</label>${sel('entidad', { movimiento: 'Un movimiento', periodo: 'Un mes', fondo: 'Un fondo', recibo: 'Un recibo', conteo: 'Un conteo', general: 'General' }, ent || 'movimiento')}</div><div><label>Referencia</label><input name="ref" value="${esc(ref || '')}" placeholder="M-00012, 2026-11, General…"></div><div><label>Prioridad</label>${sel('prioridad', { alta: 'Alta', media: 'Media', baja: 'Baja' }, 'media')}</div><div><label>Responsable</label>${sel('responsable', personasOpts(p => p.roles.length), '', 'Sin asignar')}</div><div><label>Fecha límite</label><input type="date" name="limite"></div></div><label>Observación</label><textarea name="texto" required minlength="5"></textarea><button class="guardar">Guardar observación</button></form>`; };
 MODALS['obs'] = (id, m) => { const o = S.obs.find(x => x.id === id); if (!o) return null; m.form = true; const rs = S.resp.filter(r => r.observacion_id === id);
@@ -1417,8 +1543,18 @@ A.recorrido = id => {
   if (view() !== v || location.hash.slice(1) !== v) { location.hash = v; setTimeout(partir, 120); } else partir();
 };
 A.recargar = () => refresh();
-A['libro-todo'] = () => { S.f.mes = ''; S.f.lim = 100; draw(); };
-A['libro-mas'] = () => { S.f.lim = (S.f.lim || 100) + 100; draw(); };
+A['libro-todo'] = () => { const e = S.pg.libro; if (e) { e.f.mes = ''; e.p = 0; } draw(); cajaLista('libro')?.focus({ preventScroll: true }); };
+// Cambiar de página en una lista. El identificador trae la lista, hacia dónde (−1 o 1) y desde qué paginador (a: arriba, b: abajo).
+A.pag = id => {
+  const i = id.lastIndexOf(':'), j = id.lastIndexOf(':', i - 1), k = id.slice(0, j), d = +id.slice(j + 1, i), pos = id.slice(i + 1), e = S.pg[k];
+  if (!e) return;
+  if (k === 'bitacora') { if (S.logCargando) return; const g = pagina(S.logTotal, porPagina(innerWidth), e.p + d, true); if (g.p === e.p) return; e.p = g.p; S.logFoco = { d, pos }; cargarBitacora(); return; }
+  const L = LISTAS[k]; if (!L || !L.g) return;
+  const p = Math.min(Math.max(0, e.p + d), L.g.pags - 1); if (p === e.p) return;   // ya estaba en la primera o en la última
+  e.p = p; if (repintarLista(k)) trasCambiarPagina(k, d, pos, L.g, L.total, L.que);
+};
+A['lista-limpiar'] = k => { const e = S.pg[k]; if (!e) return; e.q = ''; for (const c in e.f) e.f[c] = ''; e.p = 0; if (k === 'bitacora') cargarBitacora(); else draw(); (cajaLista(k) || $('#view'))?.focus({ preventScroll: true }); };   // el foco a la lista, no al buscador: en el teléfono abriría el teclado
+A['bit-recargar'] = () => { S.logError = null; cargarBitacora(); };
 A.sync = () => sincronizar();
 A.abrir = async id => { const a = S.adj.find(x => x.id === id); const { data, error } = await sb.storage.from('respaldos').createSignedUrl(a.path, 600); if (error) return toast(errMsg(error), true); open(data.signedUrl, '_blank', 'noopener'); };
 A.imprimir = () => print();
@@ -1457,7 +1593,6 @@ A.integridad = async () => {
   try { const r = await rpc('verificar_integridad', {}); box.innerHTML = r.length ? `<div class="note"><b>Se encontraron ${r.length} problema(s).</b>${tbl(['Problema', 'Tabla', 'Registro', 'Detalle'], r.map(x => ({ cells: [esc(x.problema), esc(x.tabla), esc(x.registro), esc(x.detalle)] })))}</div>` : '<div class="note ok">Huellas verificadas: la bitácora está intacta y cada registro coincide con su historia.</div>'; }
   catch (e) { box.innerHTML = `<div class="note">${esc(errMsg(e))}</div>`; }
 };
-A['bit-mas'] = () => cargarBitacora(true);
 A['cerrar-historia'] = () => openM({ k: 'cerrar-historia' });
 A['rechazado-reintentar'] = async id => {
   const l = rechazados(), x = l[+id]; if (!x) return;
@@ -1654,7 +1789,7 @@ document.addEventListener('click', e => {
   if (e.target.id === 'ov') { pedirCierre(); return; }
   if (e.target.closest('.skip')) { e.preventDefault(); $('#view').focus(); $('#view').scrollIntoView(); return; }   // sin cambiar la dirección: el # es la pantalla
   const env = e.target.closest('[data-enviado]'); if (env && env.dataset.enviado) rpc('marcar_recibo_enviado', { p_id: env.dataset.enviado }).catch(() => { });
-  const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; e.preventDefault(); mientras(b, () => A[b.dataset.a]?.(b.dataset.id, b));
+  const b = e.target.closest('[data-a]'); if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return; e.preventDefault(); mientras(b, () => A[b.dataset.a]?.(b.dataset.id, b));
 });
 // Mientras dura la acción se recuerda qué botón la pidió, para que run() pueda mostrar en él que se está guardando.
 function mientras(boton, accion) { S.boton = boton; let r; try { r = accion(); } finally { Promise.resolve(r).catch(() => { }).finally(() => { if (S.boton === boton) S.boton = null; }); } return r; }
@@ -1692,10 +1827,19 @@ document.addEventListener('input', e => {
   const q = t.value.trim().toLowerCase(), vis = [...s.options].filter(o => { const ok = !o.value || !q || o.text.toLowerCase().includes(q); o.hidden = !ok; return ok && o.value; });
   if (q && vis.length === 1 && s.value !== vis[0].value) { s.value = vis[0].value; s.dispatchEvent(new Event('change', { bubbles: true })); }
 });
-document.addEventListener('input', e => { const t = e.target; if (t.dataset.flt && t.tagName === 'INPUT') { S.f[t.dataset.flt] = t.value; S.f.lim = 100; draw(); } });
+// Buscar en una lista: lo escrito queda guardado al momento y la tabla se repinta cuando la persona deja de teclear un instante.
+let esperaBuscar = 0;
+const buscarEnLista = k => { clearTimeout(esperaBuscar); esperaBuscar = 0; const L = LISTAS[k]; if (repintarLista(k) && L) decir(L.total ? (L.total === 1 ? '1 resultado.' : `${fnum(L.total)} resultados.`) : 'Sin resultados.'); };
+document.addEventListener('input', e => { const t = e.target, k = t.dataset?.lq; if (k == null || !S.pg[k]) return; S.pg[k].q = t.value; S.pg[k].p = 0; clearTimeout(esperaBuscar); esperaBuscar = setTimeout(() => buscarEnLista(k), 250); });
+document.addEventListener('keydown', e => { const t = e.target, k = t.dataset?.lq; if (k == null || e.key !== 'Enter') return; e.preventDefault(); if (esperaBuscar) buscarEnLista(k); t.blur(); });   // en el teléfono, «Buscar» cierra el teclado
+document.addEventListener('toggle', e => { const k = e.target.dataset?.lfa; if (k != null && S.pg[k]) S.pg[k].abierto = e.target.open; }, true);
+// Imprimir o guardar como PDF: las listas se pintan completas justo antes y vuelven a sus páginas después.
+addEventListener('beforeprint', () => { imprimiendo = true; if (S.loaded && S.session) draw(); });
+addEventListener('afterprint', () => { imprimiendo = false; if (S.loaded && S.session) draw(); });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.dataset.flt && t.tagName === 'SELECT') { S.f[t.dataset.flt] = t.value; S.f.lim = 100; draw(); }
+  if (t.dataset.flt && t.tagName === 'SELECT') { S.f[t.dataset.flt] = t.value; draw(); }
+  if (t.dataset.lf) { const i = t.dataset.lf.lastIndexOf(':'), k = t.dataset.lf.slice(0, i), e2 = S.pg[k]; if (e2) { e2.f[t.dataset.lf.slice(i + 1)] = t.value; e2.p = 0; if (k === 'bitacora') cargarBitacora(); else draw(); } }
   if (t.dataset.saldof) { S.saldoF = t.value || hoy(); draw(); }
   if (t.dataset.cierrep && t.value) { S.cierreP = t.value; draw(); }
   if (t.dataset.balanio && t.value) { S.balAnio = +t.value; draw(); }
@@ -1714,7 +1858,7 @@ document.addEventListener('keydown', e => {
 });
 // Un grupo plegable de un formulario recuerda si quedó abierto cuando el diálogo se vuelve a dibujar.
 document.addEventListener('toggle', e => { const d = e.target; if (S.modal && d.dataset?.k && $('#md').contains(d)) S.modal[d.dataset.k] = d.open; marcarDesplazables(); }, true);
-addEventListener('hashchange', () => { cerrarRecorrido(false); const r = rutaPublica(); if (r) { cargarPublica(r); return; } if (S.pub) { S.pub = null; } closeM(); draw(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { cerrarRecorrido(false); const r = rutaPublica(); if (r) { cargarPublica(r); return; } if (S.pub) { S.pub = null; } if (location.hash.slice(1) === 'bitacora') { S.logListo = false; S.logError = null; } closeM(); draw(); scrollTo(0, 0); });
 // Ayuda y Salir llevan su ícono; la palabra ya está en la página
 for (const id of ['ayuda', 'salir']) $('#' + id).insertAdjacentHTML('afterbegin', ico(id));
 $('#salir').addEventListener('click', async () => {
@@ -1771,6 +1915,8 @@ sb.auth.onAuthStateChange((ev, session) => {
   if (ev === 'PASSWORD_RECOVERY') S.recovery = true;
   const uid = session?.user?.id || null;
   if (uid === lastUser && ev !== 'SIGNED_IN') { draw(); return; }
+  // Otra persona en este mismo equipo, o nadie: lo que se buscó, se filtró o se trajo para la anterior (bitácora, balance, pendientes) no se le muestra.
+  if (uid !== lastUser) Object.assign(S, { pg: {}, f: {}, pend: {}, bal: null, acomp: null, log: [], logTotal: 0, logListo: false, logCargando: false, logError: null, logDesde: null, logFoco: null, logTurno: (S.logTurno || 0) + 1 });
   lastUser = uid;
   if (!session) { Object.assign(S, { loaded: false, personas: [], mfa: null }); draw(); return; }
   setTimeout(async () => {

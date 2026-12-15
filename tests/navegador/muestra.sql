@@ -10,3 +10,11 @@ select guardar_meta((select id from metas where nombre = 'Juntar para el techo')
 select guardar_meta((select id from metas where nombre = 'Hipoteca: plan 2027'), 'Pagar la hipoteca del templo', null, null, null, null, null, date '2030-12-31', 'ambos', 'miembros');
 select registrar_movimiento('egreso', 2, 120000, current_date, 2, 'Cuota 2 hipoteca', (select id from categorias where clave = 'cuota_hipoteca'), 'transferencia', null,
   p_cuota => (select c.id from cuotas_obligacion c join obligaciones o on o.id = c.obligacion_id where o.nombre = 'Hipoteca del templo' and c.numero = 2));
+-- Cartola de la cuenta del tesorero: una línea que calza con la cuota de la hipoteca y queda conciliada, y dos que esperan.
+-- Sin esto la pantalla de Cartola se probaba siempre vacía.
+select importar_cartola(2, jsonb_build_array(
+  jsonb_build_object('fecha', current_date, 'descripcion', 'TRANSF A BANCO HIPOTECARIO', 'documento', '100201', 'monto', -120000, 'saldo', 880000),
+  jsonb_build_object('fecha', current_date, 'descripcion', 'COMISION MANTENCION CUENTA', 'documento', '100202', 'monto', -2990, 'saldo', 877010),
+  jsonb_build_object('fecha', current_date - 1, 'descripcion', 'ABONO TRANSFERENCIA DE TERCEROS', 'documento', '100203', 'monto', 35000, 'saldo', 912010)));
+select conciliar((select id from movimientos where glosa = 'Cuota 2 hipoteca' and custodia_id = 2 and monto = 120000 and estado in ('vigente', 'por_aprobar') and not conciliado order by folio desc limit 1),
+                 (select id from cartola_lineas where documento = '100201'));
