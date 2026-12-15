@@ -93,7 +93,7 @@ async function abrir(sesion, extra = '', antes = '', datos = null) {
   ok(await page.getAttribute('#pe-tel', 'placeholder') === '9 11 2345 6789' && (await page.textContent('#pe-tel-ay')).includes('+54'), 'al cambiar el país cambian el ejemplo y la ayuda del teléfono');
   await page.selectOption('#pe-pais', 'CL'); await page.fill('#pe-tel', '09 8765 4321'); await page.press('#pe-tel', 'Tab'); await page.waitForTimeout(80);
   ok(await page.inputValue('#pe-tel') === '9 8765 4321' && !(await page.$('#pe-tel-err')), 'el teléfono queda en bloques legibles y sin el 0 de más: ' + await page.inputValue('#pe-tel'));
-  const chicos = await page.$$eval('#md input:not([type=checkbox]):not([type=radio]):not([type=hidden]), #md select, #md button, #md summary', els => els.filter(e => e.getClientRects().length && e.getBoundingClientRect().height < 44).map(e => (e.name || e.textContent.trim().slice(0, 20)) + ':' + Math.round(e.getBoundingClientRect().height)));
+  const chicos = await page.$$eval('#md input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.ctl-nativo):not([type=file]), #md select:not(.ctl-nativo), #md button, #md summary, #md .ctl-arch-btn', els => els.filter(e => e.getClientRects().length && e.getBoundingClientRect().height < 44).map(e => (e.name || e.textContent.trim().slice(0, 20)) + ':' + Math.round(e.getBoundingClientRect().height)));
   ok(!chicos.length, 'todo lo que se toca en la ficha mide 44 px o más ' + chicos.join(', '));
   await page.click('#md button.guardar'); await page.waitForTimeout(200);
   ok((await page.$$eval('#md .err-campo', e => e.map(x => x.textContent))).join('|') === 'Marca esta casilla para continuar.' && await page.evaluate(() => document.activeElement.name) === 'consent', 'sin el consentimiento no se guarda: el aviso queda junto a la casilla y el foco va a ella');
@@ -247,13 +247,13 @@ async function abrir(sesion, extra = '', antes = '', datos = null) {
   const ini = await page.evaluate(sel => { const b = document.querySelector(sel + ' .pag button'); return { apagado: b.getAttribute('aria-disabled'), foco: document.activeElement === b, visible: b.getBoundingClientRect().width > 0 }; }, L);
   ok((await cuenta()).startsWith('1 a 10 de ') && ini.apagado === 'true' && ini.foco && ini.visible, 'en la primera página «Anterior» queda apagado pero a la vista y con el foco: nada cambia de lugar ' + JSON.stringify(ini));
   await page.keyboard.press('Enter'); await page.waitForTimeout(150); ok((await cuenta()).startsWith('1 a 10 de ') && await primero() === f1, 'un botón apagado no hace nada al pulsarlo');
-  const chicos = await page.$$eval('#view .pag button, #view details.masf > summary, #view .filtros input, #view .filtros select', l => l.filter(e => e.getBoundingClientRect().height < 44).map(e => (e.textContent || e.id).trim()));
+  const chicos = await page.$$eval('#view .pag button, #view details.masf > summary, #view .filtros input:not(.ctl-nativo), #view .filtros select:not(.ctl-nativo), #view .filtros .ctl-btn', l => l.filter(e => e.getBoundingClientRect().height < 44).map(e => (e.textContent || e.id).trim()));
   ok(!chicos.length, 'los botones de página, «Filtros» y el buscador miden 44 px o más ' + chicos.join(', '));
   // filtros
   await page.click('#view details.masf > summary'); await page.focus('#lf-libro-tipo'); await page.selectOption('#lf-libro-tipo', 'egreso'); await page.waitForTimeout(300);   // quien elige una opción tiene el foco en esa lista
   const fl = await page.evaluate(sel => ({ abierto: !!document.querySelector('#view details.masf[open]'), resumen: document.querySelector('#view details.masf summary').textContent.trim(), foco: document.activeElement.id, cuenta: document.querySelector(sel + ' .pag span')?.textContent || '',
-    chicos: [...document.querySelectorAll('#view details.masf select')].filter(e => e.getBoundingClientRect().height < 44).length }), L);
-  ok(fl.abierto && fl.resumen === 'Filtros: Egreso' && fl.foco === 'lf-libro-tipo' && fl.cuenta.startsWith('1 a 10 de ') && !fl.chicos, 'al elegir un filtro, «Filtros» sigue abierto y dice cuál está puesto, y la lista parte de nuevo en la primera página ' + JSON.stringify(fl));
+    chicos: [...document.querySelectorAll('#view details.masf .ctl-btn')].filter(e => e.getBoundingClientRect().height < 44).length }), L);
+  ok(fl.abierto && fl.resumen === 'Filtros: Egreso' && fl.foco === 'lf-libro-tipo-b' && fl.cuenta.startsWith('1 a 10 de ') && !fl.chicos, 'al elegir un filtro, «Filtros» sigue abierto y dice cuál está puesto, y la lista parte de nuevo en la primera página ' + JSON.stringify(fl));
   ok(+fl.cuenta.split(' de ')[1].replace(/\./g, '') < total * 3, 'el filtro reduce la lista');
   // al imprimir o guardar como PDF la lista va completa, con sus filtros; después vuelve a sus páginas
   const conFiltro = +fl.cuenta.split(' de ')[1].replace(/\./g, '');
@@ -301,7 +301,7 @@ async function abrir(sesion, extra = '', antes = '', datos = null) {
   await page.click('#view details.masf > summary'); await page.focus('#lf-bitacora-donde'); await page.selectOption('#lf-bitacora-donde', 'metas'); await page.waitForTimeout(500);
   const b3 = await est();
   ok(b3.total.startsWith(`${metas} registros con esos filtros`) && b3.filas.length === Math.min(10, metas) && b3.donde.every(t => t === 'Metas'), `filtrar por «Dónde» trae solo esos registros, desde la primera página (${metas} de metas) → ${b3.total}`);
-  ok(await page.evaluate(() => !!document.querySelector('#view details.masf[open]') && document.querySelector('#view details.masf summary').textContent.trim() === 'Filtros: Metas' && document.activeElement.id === 'lf-bitacora-donde'), '«Filtros» sigue abierto, dice lo que está puesto y el foco sigue en la lista que se usó');
+  ok(await page.evaluate(() => !!document.querySelector('#view details.masf[open]') && document.querySelector('#view details.masf summary').textContent.trim() === 'Filtros: Metas' && document.activeElement.id === 'lf-bitacora-donde-b'), '«Filtros» sigue abierto, dice lo que está puesto y el foco sigue en la lista que se usó');
   const meses = await page.$$eval('#lf-bitacora-mes option', o => o.map(x => x.value));
   ok(meses[0] === '' && meses.length >= 2 && /^\d{4}-\d{2}$/.test(meses[1]), 'el mes se elige de una lista que parte en el primer registro → ' + meses.slice(1).join(', '));
   await page.selectOption('#lf-bitacora-mes', meses[meses.length - 1]); await page.waitForTimeout(500);

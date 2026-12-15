@@ -21,6 +21,13 @@
 
 create extension if not exists pgcrypto with schema extensions;
 
+-- A8: la base trabaja en hora de Chile. Las horas se guardan siempre como instante exacto (timestamptz);
+-- esto solo cambia cómo se muestran y cómo se corta una hora a fecha: un culto de las 13:00 se lee 13:00 -03,
+-- en la app, en el panel de Supabase y en cualquier consulta, y no 16:00 UTC. El sello de la bitácora usa UTC
+-- de forma explícita, así que no cambia. Vale para las conexiones nuevas.
+do $$ begin execute format('alter database %I set timezone to %L', current_database(), 'America/Santiago'); end $$;
+set timezone to 'America/Santiago';
+
 -- ---------- utilidades ----------
 create or replace function public.validar_rut(r text) returns boolean
 language plpgsql immutable set search_path = public as $$
@@ -1828,7 +1835,7 @@ begin
            case when c.estado = 'por_confirmar' and c.contador1_id is distinct from mi_persona() then null else c.efectivo + c.transferencias end, null
       from conteos c where to_char(c.fecha, 'YYYY-MM') = p_periodo and c.estado in ('por_confirmar','confirmado')
     union all
-    select 'anulacion_pendiente', a.entidad, a.registro, null::int, a.solicitado_at::date, a.motivo, null::bigint, null
+    select 'anulacion_pendiente', a.entidad, a.registro, null::int, (a.solicitado_at at time zone 'America/Santiago')::date, a.motivo, null::bigint, null
       from anulaciones a where a.estado = 'solicitada' and to_char(coalesce(
         (select x.fecha from movimientos x where x.id = a.registro), (select x.fecha from recibos x where x.id = a.registro),
         (select x.fecha from conteos x where x.id = a.registro), (select x.fecha from arqueos x where x.id = a.registro)), 'YYYY-MM') = p_periodo
@@ -2236,7 +2243,7 @@ end $$;
 -- La app compara este número con el que necesita (ESQUEMA_MINIMO en web/app.js) y avisa al administrador si la base quedó atrás.
 -- Súbelo cada vez que un cambio de este archivo sea necesario para la app publicada.
 create or replace function public.version_esquema() returns int
-language sql immutable set search_path = public as $$ select 20261215 $$;
+language sql immutable set search_path = public as $$ select 20261216 $$;
 
 -- ---------- permisos de ejecución ----------
 revoke execute on all functions in schema public from public, anon;

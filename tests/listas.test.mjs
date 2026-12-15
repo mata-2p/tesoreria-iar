@@ -109,7 +109,7 @@ test('un mes de Chile va de medianoche a medianoche de Santiago, también con el
 // «node --check archivo.js» da por bueno un módulo roto: lo lee como programa clásico, ve un «import» y no sigue.
 // Aquí cada archivo de la app se revisa como lo que es, un módulo.
 test('cada archivo de la app es un módulo que el navegador puede leer', () => {
-  for (const f of ['app.js', 'validar.js', 'guia.js', 'recorrido.js', 'iconos.js', 'listas.js']) {
+  for (const f of ['app.js', 'validar.js', 'guia.js', 'recorrido.js', 'iconos.js', 'listas.js', 'controles.js']) {
     const r = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: fs.readFileSync(WEB + f), encoding: 'utf8' });
     assert.equal(r.status, 0, `${f} no se puede leer como módulo:\n${r.stderr.split('\n').slice(0, 6).join('\n')}`);
   }
@@ -119,4 +119,14 @@ test('cada archivo de la app es un módulo que el navegador puede leer', () => {
 
 test('el mes se elige de una lista: la app no usa el campo de mes, que Firefox y Safari de escritorio muestran como una casilla de texto', () => {
   for (const f of ['app.js', 'index.html']) assert.ok(!/type=["']?month/i.test(fs.readFileSync(WEB + f, 'utf8')), `${f} usa <input type="month">`);
+});
+
+test('las horas de la base se escriben en hora de Chile, en verano y en invierno', async () => {
+  const { horaChile, esInstante } = await import('../web/listas.js');
+  assert.equal(horaChile('2026-12-15T16:00:00+00:00'), '2026-12-15 13:00:00', 'el culto de las 13:00 no sale a las 16:00');
+  assert.equal(horaChile('2026-12-15 13:00:00-03'), '2026-12-15 13:00:00', 'lo que ya viene en hora de Chile queda igual');
+  assert.equal(horaChile('2026-07-15T17:00:00.123456Z'), '2026-07-15 13:00:00', 'en invierno Chile está a −4');
+  assert.equal(horaChile('2027-01-01T02:30:00+00:00'), '2026-12-31 23:30:00', 'pasada la medianoche UTC sigue siendo el 31 en Chile');
+  for (const v of ['2026-12-15', 'Ofrenda', 1500, null, '']) assert.equal(horaChile(v), v, `${v} no es una hora y no se toca`);
+  assert.equal(esInstante('2026-12-15'), false);
 });

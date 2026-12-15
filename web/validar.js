@@ -309,6 +309,8 @@ export function claveRevisar(clave, { email = '', minimo = 10 } = {}) {
 // Así el texto no depende del idioma en que esté el navegador.
 export function mensajeDeCampo(el) {
   const v = el.validity; if (!v || v.valid) return '';
+  // Un aviso puesto por la propia app (por ejemplo, una fecha mal escrita en web/controles.js) dice más que «falta»: va primero.
+  if (v.customError && el.validationMessage) return el.validationMessage;
   const tipo = (el.type || '').toLowerCase(), tag = (el.tagName || '').toUpperCase();
   if (v.valueMissing) {
     if (tipo === 'checkbox') return 'Marca esta casilla para continuar.';
@@ -341,7 +343,7 @@ export function pareceEspanol(m) {
 }
 const CAMPO = { glosa: 'la glosa', nombre: 'el nombre', motivo: 'el motivo', nota: 'la nota', notas: 'las notas', texto: 'el texto', materia: 'la materia', numero: 'el número',
   observaciones: 'las observaciones', reunion: 'la reunión', descripcion: 'la descripción', documento: 'el documento', acreedor: 'el acreedor', cargo: 'el cargo',
-  justificacion: 'la justificación', email: 'el correo', telefono: 'el teléfono', iglesia: 'el nombre de la iglesia', url_publica: 'la dirección pública', referencia: 'la referencia',
+  justificacion: 'la justificación', email: 'el correo', telefono: 'el teléfono', iglesia: 'el nombre de la iglesia', url_publica: 'la dirección web de la app', referencia: 'la referencia',
   folio_original: 'el folio original', emisor: 'el emisor', consentimiento_medio: 'el medio del consentimiento', nota_aprobacion: 'la nota', entrega_nota: 'la nota', conciliado_nota: 'la nota',
   nombres: 'los nombres', apellido_paterno: 'el apellido paterno', apellido_materno: 'el apellido materno' };
 function reglaCk(nombre) {

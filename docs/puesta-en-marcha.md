@@ -35,7 +35,7 @@ Unos 30 minutos. Necesitas un computador y el correo de la iglesia (o el tuyo) p
 1. Abre la dirección de Cloudflare y entra con el usuario que creaste.
 2. Escribe tu nombre: quedas como **administrador técnico y comisión revisora**, sin el rol de tesorero. Solo funciona una vez, para la primera persona, así que hazlo apenas publiques. Desde ahí asignas los roles a los demás; nadie puede darse a sí mismo un rol que no tiene. Inicio muestra la lista de pasos que faltan para dejar la tesorería lista.
 3. En **Configuración**:
-   - Nombre y RUT de la iglesia, y la **dirección pública** de la app (la de Cloudflare): va en los recibos verificables.
+   - Nombre y RUT de la iglesia, y la **dirección web de la app** (la de Cloudflare, por ejemplo `https://tesoreria-iar.pages.dev/`): va dentro de los enlaces que se comparten, el recibo verificable y la página pública de metas. Si se abre la app desde esa dirección, basta el botón «Usar la dirección de esta pantalla».
    - **Inicio del registro oficial** (decisión 8). Antes de esa fecha solo se carga historia; después, todo se registra en el sistema.
    - **Egresos sin aprobación hasta**: con 0, todo egreso lo aprueba otra persona (decisión 2).
    - **Custodias**: una por cada lugar donde hay dinero (caja de tesorería, cada cuenta personal que se usa, y la cuenta de la iglesia cuando exista).

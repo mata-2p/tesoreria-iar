@@ -32,7 +32,15 @@ const TRAZOS = {
   ayuda: '<circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.6a2.4 2.4 0 1 1 3.6 2.1c-.8.5-1.3 1-1.3 2"/><path d="M12 16.7v.2"/>',
   salir: '<path d="M13.5 4.5H6.5v15h7"/><path d="M10.5 12H20M16.8 8.8 20 12l-3.2 3.2"/>',
   mostrar: '<path d="M3 12c2.2-3.7 5.2-5.5 9-5.5s6.8 1.8 9 5.5c-2.2 3.7-5.2 5.5-9 5.5S5.2 15.7 3 12z"/><circle cx="12" cy="12" r="2.7"/>',
-  mas: '<path d="M12 5.5v13M5.5 12h13"/>'
+  mas: '<path d="M12 5.5v13M5.5 12h13"/>',
+  // controles: fecha y listas de opciones (van dentro de un botón que ya tiene nombre)
+  calendario: '<rect x="4" y="5.5" width="16" height="14" rx="2.2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  desplegar: '<path d="m7 10 5 5 5-5"/>',
+  anterior: '<path d="m14.5 6-6 6 6 6"/>',
+  siguiente: '<path d="m9.5 6 6 6-6 6"/>',
+  listo: '<path d="m5.5 12.5 4.2 4.2 8.8-9.4"/>',
+  buscar: '<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>',
+  adjuntar: '<path d="M17.5 11.5 11 18a4.2 4.2 0 0 1-6-6l7.2-7.2a2.8 2.8 0 0 1 4 4l-7 7a1.4 1.4 0 0 1-2-2l6.4-6.4"/>'
 };
 // Cada pantalla usa el ícono de su nombre; estas comparten uno
 const ALIAS = { recibo: 'recibos', conteo: 'ofrendas' };

@@ -1,5 +1,25 @@
 # Cambios
 
+## Diciembre de 2026 · fechas en español, listas con buscador y horas de Chile
+
+La base cambia: versión `20261216`. La app publicada sigue funcionando con la base anterior y con la nueva.
+
+### Fechas, listas y adjuntos que no dependen del idioma del navegador
+
+- **Fecha día-mes-año.** Toda fecha se ve y se escribe como en Chile: `15-12-2026`. También vale `15/12/2026`, `3/2/26` o `15122026`. Una fecha que no existe (31 de febrero) se avisa al guardar, con un ejemplo de cómo escribirla.
+- **Calendario en español.** La semana parte el lunes, hoy está marcado, el título del mes abre los doce meses y el del año abre doce años: se llega a marzo de 2014 en tres toques. Trae «Hoy» y «Limpiar», respeta la fecha mínima y máxima del campo y se maneja entero con el teclado (flechas, RePág y AvPág, Mayúscula para saltar un año, Escape).
+- **Listas de opciones con alto limitado.** La lista se abre bajo el campo (o sobre él si no cabe), no pasa de unos 380 px y se desplaza. Desde 9 opciones trae buscador, que no distingue tildes ni mayúsculas. Se maneja con flechas, Enter, Escape y la primera letra.
+- **Adjuntar en español.** «Elegir fotos o PDF» y el nombre del archivo elegido, en vez de «Choose Files».
+- **Mismas medidas.** Campos, fechas y listas miden lo mismo de alto, con el mismo borde, radio y letra.
+- **«Dirección web de la app»** (antes «Dirección pública de la app»): la ayuda dice para qué sirve y cuál se usa si queda vacía, y un botón la completa con la dirección de la pantalla.
+
+### Horas de Chile en todas partes
+
+- **La base trabaja en hora de Chile.** Las horas se siguen guardando como instante exacto; ahora también se leen en hora de Chile en el panel de Supabase y en cualquier consulta directa (antes, en UTC: un culto de las 13:00 aparecía a las 16:00). El sello de la bitácora no cambia.
+- **La exportación a Excel** escribe las horas en hora de Chile y trae una hoja «Léeme» que lo explica. La bitácora guarda además la hora original en UTC (`ts_utc`), la que usa su sello.
+- **Detalles corregidos:** la fecha de una observación y la de una anulación pendiente ya no saltan al día siguiente si se registran después de las 21:00. El índice de adjuntos exportado dice la hora de Chile.
+- Pruebas nuevas: la base está en hora de Chile (E21) y ninguna función corta una hora a fecha sin pasarla a hora de Chile (E22).
+
 ## Diciembre de 2026 · la app guía a quien no conoce la tesorería
 
 No cambia la base de datos: la versión del esquema sigue siendo `20261215`. Basta publicar la app.

@@ -88,6 +88,8 @@ test('Mensajes de campo en español, sin depender del idioma del navegador', () 
   assert.equal(V.mensajeDeCampo(campo({ minLength: 10, value: 'abc' }, { tooShort: true })), 'Debe tener al menos 10 caracteres (llevas 3).');
   assert.equal(V.mensajeDeCampo(campo({ type: 'date', max: '2026-12-14' }, { rangeOverflow: true })), 'La fecha no puede ser posterior al 14-12-2026.');
   assert.equal(V.mensajeDeCampo(campo({ title: 'Seis dígitos.' }, { patternMismatch: true })), 'Seis dígitos.');
+  assert.equal(V.mensajeDeCampo(campo({ type: 'date', validationMessage: 'Escribe la fecha como día-mes-año, por ejemplo 15-12-2026.' }, { valueMissing: true, customError: true })),
+    'Escribe la fecha como día-mes-año, por ejemplo 15-12-2026.', 'una fecha mal escrita dice cómo escribirla, no solo que falta');
 });
 
 test('Errores del servidor: siempre en español y con qué hacer', () => {

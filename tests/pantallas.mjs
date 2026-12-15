@@ -6,14 +6,14 @@ const WEB = new URL('../web/', import.meta.url).pathname;
 const html = fs.readFileSync(WEB + 'index.html', 'utf8').replace(/<script[^]*?<\/script>/g, '');
 // La app es un módulo con tres importaciones. Aquí se carga como texto: config.js se cambia por valores de prueba
 // y los módulos propios van dentro de una función, para que sus nombres no choquen con los de app.js.
-// Cada módulo propio (validar.js, guia.js, recorrido.js, iconos.js, listas.js) va dentro de una función que devuelve lo que exporta.
+// Cada módulo propio (validar.js, guia.js, recorrido.js, iconos.js, listas.js, controles.js) va dentro de una función que devuelve lo que exporta.
 const modulo = (src, archivo) => {
   const txt = fs.readFileSync(WEB + archivo, 'utf8'), exp = [...txt.matchAll(/^export (?:const|function|class) (\w+)/gm)].map(m => m[1]);
   return src.replace(new RegExp(`^import \\{([^}]*)\\} from '\\.\\/${archivo.replace('.', '\\.')}';$`, 'm'), (_, n) => `const {${n}} = (() => { ${txt.replace(/^export /gm, '')}\nreturn { ${exp.join(', ')} }; })();`);
 };
 let src = fs.readFileSync(WEB + 'app.js', 'utf8')
   .replace(/^import \* as CFG from '\.\/config\.js';$/m, "const CFG = { SUPABASE_URL: 'x', SUPABASE_ANON_KEY: 'y' };");
-src = modulo(modulo(modulo(modulo(modulo(src, 'validar.js'), 'guia.js'), 'recorrido.js'), 'iconos.js'), 'listas.js');
+src = modulo(modulo(modulo(modulo(modulo(modulo(src, 'validar.js'), 'guia.js'), 'recorrido.js'), 'iconos.js'), 'listas.js'), 'controles.js');
 if (/^import /m.test(src)) throw new Error('app.js tiene una importación que esta prueba no sabe cargar');
 src += '\nwindow.__t = { S, draw, openM, closeM, renderModal, MODALS, V, A, F, recargar, toast };';
 const uid = 'u-yo', hoy = new Date().toISOString().slice(0, 10);

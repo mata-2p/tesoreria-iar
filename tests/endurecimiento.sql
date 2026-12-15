@@ -47,7 +47,7 @@ select t_fail($q$select _hoy()$q$, 'E5 _hoy no se puede llamar desde la app');
 select t_fail($q$select _mes_cerrado(current_date)$q$, 'E5 _mes_cerrado no se puede llamar desde la app');
 select t_fail($q$select _familia(t_id('T'), t_id('A'))$q$, 'E5 _familia no se puede llamar desde la app');
 select t_fail($q$select _vinculado(t_id('A'))$q$, 'E5 _vinculado no se puede llamar desde la app');
-select t_ok(version_esquema() >= 20261215, 'E6 la app puede leer la versión del esquema');
+select t_ok(version_esquema() >= 20261216, 'E6 la app puede leer la versión del esquema');
 
 -- ===== validaciones de formato =====
 select t_ok(validar_email('nombre.apellido@iglesia.cl') and not validar_email('sin-arroba.cl') and not validar_email('a@b') and not validar_email('a b@c.cl')
@@ -113,3 +113,13 @@ select t_ok((select count(*) from bitacora where tabla = 'sesion') = :n_antes + 
 set role authenticated;
 select t_as(:V);
 select t_ok(not exists (select 1 from verificar_integridad()), 'E16 la bitácora sigue íntegra después de estas pruebas');
+
+-- ===== hora de Chile =====
+reset role;
+select t_ok(exists (select 1 from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase
+                    where d.datname = current_database() and s.setrole = 0 and 'timezone=america/santiago' = any(select lower(x) from unnest(s.setconfig) x)),
+            'E21 la base trabaja en hora de Chile: una hora se muestra y se corta a fecha como en Chile');
+select t_ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                        where n.nspname = 'public' and p.prosrc ~* '(_at|now\(\)|clock_timestamp\(\)|\mts)\)?::date'),
+            'E22 ninguna función corta una hora a fecha sin pasarla antes a hora de Chile');
+set role authenticated;
