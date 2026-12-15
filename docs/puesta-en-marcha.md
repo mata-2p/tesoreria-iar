@@ -95,6 +95,10 @@ El plan gratuito de Supabase **no incluye respaldos** y **pausa el proyecto tras
 
 Opcional, para que el respaldo incluya también las fotos y PDF adjuntos: `SUPABASE_URL` (la Project URL) y `SUPABASE_SERVICE_KEY` (la clave secreta de servicio, solo como secreto de GitHub, nunca en el código ni en Cloudflare).
 
+- `SUPABASE_URL` es exactamente la **Project URL**, con la forma `https://xxxx.supabase.co`: sin `/rest/v1` ni nada después, y no el enlace del panel (`supabase.com/dashboard/…`). Está en Project Settings → Data API.
+- `SUPABASE_SERVICE_KEY` es la clave **secreta** (`sb_secret_…`, en Project Settings → API Keys) o la antigua `service_role`. La clave pública (`sb_publishable_…` o `anon`) no sirve: no ve los archivos privados.
+- Si uno de los dos está mal, el respaldo guarda igual la base y deja un aviso amarillo que dice cuál revisar, sin mostrar su valor.
+
 Cada día queda un respaldo cifrado en la pestaña **Actions** durante 90 días, con la base de datos y los adjuntos. Sin la clave nadie puede leerlo, aunque el repositorio sea público. Descarga uno al mes y guárdalo fuera de GitHub (en un computador o disco de la iglesia).
 
 **Prueba de restauración, una vez al año** (prueba de aceptación 13): crea un proyecto Supabase nuevo y vacío, y restaura ahí.
