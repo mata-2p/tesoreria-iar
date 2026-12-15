@@ -47,7 +47,14 @@ jobs:
           mkdir "$f"
           /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --schema=public --no-owner --no-privileges -Fc -f "$f/base.dump"
           /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --table=storage.objects --data-only --no-owner -Fc -f "$f/archivos-indice.dump" || true
-          node scripts/descargar-adjuntos.mjs "$f/adjuntos"
+          # Si fallan los adjuntos, la base se respalda igual y queda un aviso amarillo con el motivo.
+          if ! node scripts/descargar-adjuntos.mjs "$f/adjuntos" 2> adjuntos.err; then
+            m="$(tr '\n' ' ' < adjuntos.err | cut -c1-300)"
+            echo "::warning title=Respaldo sin adjuntos::La base quedó respaldada, pero los archivos adjuntos no. $m"
+            { echo "### La base quedó respaldada, pero los adjuntos no"; echo; echo "$m"; echo; echo "Revisa los secretos \`SUPABASE_URL\` y \`SUPABASE_SERVICE_KEY\` (docs/puesta-en-marcha.md)."; } >> "$GITHUB_STEP_SUMMARY"
+            echo "sin adjuntos: $m" > "$f/LEEME-sin-adjuntos.txt"
+          fi
+          rm -f adjuntos.err
           tar -cf "$f.tar" "$f"
           gpg --batch --yes --pinentry-mode loopback --passphrase "$CLAVE" --symmetric --cipher-algo AES256 -o "$f.dump.gpg" "$f.tar"
           rm -rf "$f" "$f.tar"

@@ -19,6 +19,13 @@ La base cambia: versión `20261216`. La app publicada sigue funcionando con la b
 - **La exportación a Excel** escribe las horas en hora de Chile y trae una hoja «Léeme» que lo explica. La bitácora guarda además la hora original en UTC (`ts_utc`), la que usa su sello.
 - **Detalles corregidos:** la fecha de una observación y la de una anulación pendiente ya no saltan al día siguiente si se registran después de las 21:00. El índice de adjuntos exportado dice la hora de Chile.
 - Pruebas nuevas: la base está en hora de Chile (E21) y ninguna función corta una hora a fecha sin pasarla a hora de Chile (E22).
+## Diciembre de 2026 · respaldo de adjuntos más firme
+
+No cambia la base de datos ni la app.
+
+- **Si fallan los adjuntos, la base se respalda igual.** Antes, un secreto de adjuntos mal puesto hacía fallar todo el respaldo del día. Ahora la base queda guardada y el respaldo avisa en amarillo que faltaron los adjuntos.
+- **El aviso dice qué secreto revisar**, sin mostrar su valor: el enlace del panel en vez de la Project URL, algo después de `.supabase.co`, o la clave pública en vez de la secreta. Los registros de Actions son públicos, así que el script tampoco escribe la dirección del proyecto ni los nombres de los archivos.
+- `docs/puesta-en-marcha.md` explica la forma exacta de `SUPABASE_URL` y `SUPABASE_SERVICE_KEY`.
 
 ## Diciembre de 2026 · la app guía a quien no conoce la tesorería
 

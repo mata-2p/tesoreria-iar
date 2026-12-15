@@ -126,6 +126,7 @@ jobs:
             node --input-type=module --check < web/$f.js || { echo "web/$f.js tiene un error de sintaxis"; exit 1; }
           done
           node --check web/sw.js && sh -n scripts/build-config.sh
+          for f in scripts/*.mjs; do node --input-type=module --check < "$f" || { echo "Error de sintaxis en $f"; exit 1; }; done
       - name: Validaciones, mensajes en español y contraste de la paleta
         run: node --test tests/*.test.mjs
       - name: Prueba de humo de las pantallas por rol
