@@ -610,6 +610,7 @@ function draw() {
   const rz = rechazados().length;
   $('#net').innerHTML = avisos() + (rz ? `<div class="netbar err">${rz} registro(s) guardado(s) sin señal fueron rechazados al enviarlos y no quedaron en la tesorería. <button class="lnk" data-a="m" data-id="rechazados">Ver y resolver</button></div>` : '') + (S.offline || q ? `<div class="netbar">${S.offline ? 'Sin conexión. ' : ''}${q ? `${q} registro(s) guardado(s) en este teléfono, se enviarán al volver la señal. <button class="lnk" data-a="sync">Enviar ahora</button>` : 'Puedes registrar ofrendas y recibos; se enviarán después.'}</div>` : '');
   document.body.classList.toggle('fuera', !logged || !!S.pub);
+  document.body.classList.toggle('entrada', !logged && !S.pub);   // la pantalla de entrada muestra solo el formulario, sin la barra de arriba
   if (S.pub) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(publicaView()); return; }
   if (!logged || S.recovery) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; if (!$('#view form[data-f=auth]') || S.authPintado !== (S.recovery ? 'r' : S.authMode || 'in') + (S.avisoSalida || '')) { pintar(authView()); S.authPintado = (S.recovery ? 'r' : S.authMode || 'in') + (S.avisoSalida || ''); } return; }
   S.authPintado = null;

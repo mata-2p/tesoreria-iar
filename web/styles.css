@@ -471,3 +471,8 @@ span.cal-tit{min-height:0}
 .ctl-archivo.ctl-vacio .ctl-arch-nom{color:var(--tinta-2)}
 .ctl-archivo.ctl-error .ctl-arch-btn{box-shadow:inset 0 0 0 2px var(--alerta)}
 @media (hover:hover){.ctl-arch-btn:hover{background:var(--superficie)}}
+
+/* ---------- pantalla de entrada: solo el formulario, sin la barra de arriba ---------- */
+body.entrada .top,body.entrada #sub{display:none}
+body.entrada main{min-height:100svh;display:flex;flex-direction:column;justify-content:center;padding-top:max(24px,env(safe-area-inset-top));padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+body.entrada main>.card.narrow{margin-top:0;margin-bottom:0;width:100%}

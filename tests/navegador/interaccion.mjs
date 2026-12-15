@@ -36,6 +36,7 @@ async function abrir(sesion, extra = '', antes = '', datos = null) {
   await page.waitForTimeout(5200); ok(await page.isVisible('#toast'), 'el aviso de error sigue visible después de 5 segundos');
   await page.keyboard.press('Escape'); ok(!(await page.isVisible('#toast')), 'Escape cierra el aviso');
   ok(await page.$eval('.logo-ingreso', i => i.complete && i.naturalWidth > 0), 'el logo oficial carga en la pantalla de ingreso');
+  ok(!(await page.isVisible('header.top')) && await page.isVisible('form[data-f=auth]'), 'la pantalla de entrada muestra solo el formulario, sin la barra de arriba');
   ok(!errores.length, 'sin errores de JavaScript en el ingreso ' + errores.join('|')); await ctx.close();
 }
 { // formulario de movimiento

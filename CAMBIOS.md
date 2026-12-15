@@ -11,6 +11,8 @@ La base cambia: versión `20261216`. La app publicada sigue funcionando con la b
 - **Listas de opciones con alto limitado.** La lista se abre bajo el campo (o sobre él si no cabe), no pasa de unos 380 px y se desplaza. Desde 9 opciones trae buscador, que no distingue tildes ni mayúsculas. Se maneja con flechas, Enter, Escape y la primera letra.
 - **Adjuntar en español.** «Elegir fotos o PDF» y el nombre del archivo elegido, en vez de «Choose Files».
 - **Mismas medidas.** Campos, fechas y listas miden lo mismo de alto, con el mismo borde, radio y letra.
+- **Entrada sin barra de arriba.** La pantalla para entrar muestra solo el logo y el formulario, centrado.
+- **Ícono redondo.** La pestaña del navegador muestra el emblema en un círculo, sin el cuadrado. En iPhone y Android el teléfono le sigue dando su forma.
 - **«Dirección web de la app»** (antes «Dirección pública de la app»): la ayuda dice para qué sirve y cuál se usa si queda vacía, y un botón la completa con la dirección de la pantalla.
 
 ### Horas de Chile en todas partes
