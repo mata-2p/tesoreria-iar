@@ -1,5 +1,13 @@
 # Cambios
 
+## Diciembre de 2026 · respaldo de adjuntos más firme
+
+No cambia la base de datos ni la app.
+
+- **Si fallan los adjuntos, la base se respalda igual.** Antes, un secreto de adjuntos mal puesto hacía fallar todo el respaldo del día. Ahora la base queda guardada y el respaldo avisa en amarillo que faltaron los adjuntos.
+- **El aviso dice qué secreto revisar**, sin mostrar su valor: el enlace del panel en vez de la Project URL, algo después de `.supabase.co`, o la clave pública en vez de la secreta. Los registros de Actions son públicos, así que el script tampoco escribe la dirección del proyecto ni los nombres de los archivos.
+- `docs/puesta-en-marcha.md` explica la forma exacta de `SUPABASE_URL` y `SUPABASE_SERVICE_KEY`.
+
 ## Diciembre de 2026 · la app guía a quien no conoce la tesorería
 
 No cambia la base de datos: la versión del esquema sigue siendo `20261215`. Basta publicar la app.
