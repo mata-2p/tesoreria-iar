@@ -60,6 +60,7 @@ Tareas, en el orden en que conviene aprenderlas:
 10. [Presentar el balance anual](#presentar-el-balance-anual)
 11. [Emitir un recibo por un aporte](#emitir-un-recibo-por-un-aporte)
 12. [Agregar a una persona](#agregar-a-una-persona)
+13. [Subir los comprobantes de la carga inicial](#subir-los-comprobantes-de-la-carga-inicial)
 
 ### Contador de ofrenda
 
@@ -414,6 +415,18 @@ Si el monto supera el tope fijado por el directorio, el gasto queda esperando a 
 4. Tesorería carga el saldo de apertura y un aprobador cierra esa carga.
 
 **Por qué importa:** Con esto el sistema parte con los saldos reales y con los controles funcionando.
+
+### Subir los comprobantes de la carga inicial
+
+**Quién:** Tesorero.  
+**Cuándo:** Una sola vez, después de importar la historia.
+
+1. En un computador, abre Configuración y toca «Subir comprobantes de la carga».
+2. Elige la carpeta completa que entregó la tesorería anterior y toca «Revisar carpeta».
+3. Revisa qué archivo va con cada movimiento. Lo que no calza no se sube.
+4. Toca el botón para subir y espera a que termine. Si algo falla, vuelve a intentarlo desde ahí.
+
+**Por qué importa:** Así cada movimiento de la historia queda con su respaldo, igual que los nuevos.
 
 ### Ver mis aportes
 

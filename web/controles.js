@@ -316,22 +316,23 @@ function selector(el) {
 /* ---------- archivo ---------- */
 // El campo del navegador sigue recibiendo el foco y los archivos; solo se cambia lo que se ve: un botón en español
 // y el nombre de lo elegido. El texto del botón dice qué se puede adjuntar.
-export function textoArchivo(accept, multiple) {
+export function textoArchivo(accept, multiple, carpeta) {
+  if (carpeta) return 'Elegir carpeta';
   const a = String(accept || '').toLowerCase(), img = /image/.test(a), pdf = /pdf/.test(a), hoja = /csv|sheet|excel|xls/.test(a);
   const que = img && pdf ? 'foto o PDF' : img ? 'foto' : pdf ? 'PDF' : hoja ? 'planilla' : 'archivo';
   return multiple ? `Elegir ${que === 'foto o PDF' ? 'fotos o PDF' : que === 'foto' ? 'fotos' : que === 'archivo' ? 'archivos' : que + 's'}` : `Elegir ${que}`;
 }
-export const nombreArchivos = lista => !lista?.length ? 'Ningún archivo elegido' : lista.length === 1 ? lista[0].name : `${lista.length} archivos elegidos`;
+export const nombreArchivos = (lista, carpeta) => !lista?.length ? (carpeta ? 'Ninguna carpeta elegida' : 'Ningún archivo elegido') : carpeta ? `${String(lista[0].webkitRelativePath || '').split('/')[0] || 'Carpeta'}: ${lista.length} ${lista.length === 1 ? 'archivo' : 'archivos'}` : lista.length === 1 ? lista[0].name : `${lista.length} archivos elegidos`;
 function archivo(el) {
   const foco = document.activeElement === el;
   el.dataset.ctl = '1'; el.id ||= nid('f');
   const w = document.createElement('div'); w.className = 'ctl ctl-archivo';
   el.replaceWith(w); w.append(el);
   const b = document.createElement('label'); b.htmlFor = el.id; b.className = 'ctl-arch-btn'; b.setAttribute('aria-hidden', 'true');
-  b.innerHTML = `${ICO('adjuntar')}<span>${esc(textoArchivo(el.accept, el.multiple))}</span>`;
+  b.innerHTML = `${ICO('adjuntar')}<span>${esc(textoArchivo(el.accept, el.multiple, el.webkitdirectory))}</span>`;
   const nom = document.createElement('span'); nom.className = 'ctl-arch-nom'; nom.setAttribute('aria-hidden', 'true');
   w.append(b, nom);
-  const pintar = () => { nom.textContent = nombreArchivos(el.files); w.classList.toggle('ctl-vacio', !el.files?.length); };
+  const pintar = () => { nom.textContent = nombreArchivos(el.files, el.webkitdirectory); w.classList.toggle('ctl-vacio', !el.files?.length); };
   el.addEventListener('change', pintar); el.form?.addEventListener('reset', () => setTimeout(pintar)); pintar();
   const copiar = () => w.classList.toggle('ctl-error', el.getAttribute('aria-invalid') === 'true');
   new MutationObserver(copiar).observe(el, { attributes: true, attributeFilter: ['aria-invalid'] }); copiar();

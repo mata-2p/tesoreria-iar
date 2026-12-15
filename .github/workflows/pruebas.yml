@@ -64,6 +64,8 @@ jobs:
         run: node tests/navegador/experiencia.mjs web /tmp/capturas/experiencia.md
       - name: Fecha en español, calendario y listas con buscador, con el navegador en inglés
         run: node tests/navegador/controles.mjs web /tmp/capturas/controles
+      - name: Comprobantes de la carga inicial, desde una carpeta, con fotos achicadas
+        run: node tests/navegador/comprobantes.mjs web /tmp/capturas/comprobantes
       - name: Guardar las capturas si algo falló
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -105,6 +107,8 @@ jobs:
         run: node tests/navegador/capturar.mjs web /tmp/capturas-safari/muchos tesorero --datos=muchos --motor=webkit --sin-axe
       - name: Fecha, calendario y listas con buscador en el motor de Safari
         run: node tests/navegador/controles.mjs web /tmp/capturas-safari/controles --motor=webkit
+      - name: Comprobantes de la carga inicial en el motor de Safari
+        run: node tests/navegador/comprobantes.mjs web /tmp/capturas-safari/comprobantes --motor=webkit
       - name: Guardar las capturas si algo falló
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -122,7 +126,7 @@ jobs:
       - name: Revisar sintaxis de la app
         # Cada archivo se revisa como módulo: «node --check archivo.js» da por bueno un módulo con errores.
         run: |
-          for f in app validar guia recorrido iconos listas controles; do
+          for f in app validar guia recorrido iconos listas controles comprobantes; do
             node --input-type=module --check < web/$f.js || { echo "web/$f.js tiene un error de sintaxis"; exit 1; }
           done
           node --check web/sw.js && sh -n scripts/build-config.sh

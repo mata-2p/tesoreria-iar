@@ -17,7 +17,7 @@ export const ROLES_GUIA = {
     ritmo: [['Cada semana', 'Recibir los conteos, registrar los gastos y adjuntar los comprobantes.'],
       ['Cada mes', 'Contar la caja, comparar con la cartola del banco y preparar el cierre.'],
       ['Cada año', 'Presentar el balance anual a la asamblea.']],
-    procesos: ['recibir-conteo', 'registrar-gasto', 'pagar-cuota', 'arqueo', 'conciliar', 'cerrar-mes', 'corregir', 'registrar-acuerdo', 'metas', 'balance-anual', 'emitir-recibo', 'agregar-persona']
+    procesos: ['recibir-conteo', 'registrar-gasto', 'pagar-cuota', 'arqueo', 'conciliar', 'cerrar-mes', 'corregir', 'registrar-acuerdo', 'metas', 'balance-anual', 'emitir-recibo', 'agregar-persona', 'comprobantes-carga']
   },
   contador: {
     titulo: 'Contador de ofrenda',
@@ -184,6 +184,11 @@ export const PROCESOS = [
       'Da los roles: un tesorero, un aprobador distinto y dos contadores.', 'Tesorería carga el saldo de apertura y un aprobador cierra esa carga.'],
     porque: 'Con esto el sistema parte con los saldos reales y con los controles funcionando.',
     accion: ['v', 'config', 'Ir a Configuración'] },
+  { id: 'comprobantes-carga', titulo: 'Subir los comprobantes de la carga inicial', roles: ['tesorero'], cuando: 'Una sola vez, después de importar la historia.',
+    pasos: ['En un computador, abre Configuración y toca «Subir comprobantes de la carga».', 'Elige la carpeta completa que entregó la tesorería anterior y toca «Revisar carpeta».',
+      'Revisa qué archivo va con cada movimiento. Lo que no calza no se sube.', 'Toca el botón para subir y espera a que termine. Si algo falla, vuelve a intentarlo desde ahí.'],
+    porque: 'Así cada movimiento de la historia queda con su respaldo, igual que los nuevos.',
+    accion: ['m', 'comprobantes', 'Subir comprobantes de la carga'] },
   { id: 'mis-aportes', titulo: 'Ver mis aportes', roles: ['aportante'], cuando: 'Cuando quieras.',
     pasos: ['En Mis aportes ves tus recibos y tus compromisos.', 'Si tesorería te entregó dinero, confirma ahí que lo recibiste.',
       'Si algo no calza, habla con tesorería.'],
@@ -240,7 +245,7 @@ export const GUIA_VISTA = {
   revision: { procesos: ['revisar'], palabras: ['observacion', 'bitacora', 'comprobante'] },
   cartola: { procesos: ['conciliar'], palabras: ['cartola', 'conciliar', 'custodia'] },
   bitacora: { procesos: ['revisar'], palabras: ['bitacora'] },
-  config: { procesos: ['puesta-en-marcha'], palabras: ['custodia', 'fondo', 'apertura', 'tope', 'segundofactor'] },
+  config: { procesos: ['puesta-en-marcha', 'comprobantes-carga'], palabras: ['custodia', 'fondo', 'apertura', 'tope', 'segundofactor'] },
   mios: { procesos: ['mis-aportes'], palabras: ['recibo', 'compromiso'] },
   cuenta: { procesos: [], palabras: ['segundofactor'] },
   guia: { procesos: [], palabras: [] }

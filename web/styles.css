@@ -476,3 +476,4 @@ span.cal-tit{min-height:0}
 body.entrada .top,body.entrada #sub{display:none}
 body.entrada main{min-height:100svh;display:flex;flex-direction:column;justify-content:center;padding-top:max(24px,env(safe-area-inset-top));padding-bottom:calc(32px + env(safe-area-inset-bottom))}
 body.entrada main>.card.narrow{margin-top:0;margin-bottom:0;width:100%}
+.rompe{overflow-wrap:anywhere}
