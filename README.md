@@ -19,6 +19,7 @@ Sigue el documento «Sistema de tesorería IAR: requerimientos para pasar del pa
 - **Cierre mensual:** lista de pendientes (sin comprobante, sin aprobación, sin confirmación); no cierra con pendientes sin justificar; lo prepara el tesorero y lo cierra un aprobador; queda un sello que se puede recalcular; resumen publicado a la congregación sin nombres.
 - **Comisión revisora** con acceso de lectura permanente, bitácora, observaciones con estado e historial, verificación de huellas y exportación completa.
 - **Aportantes** ven solo sus compromisos, aportes y recibos, y las metas que tesorería publica para los miembros.
+- **Guía para quien no conoce la tesorería:** Inicio dice qué te toca según tu rol, el botón «Ayuda» muestra paso a paso lo que se hace en cada pantalla, y la pantalla «Guía» explica los ocho roles, cada tarea y las palabras del oficio en simple.
 - **Personas** con nombres y apellidos por separado, teléfono con país y correo con ayuda contra errores de tipeo, siempre con su consentimiento.
 
 ## Cómo protege la información
@@ -49,7 +50,7 @@ web/marca, web/fuentes   Logo, íconos y fuente, servidos desde el propio sitio
 scripts/build-config.sh  Genera web/config.js y ajusta las cabeceras al publicar
 tests/                   Pruebas contra un Postgres real, de las validaciones, de la paleta y de las pantallas
 tests/navegador/         Pruebas en un navegador real: accesibilidad, desbordes e interacción
-docs/                    Puesta en marcha, identidad visual, estándares, estatuto, portal y notas legales
+docs/                    Guía de uso, puesta en marcha, identidad visual, estándares, estatuto, portal y notas legales
 CLAUDE.md                Reglas del proyecto para quien lo modifique con un asistente de programación
 ```
 
@@ -69,7 +70,7 @@ Para correrlas en tu equipo (Postgres 16 o superior, con `psql`, `pg_dump` y `pg
 
 ```sh
 PGHOST=localhost PGUSER=postgres tests/correr.sh        # base de datos: aceptación, control y endurecimiento
-node --test tests/*.test.mjs                             # validaciones, mensajes y paleta
+node --test tests/*.test.mjs                             # validaciones, mensajes, paleta, guía y copia sin señal
 npm install --no-save --prefix tests jsdom@26.1.0 && node tests/pantallas.mjs   # pantallas por rol
 ```
 
@@ -77,6 +78,7 @@ Las pruebas en el navegador se explican en [tests/navegador/LEEME.md](tests/nave
 
 ## Documentos
 
+- [Guía de uso](docs/guia-de-uso.md): qué hace cada rol, cada tarea paso a paso y el glosario. Es la misma guía que trae la app
 - [Puesta en marcha](docs/puesta-en-marcha.md) y [actualización](docs/puesta-en-marcha.md#5-actualizar-a-una-versión-nueva)
 - [Identidad visual](docs/identidad.md): logo, paleta, tipografía y forma de hablar
 - [Estándares de la web](docs/estandares.md): qué se usa de la plataforma y cómo se comprueba

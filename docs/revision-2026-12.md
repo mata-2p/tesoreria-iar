@@ -13,6 +13,7 @@ El proyecto visto desde seis oficios. En cada uno: qué se miró, qué se corrig
 - Al cambiar una opción de un formulario, el foco quedaba fuera del diálogo y las casillas marcadas se perdían. Ahora el foco vuelve al mismo campo y las casillas se conservan.
 - Las pruebas en un navegador real vivían fuera del repositorio. Ahora están en `tests/navegador/` y corren en cada cambio.
 - El flujo de respaldo terminaba «bien» aunque no respaldara nada por falta de sus secretos. Ahora lo dice con un aviso visible.
+- La copia de la app para usar sin señal no tenía pruebas y su versión se subía a mano. Ahora tiene 11 pruebas, que encontraron dos íconos sin guardar, y la versión sale sola del contenido publicado.
 
 **Pendiente.**
 
@@ -39,6 +40,7 @@ El proyecto visto desde seis oficios. En cada uno: qué se miró, qué se corrig
 | El asterisco de obligatorio no se explicaba | Baja | Se explica una vez por formulario |
 | «Obligaciones» es una palabra de contador | Baja | La pantalla se llama «Deudas» |
 | Texto corrido a todo el ancho en el computador | Baja | Máximo de unas 70 letras por línea |
+| Quien llegaba nuevo no tenía por dónde empezar: no había guía por rol ni glosario | Alta | Bienvenida por rol, «Lo que te toca ahora» en Inicio, botón «Ayuda» en cada pantalla y pantalla «Guía» con los ocho roles, cada tarea paso a paso y 28 palabras en simple ([guía de uso](guia-de-uso.md)) |
 
 **Pendiente.** Probar con cinco personas reales haciendo tareas (contar una ofrenda, emitir un recibo, pagar una cuota) y mirar dónde dudan. Las pautas ayudan, pero no reemplazan esa prueba.
 
@@ -96,10 +98,10 @@ El proyecto visto desde seis oficios. En cada uno: qué se miró, qué se corrig
 | Prueba | Resultado |
 |---|---|
 | Base de datos (`tests/correr.sh`) | 233 reglas, todas bien |
-| Validaciones, mensajes y paleta (`node --test tests/*.test.mjs`) | 21 de 21 |
-| Pantallas por rol (`tests/pantallas.mjs`) | 86 de 86 |
-| Navegador real, accesibilidad y desbordes (`tests/navegador/capturar.mjs`) | 118 pantallas y diálogos con cuatro roles, 0 problemas. También a 320, 360, 768 y 1.024 px de ancho, en modo oscuro y con la política de contenido activa |
+| Validaciones, mensajes, paleta, guía y copia sin señal (`node --test tests/*.test.mjs`) | 42 de 42 |
+| Pantallas por rol (`tests/pantallas.mjs`) | 108 de 108 |
+| Navegador real, accesibilidad y desbordes (`tests/navegador/capturar.mjs`) | 168 pantallas y diálogos con cuatro roles, 0 problemas. También a 320, 360, 768 y 1.024 px de ancho, en modo oscuro y con la política de contenido activa |
 | La app nueva contra una base sin actualizar | Avisa qué hacer, abre igual y no pierde lo escrito |
-| Navegador real, interacción (`tests/navegador/interaccion.mjs`) | 50 de 50 |
+| Navegador real, interacción (`tests/navegador/interaccion.mjs`) | 61 de 61 |
 | Actualizar una base instalada, con datos | Mismo esquema que una instalación limpia; bitácora íntegra |
 | La app anterior contra la base nueva | Sus 129 reglas de aceptación siguen pasando |

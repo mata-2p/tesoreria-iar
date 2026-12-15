@@ -1,5 +1,29 @@
 # Cambios
 
+## Diciembre de 2026 · la app guía a quien no conoce la tesorería
+
+No cambia la base de datos: la versión del esquema sigue siendo `20261215`. Basta publicar la app.
+
+### Guía dentro de la app
+
+- **Inicio dice qué te toca.** La tarjeta «Lo que te toca ahora» sale de los datos reales y cambia según el rol: recibir una ofrenda ya contada, aprobar lo que espera, pagar la cuota que vence, preparar el cierre. Cada línea lleva a su pantalla y ofrece «¿Cómo se hace?».
+- **Bienvenida por rol.** La primera vez, Inicio explica en una frase qué hace tu rol y por dónde empezar. Se cierra con «Entendido» y vuelve a salir solo si recibes un rol nuevo.
+- **Botón «Ayuda» en todas las pantallas**, siempre en el mismo lugar. Muestra, paso a paso, lo que se hace en esa pantalla y qué significan sus palabras. Primero lo que hace tu rol; después lo que hacen otros, diciendo quién.
+- **Pantalla «Guía».** Tu rol, los otros siete, cada tarea con sus pasos, cuándo se hace y por qué importa, y un glosario de 28 palabras en simple. Cada tarea trae el botón para hacerla, solo si tu rol puede.
+- La guía sirve también a quien ya sabe: no tapa nada ni obliga a seguir un recorrido.
+- **Un solo lugar donde está escrita:** `web/guia.js`. De ahí salen la pantalla, la ayuda y el documento [docs/guia-de-uso.md](docs/guia-de-uso.md) (`node scripts/guia-md.mjs`).
+
+### Copia para usar sin señal
+
+- La versión de la copia sale ahora del contenido publicado: si cambia cualquier archivo de la app, el teléfono descarga todo de nuevo y borra la copia anterior. Ya no depende de acordarse de subir un número.
+- La copia incluye los íconos que faltaban (el de la pestaña y el del teléfono).
+
+### Pruebas
+
+- `tests/guia.test.mjs` (10): la guía nombra los mismos roles, pantallas y botones que la app. Si alguien cambia el nombre de un botón o agrega una pantalla sin actualizar la guía, la prueba falla.
+- `tests/sw.test.mjs` (11): la copia sin señal guarda todo lo que la app necesita, con señal entrega siempre la versión publicada, sin señal entrega la copia, borra la anterior al actualizarse y nunca guarda lo que va a la base de datos.
+- Pantallas por rol: de 86 a 108 comprobaciones. Navegador real: de 50 a 61 de interacción, y la ayuda de cada pantalla entra en la revisión de accesibilidad.
+
 ## Diciembre de 2026 · nombres por partes, teléfono con país, deudas y metas
 
 Versión del esquema: `20261215`. Para actualizar, sigue [la guía](docs/puesta-en-marcha.md#5-actualizar-a-una-versión-nueva): primero `supabase/schema.sql`, después la app. La app publicada antes de este cambio sigue funcionando con la base nueva.

@@ -70,7 +70,7 @@ jobs:
         with:
           node-version: 22
       - name: Revisar sintaxis de la app
-        run: node --check web/app.js && node --check web/validar.js && node --check web/sw.js && sh -n scripts/build-config.sh
+        run: node --check web/app.js && node --check web/validar.js && node --check web/guia.js && node --check web/sw.js && sh -n scripts/build-config.sh
       - name: Validaciones, mensajes en español y contraste de la paleta
         run: node --test tests/*.test.mjs
       - name: Prueba de humo de las pantallas por rol

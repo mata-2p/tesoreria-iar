@@ -29,7 +29,9 @@ Este repositorio es **público** y la app maneja dinero y datos personales de un
 - Textos en español de Chile, cortos y sin culpar: dicen qué pasó y cómo seguir. Cada botón dice lo que hace.
 - Un formulario largo va en grupos; la ayuda va debajo de su campo; lo opcional se pliega.
 - Accesibilidad WCAG 2.2 AA: nombre en cada campo, foco visible, nada depende solo del color, 44 px en lo que se toca.
-- Al cambiar archivos de la app, sube `CACHE` en `web/sw.js`.
+- Un archivo nuevo de la app entra en `ARCHIVOS` de `web/sw.js` y en `web/_headers`. La versión de la copia sin señal la pone el script de publicación desde el contenido.
+- La guía de uso está escrita en un solo lugar: `web/guia.js`. Una pantalla, un rol o un botón nuevos, o un botón que cambia de nombre, se reflejan ahí. Después ejecuta `node scripts/guia-md.mjs` para rehacer `docs/guia-de-uso.md`.
+- Los textos de la guía son para quien no sabe de tesorería: pocos pasos, frases cortas, cada paso parte por lo que la persona hace, y toda palabra del oficio está en el glosario.
 - Colores, medidas y fuente salen de las variables de `web/styles.css` (`docs/identidad.md`).
 
 ## Antes de dar algo por terminado
@@ -50,6 +52,7 @@ Cada regla nueva lleva su prueba. Una prueba que falla no se borra ni se relaja 
 
 | Tema | Archivo |
 |---|---|
+| Guía de uso por rol (se genera desde `web/guia.js`) | `docs/guia-de-uso.md` |
 | Puesta en marcha, actualización y respaldo | `docs/puesta-en-marcha.md` |
 | Identidad visual y forma de hablar | `docs/identidad.md` |
 | Estándares de la web que se usan | `docs/estandares.md` |
