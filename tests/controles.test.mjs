@@ -37,6 +37,7 @@ test('el botón de archivo dice qué se puede adjuntar, en español', async () =
   assert.equal(textoArchivo('image/jpeg,image/png,image/webp,application/pdf'), 'Elegir foto o PDF');
   assert.equal(textoArchivo('image/*', true), 'Elegir fotos');
   assert.equal(textoArchivo('.csv,.xlsx'), 'Elegir planilla');
-  assert.equal(textoArchivo(''), 'Elegir archivo'); assert.equal(textoArchivo('', true), 'Elegir archivos');
+  assert.equal(textoArchivo(''), 'Elegir archivo'); assert.equal(textoArchivo('', true), 'Elegir archivos'); assert.equal(textoArchivo('', true, true), 'Elegir carpeta');
+  assert.equal(nombreArchivos([], true), 'Ninguna carpeta elegida'); assert.equal(nombreArchivos([{ webkitRelativePath: 'TESORERIA/8_JUNIO/a.pdf' }, {}], true), 'TESORERIA: 2 archivos');
   assert.equal(nombreArchivos([]), 'Ningún archivo elegido'); assert.equal(nombreArchivos([{ name: 'boleta.jpg' }]), 'boleta.jpg'); assert.equal(nombreArchivos([{}, {}]), '2 archivos elegidos');
 });

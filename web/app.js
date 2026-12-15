@@ -10,6 +10,7 @@ import { ORDEN_ROLES, ROLES_GUIA, GLOSARIO, GUIA_VISTA, RECORRIDO_INICIO, VISTA_
 import { iniciarRecorrido, cerrarRecorrido, recorridoActivo } from './recorrido.js';
 import { ico } from './iconos.js';
 import { iniciarControles } from './controles.js';
+import { unirComprobantes, planDeSubida, leerIndiceTalonarios, comprimir } from './comprobantes.js';
 import { coincide, porPagina, cabenEnUna, pagina, paginaDe, filtrar, mesesDe, mesesEntre, rangoMes, horaChile } from './listas.js';
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CFG;
 // Opcionales en config.js: minutos sin uso antes de cerrar la sesión y dirección del sitio de la iglesia (enlace «Sitio de la iglesia»).
@@ -327,13 +328,9 @@ addEventListener('online', () => { S.offline = false; refresh(); });
 addEventListener('offline', () => { S.offline = true; draw(); });
 
 /* ---------- archivos (A6: se guarda la huella y nunca se reemplaza) ---------- */
-async function shrink(f) {
-  if (!/^image\/(jpeg|png|webp)/.test(f.type) || f.size < 700000) return f;
-  try { const bm = await createImageBitmap(f); const k = Math.min(1, 1800 / Math.max(bm.width, bm.height)); const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k); c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .82)); return b ? new File([b], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : f; } catch { return f; }
-}
 const sha256 = async blob => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map(b => b.toString(16).padStart(2, '0')).join('');
 async function subirArchivo(f0, entidad, id, meta = {}) {
-  const f = await shrink(f0);
+  const f = await comprimir(f0);   // fotos a 2.000 px en WebP (o JPEG), solo si pesan menos (web/comprobantes.js)
   if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type)) throw new Aviso('Solo fotos (JPG, PNG, WEBP) o PDF.');
   if (f.size > 10 * 1024 * 1024) throw new Aviso('El archivo supera 10 MB.');
   const safe = (f.name || 'archivo').normalize('NFD').replace(/[^\w.-]+/g, '_').slice(-80);
@@ -368,7 +365,7 @@ function openM(m) {
   S.modal = m; $('#md').innerHTML = ''; renderModal(true); $('#ov').classList.add('on');
   FONDO.forEach(q => $(q)?.setAttribute('inert', ''));
   // El foco va al primer campo del formulario. El buscador de una lista no cuenta: en el teléfono abriría el teclado encima de lo que se vino a mirar.
-  setTimeout(() => ($('#md').querySelector('input:not([type=file]):not([type=hidden]):not([data-lq]),select,textarea') || $('#md')).focus(), 30);
+  setTimeout(() => ($('#md').querySelector('input:not([type=hidden]):not([data-lq]):not([aria-hidden=true]),select,textarea') || $('#md')).focus(), 30);   // un adjunto también: se ve como botón «Elegir…» (web/controles.js)
 }
 function closeM() {
   const abierto = !!S.modal; S.modal = null; $('#ov').classList.remove('on'); $('#md').innerHTML = '';
@@ -1109,7 +1106,8 @@ V.config = () => {
     pinta: fs => tbl(['Tipo', 'Nombre', 'Marcas', ''], fs.map(x => ({ cells: [TIPOS[x.tipo], esc(x.nombre) + (x.activo ? '' : ' ' + tag('Inactiva', 't-gr')), [x.entrega && tag('Entrega con destinatario', 't-pe'), x.posible_renta && tag('Posible renta', 't-pe')].filter(Boolean).join(' '), `<button class="lnk" data-a="m" data-id="categoria:${x.id}">Editar</button>`] }))) })}</div>
   ${has('tesorero') ? `<div class="card" style="margin-top:16px"><h3 style="margin-top:0">Carga inicial</h3>${c.historia_cerrada ? '<p>La carga histórica está cerrada.</p>' : `${intro('Lo que había antes del inicio del registro oficial se carga una sola vez.', ['Primero, el saldo de apertura de cada fondo, con fecha anterior a su historia.', 'Después, la historia de la planilla de auditoría. Queda marcada como importada y no se edita.', 'La cierra, desde Por aprobar, un aprobador distinto de quien la cargó.'])}
    <div class="row"><button class="sec" data-a="m" data-id="apertura">Cargar saldo de apertura</button><button class="sec" data-a="m" data-id="historia">Importar historia (CSV o Excel)</button>${has('aprobador') ? '<button class="warn" data-a="cerrar-historia">Cerrar carga histórica</button>' : ''}</div>`}
-   <p class="small">${S.movs.filter(m => m.origen === 'apertura').length} saldos de apertura · ${S.movs.filter(m => m.origen === 'importado').length} movimientos importados</p></div>` : ''}`;
+   <p class="small">${S.movs.filter(m => m.origen === 'apertura').length} saldos de apertura · ${S.movs.filter(m => m.origen === 'importado').length} movimientos importados</p>
+   ${S.movs.some(m => m.origen === 'importado' && m.folio_original) ? `<div class="row"><button class="sec" data-a="m" data-id="comprobantes">${ico('adjuntar')}<span>Subir comprobantes de la carga</span></button></div>` : ''}</div>` : ''}`;
 };
 
 /* ----- balance anual (estatuto: art. 26 f y art. 30) ----- */
@@ -1456,6 +1454,58 @@ MODALS['historia'] = (_, m) => {
   ${tbl(['Fondo', 'Filas nuevas', 'Desde', 'Hasta', 'Ingresos', 'Egresos', 'Neto'], (r.fondos || []).map(f => ({ cells: [esc(f.fondo), String(f.filas), fdate(f.desde), fdate(f.hasta), clp(f.ingresos), clp(f.egresos), sclp(f.neto)] })), 'No hay filas nuevas.')}
   ${!err && r.nuevas ? `<p class="small mut">Compara estos totales con la planilla antes de importar. Después no se pueden corregir sino con un ajuste.</p><div class="row"><button data-a="historia-importar">Importar ${r.nuevas} movimientos</button><button class="sec" data-a="historia-otro">Elegir otro archivo</button></div>` : `<div class="row"><button class="sec" data-a="historia-otro">Elegir otro archivo</button></div>`}`;
 };
+/* ----- comprobantes de la carga inicial: una carpeta entera, unida a sus movimientos (web/comprobantes.js) ----- */
+const estadoComp = r => !r.folios.length ? 'no' : r.aviso ? 'rev' : 'ok';
+const kb = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+MODALS['comprobantes'] = (_, m) => {
+  m.form = true;
+  if (m.subiendo) {
+    const s = m.subiendo, fin = s.fin;
+    return `<h2>${fin ? 'Comprobantes subidos' : 'Subiendo comprobantes'}</h2>
+    <progress id="cp-pr" max="${s.total}" value="${s.hechos}" aria-labelledby="cp-av"></progress><p id="cp-av" role="status">${avanceComp(s)}</p>
+    ${fin && s.fallas.length ? `<div class="note"><b>${s.fallas.length} no se pudieron subir.</b> Puede ser la señal: vuelve a intentarlo.${tbl(['Archivo', 'Movimiento', 'Motivo'], s.fallas.slice(0, 50).map(x => ({ cells: [esc(x.it.fila.nombre), esc(x.it.folio), esc(x.error)] })))}</div>` : ''}
+    <div class="row">${fin ? `${s.fallas.length ? `<button data-a="comp-reintentar">Volver a intentar los ${s.fallas.length}</button>` : ''}<button class="${s.fallas.length ? 'sec' : ''}" data-a="close">Listo</button>` : '<button class="sec" data-a="comp-detener">Detener</button>'}</div>
+    ${fin ? '' : '<p class="small mut">No cierres esta ventana hasta que termine. Si la cierras, lo que falta no se sube; puedes volver a elegir la carpeta y se salta lo que ya está.</p>'}`;
+  }
+  if (!m.filas) return `<h2>Comprobantes de la carga inicial</h2>${intro('Une cada archivo de la carpeta de la tesorería anterior con su movimiento de la carga y lo sube como su comprobante.',
+    ['Hazlo en un computador: elige la carpeta completa que entregó la tesorería anterior.', 'Primero ves qué archivo va con qué movimiento. No se sube nada hasta que confirmes.', 'Las fotos se achican antes de subir, sin dejar de leerse. Los PDF van tal cual.'])}
+    <form data-f="comprobantes"><label for="cp-car">Carpeta de la tesorería anterior</label><input id="cp-car" type="file" name="carpeta" webkitdirectory multiple required><button style="margin-top:10px">Revisar carpeta</button></form>`;
+  const f = m.filas, cuenta = k => f.filter(r => estadoComp(r) === k).length, movs = new Set(f.flatMap(r => r.folios)).size, p = m.plan;
+  const glosa = fo => { const x = S.movs.find(y => y.id === m.folios.get(fo)?.id); return x ? `${fdate(x.fecha)} · ${x.glosa} · ${clp(x.monto)}` : ''; };
+  const ESTADOS = { ok: 'Calza', rev: 'Para revisar', no: 'No calza' }, TAGS = { ok: 't-ok', rev: 't-pe', no: 't-gr' };
+  return `<h2>Comprobantes de la carga: revisión</h2><p><b>${esc(m.carpeta || 'Carpeta')}</b>: ${f.length} archivos.</p>
+  <ul class="small"><li><b>${cuenta('ok') + cuenta('rev')} calzan</b> con ${movs} movimientos de la carga${cuenta('rev') ? `; ${cuenta('rev')} conviene revisarlos (dice por qué)` : ''}.</li>
+  <li>Se suben <b>${p.subir.length}</b>${p.repetidos.length ? `. ${p.repetidos.length} ya estaban adjuntos a su movimiento y se saltan` : ''}. Una foto de talonario con varios recibos se adjunta a cada uno.</li>
+  ${cuenta('no') ? `<li><b>${cuenta('no')} no calzan</b> con ningún movimiento y no se suben. Si alguno sirve, adjúntalo a mano desde su movimiento.</li>` : ''}</ul>
+  ${lista('comprobantes', f, { que: 'archivos', siempre: true, buscar: 'Archivo o folio', texto: r => [r.ruta, r.folios.join(' '), r.motivo, r.aviso].join(' '),
+    filtros: [fSel('estado', 'Estado', ESTADOS, (r, v) => estadoComp(r) === v)],
+    pinta: fs => tbl(['Archivo', 'Movimiento de la carga', 'Estado'], fs.map(r => ({ cells: [`<span class="rompe">${esc(r.ruta.split('/').slice(1).join(' / ') || r.nombre)}</span><div class="small mut">${kb(r.bytes)}</div>`,
+      r.folios.map(fo => `<b>${esc(fo)}</b><div class="small mut">${esc(glosa(fo))}</div>`).join('') || '—',
+      tag(ESTADOS[estadoComp(r)], TAGS[estadoComp(r)]) + (r.motivo || r.aviso ? `<div class="small">${esc(r.motivo || r.aviso)}</div>` : '')] }))) })}
+  <div class="row">${p.subir.length ? `<button data-a="comp-subir">${ico('adjuntar')}Subir ${p.subir.length} ${p.subir.length === 1 ? 'archivo' : 'archivos'}</button>` : '<p>No hay nada nuevo para subir.</p>'}<button class="sec" data-a="comp-otra">Elegir otra carpeta</button></div>`;
+};
+function avanceComp(s) {
+  if (s.fin) return `${s.subidos === s.total ? 'Listo: se ' + (s.subidos === 1 ? 'subió 1 comprobante.' : `subieron los ${s.subidos} comprobantes.`) : `Se subieron ${s.subidos} de ${s.total}.`}${s.detenido ? ' Se detuvo antes de terminar.' : ''}`;
+  return `Subiendo ${Math.min(s.hechos + 1, s.total)} de ${s.total}…`;
+}
+function pintarAvanceComp(s) { const pr = $('#cp-pr'), av = $('#cp-av'); if (pr) pr.value = s.hechos; if (av && (s.hechos % 10 === 0 || s.hechos === s.total)) av.textContent = avanceComp(s); }
+async function subirComprobantes(lista) {
+  const m = S.modal, s = m.subiendo = { total: lista.length, hechos: 0, subidos: 0, fallas: [], fin: false, detenido: false };
+  renderModal(true); $('#md [data-a="comp-detener"]')?.focus();
+  let i = 0;
+  const trabajar = async () => {
+    while (i < lista.length && !s.detenido && S.modal === m) {
+      const it = lista[i++];
+      try { await subirArchivo(it.fila.file, 'movimiento', it.movimiento, { tipo_doc: it.folio.startsWith('TPL-') ? 'recibo' : 'otro' }); s.subidos++; }
+      catch (e) { s.fallas.push({ it, error: errMsg(e) }); }
+      s.hechos++; pintarAvanceComp(s);
+    }
+  };
+  await Promise.all([trabajar(), trabajar(), trabajar()]);   // tres a la vez: más rápido, sin ahogar una conexión lenta
+  if (i < lista.length) s.detenido = true;
+  s.fin = true; m.sucio = false; Object.assign(S, await CARGAS.adj());
+  if (S.modal === m) { renderModal(true); $('#md [data-a="close"]:not(.x), #md [data-a="comp-reintentar"]')?.focus(); }
+}
 MODALS['rechazados'] = () => {
   const l = rechazados(); if (!l.length) return null;
   const det = a => [a.p_fecha && fdate(a.p_fecha), a.p_reunion, a.p_persona && pname(a.p_persona), a.p_monto != null && clp(a.p_monto), a.p_efectivo != null && 'efectivo ' + clp(a.p_efectivo), a.p_transferencias ? 'transferencias ' + clp(a.p_transferencias) : ''].filter(Boolean).map(esc).join(' · ');
@@ -1521,6 +1571,11 @@ function rehacerModal(cambios) {
 
 /* =========================== acciones =========================== */
 const A = {};
+// comprobantes de la carga inicial (la pantalla está junto a MODALS['comprobantes'])
+A['comp-subir'] = () => subirComprobantes(S.modal.plan.subir);
+A['comp-reintentar'] = () => subirComprobantes(S.modal.subiendo.fallas.map(x => x.it));
+A['comp-detener'] = () => { if (S.modal?.subiendo) { S.modal.subiendo.detenido = true; $('#cp-av').textContent = 'Deteniendo: termina lo que se está subiendo…'; } };
+A['comp-otra'] = () => { Object.assign(S.modal, { filas: null, plan: null, subiendo: null }); delete S.pg.comprobantes; renderModal(true); };
 A['usar-url'] = () => { const i = $('form[data-f=config] input[name=url]'); if (!i) return; i.value = urlBase(); i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); toast('Dirección puesta. Falta «Guardar configuración».'); };
 A.close = pedirCierre;
 A['toast-x'] = cerrarToast;
@@ -1791,6 +1846,22 @@ F.historia = async f => {
     Object.assign(S.modal, { rev, filas, archivo: file.name }); renderModal(true);
   } catch (e) { toast(errMsg(e), true); }
 };
+F.comprobantes = async f => {
+  try {
+    const todos = [...(f.querySelector('input[type=file]').files || [])];
+    if (!todos.length) throw new Aviso('Elige la carpeta de la tesorería anterior.');
+    const folios = new Map(S.movs.filter(x => x.folio_original && x.origen === 'importado' && x.estado !== 'anulado').map(x => [x.folio_original, { id: x.id, fecha: x.fecha }]));
+    if (!folios.size) throw new Aviso('Primero hay que importar la historia: los comprobantes se unen con sus movimientos.');
+    const ix = todos.find(x => /indice.*\.csv$/i.test(x.name)), indice = ix ? leerIndiceTalonarios(await ix.text()) : {};
+    const filas = unirComprobantes(todos.map(x => ({ ruta: x.webkitRelativePath || x.name, nombre: x.name, bytes: x.size })), folios, indice)
+      .map((r, i) => ({ ...r, file: todos[i] })).filter(r => !r.oculto && !r.indice);
+    const plan = planDeSubida(filas, folios, (id, nombre) => S.adj.some(a => a.entidad === 'movimiento' && a.entidad_id === id && a.nombre === nombre));
+    delete S.pg.comprobantes;
+    // elegir una carpeta no es escribir: cerrar la revisión no pide confirmación
+    Object.assign(S.modal, { filas, plan, folios, carpeta: String(todos[0].webkitRelativePath || '').split('/')[0], sucio: false }); renderModal(true);
+    const t = $('#md h2'); if (t) { t.tabIndex = -1; t.focus(); }
+  } catch (e) { toast(errMsg(e), true); }
+};
 F['cerrar-historia'] = async f => { if (fv(f).c.trim().toUpperCase() !== 'CERRAR') return toast('Escribe CERRAR para confirmar.', true); const ok = await run(() => rpc('cerrar_historia', {}), 'Carga histórica cerrada.'); if (ok) closeM(); };
 F.cartola = async f => { const v = fv(f); try { const l = lineasCartola(await leerArchivo(f.querySelector('input[type=file]').files[0])); if (!l.length) throw new Error('No se encontraron líneas con fecha y monto.'); const n = await rpc('importar_cartola', { p_custodia: +v.custodia, p_lineas: l }); toast(`${n} líneas nuevas (${l.length - n} ya estaban).`); await load(); closeM(); draw(); } catch (e) { toast(errMsg(e), true); } };
 F.ignorar = async f => { const ok = await run(() => rpc('ignorar_linea', { p_linea: f.dataset.id, p_nota: fv(f).nota }), 'Línea ignorada.'); if (ok) closeM(); };
@@ -1850,7 +1921,7 @@ addEventListener('afterprint', () => { imprimiendo = false; if (S.loaded && S.se
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.flt && t.tagName === 'SELECT') { S.f[t.dataset.flt] = t.value; draw(); }
-  if (t.dataset.lf) { const i = t.dataset.lf.lastIndexOf(':'), k = t.dataset.lf.slice(0, i), e2 = S.pg[k]; if (e2) { e2.f[t.dataset.lf.slice(i + 1)] = t.value; e2.p = 0; if (k === 'bitacora') cargarBitacora(); else draw(); } }
+  if (t.dataset.lf) { const i = t.dataset.lf.lastIndexOf(':'), k = t.dataset.lf.slice(0, i), e2 = S.pg[k]; if (e2) { e2.f[t.dataset.lf.slice(i + 1)] = t.value; e2.p = 0; if (k === 'bitacora') cargarBitacora(); else if ($('#md').contains(t)) repintarLista(k); else draw(); } }
   if (t.dataset.saldof) { S.saldoF = t.value || hoy(); draw(); }
   if (t.dataset.cierrep && t.value) { S.cierreP = t.value; draw(); }
   if (t.dataset.balanio && t.value) { S.balAnio = +t.value; draw(); }

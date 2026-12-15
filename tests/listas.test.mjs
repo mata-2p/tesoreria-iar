@@ -109,7 +109,7 @@ test('un mes de Chile va de medianoche a medianoche de Santiago, también con el
 // «node --check archivo.js» da por bueno un módulo roto: lo lee como programa clásico, ve un «import» y no sigue.
 // Aquí cada archivo de la app se revisa como lo que es, un módulo.
 test('cada archivo de la app es un módulo que el navegador puede leer', () => {
-  for (const f of ['app.js', 'validar.js', 'guia.js', 'recorrido.js', 'iconos.js', 'listas.js', 'controles.js']) {
+  for (const f of ['app.js', 'validar.js', 'guia.js', 'recorrido.js', 'iconos.js', 'listas.js', 'controles.js', 'comprobantes.js']) {
     const r = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: fs.readFileSync(WEB + f), encoding: 'utf8' });
     assert.equal(r.status, 0, `${f} no se puede leer como módulo:\n${r.stderr.split('\n').slice(0, 6).join('\n')}`);
   }

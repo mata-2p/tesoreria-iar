@@ -1,5 +1,15 @@
 # Cambios
 
+## Diciembre de 2026 · comprobantes de la carga inicial
+
+No cambia la base de datos.
+
+- **Subir comprobantes de la carga** (Configuración → Carga inicial, para tesorería). Se elige la carpeta completa de la tesorería anterior y la app une cada archivo con su movimiento importado por su folio de la carga: el mes sale de la carpeta y el número, del nombre del archivo («13) Boleta…» → `GEN-2025-06-13`); las fotos de los talonarios, del índice de fotos (`TPL-R1-0025`…); los pagos de la radio, de su mes (`RAD-2024-03-P`).
+- **Primero se revisa, después se sube.** La revisión dice cuántos archivos calzan, cuántos no y por qué (Word, Excel o comprimido, sin número, fuera de una carpeta de mes), con buscador y filtro. Una foto de talonario con varios recibos se adjunta a cada uno; lo que ya estaba adjunto se salta.
+- **Subida con avance**, de a tres archivos a la vez, con «Detener» y «Volver a intentar» solo lo que falló.
+- **Fotos más livianas en toda la app:** desde 250 KB, el lado mayor queda en 2.000 px y se guardan en WebP (o JPEG si el navegador no escribe WebP), solo si pesan menos. Una boleta de 1 MB queda en unos 200 KB y se sigue leyendo. Los PDF van tal cual.
+- El botón de adjuntar dice «Elegir carpeta» cuando se elige una carpeta.
+
 ## Diciembre de 2026 · fechas en español, listas con buscador y horas de Chile
 
 La base cambia: versión `20261216`. La app publicada sigue funcionando con la base anterior y con la nueva.
