@@ -28,6 +28,8 @@
   Cache-Control: no-cache
 /listas.js
   Cache-Control: no-cache
+/controles.js
+  Cache-Control: no-cache
 /styles.css
   Cache-Control: no-cache
 /sw.js

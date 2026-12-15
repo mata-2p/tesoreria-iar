@@ -9,7 +9,8 @@ import { Aviso, celdaCsv, errorEnEspanol, esErrorDeRed, mensajeDeCampo, montoLee
 import { ORDEN_ROLES, ROLES_GUIA, GLOSARIO, GUIA_VISTA, RECORRIDO_INICIO, VISTA_PARA, VISTA_BOTON, proceso, rolesDeGuia, procesosDe, puedeHacer } from './guia.js';
 import { iniciarRecorrido, cerrarRecorrido, recorridoActivo } from './recorrido.js';
 import { ico } from './iconos.js';
-import { coincide, porPagina, cabenEnUna, pagina, paginaDe, filtrar, mesesDe, mesesEntre, rangoMes } from './listas.js';
+import { iniciarControles } from './controles.js';
+import { coincide, porPagina, cabenEnUna, pagina, paginaDe, filtrar, mesesDe, mesesEntre, rangoMes, horaChile } from './listas.js';
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CFG;
 // Opcionales en config.js: minutos sin uso antes de cerrar la sesión y dirección del sitio de la iglesia (enlace «Sitio de la iglesia»).
 const INACTIVIDAD_MIN = Number(CFG.INACTIVIDAD_MIN) > 0 ? Number(CFG.INACTIVIDAD_MIN) : 30;
@@ -456,7 +457,7 @@ function errorDeCampo(el, msg) {
   const id = el.id + '-err', desc = new Set((el.getAttribute('aria-describedby') || '').split(' ').filter(Boolean)); let p = document.getElementById(id);
   if (!msg) { el.removeAttribute('aria-invalid'); p?.remove(); desc.delete(id); }
   else {
-    if (!p) { p = document.createElement('p'); p.id = id; p.className = 'err-campo'; const sig = el.nextElementSibling; const ancla = el.closest('.tel') || (sig?.classList.contains('palabras') || sig?.tagName === 'DATALIST' ? sig : ['checkbox', 'radio'].includes(el.type) ? (el.closest('.seg') || el.closest('label') || el) : el); ancla.insertAdjacentElement('afterend', p); }
+    if (!p) { p = document.createElement('p'); p.id = id; p.className = 'err-campo'; const sig = el.nextElementSibling; const ancla = el.closest('.tel') || el.closest('.ctl') || (sig?.classList.contains('palabras') || sig?.tagName === 'DATALIST' ? sig : ['checkbox', 'radio'].includes(el.type) ? (el.closest('.seg') || el.closest('label') || el) : el); ancla.insertAdjacentElement('afterend', p); }
     p.textContent = msg; el.setAttribute('aria-invalid', 'true'); desc.add(id);
   }
   desc.size ? el.setAttribute('aria-describedby', [...desc].join(' ')) : el.removeAttribute('aria-describedby');
@@ -491,7 +492,7 @@ function validarFormulario(f) {
 function etiquetar(root, pre) {
   let n = 0;
   for (const l of root.querySelectorAll('label:not([for])')) {
-    let c = l.nextElementSibling; if (c && /^(DIV|SPAN)$/.test(c.tagName)) { const cs = c.querySelectorAll('input:not([type=hidden]),select,textarea'); c = cs.length === 1 ? cs[0] : null; }
+    let c = l.nextElementSibling; if (c && /^(DIV|SPAN)$/.test(c.tagName)) { const cs = c.querySelectorAll('input:not([type=hidden]):not([aria-hidden=true]),select:not([aria-hidden=true]),textarea'); c = cs.length === 1 ? cs[0] : null; }
     if (!c || !/^(INPUT|SELECT|TEXTAREA)$/.test(c.tagName) || c.type === 'hidden') continue;
     if (!c.id) c.id = pre + (++n); l.htmlFor = c.id;
   }
@@ -609,6 +610,7 @@ function draw() {
   const rz = rechazados().length;
   $('#net').innerHTML = avisos() + (rz ? `<div class="netbar err">${rz} registro(s) guardado(s) sin señal fueron rechazados al enviarlos y no quedaron en la tesorería. <button class="lnk" data-a="m" data-id="rechazados">Ver y resolver</button></div>` : '') + (S.offline || q ? `<div class="netbar">${S.offline ? 'Sin conexión. ' : ''}${q ? `${q} registro(s) guardado(s) en este teléfono, se enviarán al volver la señal. <button class="lnk" data-a="sync">Enviar ahora</button>` : 'Puedes registrar ofrendas y recibos; se enviarán después.'}</div>` : '');
   document.body.classList.toggle('fuera', !logged || !!S.pub);
+  document.body.classList.toggle('entrada', !logged && !S.pub);   // la pantalla de entrada muestra solo el formulario, sin la barra de arriba
   if (S.pub) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(publicaView()); return; }
   if (!logged || S.recovery) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; if (!$('#view form[data-f=auth]') || S.authPintado !== (S.recovery ? 'r' : S.authMode || 'in') + (S.avisoSalida || '')) { pintar(authView()); S.authPintado = (S.recovery ? 'r' : S.authMode || 'in') + (S.avisoSalida || ''); } return; }
   S.authPintado = null;
@@ -623,7 +625,7 @@ function draw() {
   for (const n of [$('#nav'), $('#sub')]) { const on = n.querySelector('.on'); if (on && n.scrollWidth > n.clientWidth) n.scrollLeft = Math.max(0, on.offsetLeft - (n.clientWidth - on.offsetWidth) / 2); }
   const a = document.activeElement, aid = a?.id, ss = a?.selectionStart;
   pintar(acompana(v) + V[v]());
-  if (aid && !$('#md').contains(a)) { const n = document.getElementById(aid); if (n && n !== a) { n.focus(); try { if (ss != null) n.setSelectionRange(ss, ss); } catch { } } }
+  if (aid && !$('#md').contains(a)) { const n = document.getElementById(aid) || document.getElementById(aid.replace(/-[bt]$/, '')); if (n && n !== a) { n.focus(); try { if (ss != null) n.setSelectionRange(ss, ss); } catch { } } }
   if (S.modal) renderModal();
   if (V[v].after) V[v].after();
 }
@@ -924,6 +926,8 @@ const VISIBLE = { tesoreria: ['Solo tesorería', 't-gr'], miembros: ['La ven los
 const horaCL = t => new Date(t).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const vivoTxt = (al, err) => err || S.offline || !navigator.onLine ? 'Sin conexión: se muestra lo último que se recibió.' : al ? `<span class="punto" aria-hidden="true"></span>Se actualiza solo. Última revisión: <time datetime="${esc(al)}">${horaCL(al)}</time>` : '';
 const metasBarra = (elegir, al, err) => `<div class="row sp metas-b">${elegir ? `<fieldset class="ver"><legend>Ver el avance en</legend><div class="segc">${[['pct', 'Porcentaje'], ['monto', 'Monto']].map(([k, n]) => `<label><input type="radio" name="mver" id="mv-${k}" value="${k}" data-metasver="1" ${metasVer === k ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></fieldset>` : '<span></span>'}<p class="vivo small mut" id="metas-vivo">${vivoTxt(al, err)}</p></div>`;
+// La dirección donde se abre la app, sin lo que va después de #: base de los enlaces que se comparten (recibos y metas).
+const urlBase = () => (location.origin + location.pathname).replace(/#.*$/, '').replace(/\/?$/, '/');
 const urlAvance = () => (S.cfg.url_publica || (location.origin + location.pathname)).replace(/#.*$/, '').replace(/\/?$/, '/') + '#avance';
 // Una meta. Quien no es de tesorería recibe solo lo que tesorería publicó: si la meta es «solo porcentaje», no llegan montos (x.total no existe).
 function metaCard(x, { tes = false } = {}) {
@@ -1021,7 +1025,7 @@ V.revision = () => {
   ${intro('La comisión revisora puede leer todo durante el año y dejar aquí sus observaciones.', ['Cada observación queda con su estado, su responsable y su historial. Nada se borra.', 'La exportación trae todos los registros en un Excel, para rehacer los saldos por cuenta propia.'])}
   <div id="integ"></div>
   ${lista('observaciones', ob, { que: 'observaciones', buscar: 'Texto, referencia o responsable', filtros: [fEstado()], texto: o => [o.texto, o.entidad, o.referencia, o.responsable_id ? pname(o.responsable_id) : '', o.prioridad].join(' '),
-    pinta: fs => tbl(['Fecha', 'Sobre', 'Observación', 'Prioridad', 'Responsable', 'Estado', 'Respuestas'], fs.map(o => ({ attrs: `class="clk" data-a="m" data-id="obs:${esc(o.id)}"`, cells: [fdate(o.created_at), esc(o.entidad) + (o.referencia ? ' ' + esc(o.referencia) : ''), `<span class="corta">${esc(o.texto)}</span>`, esc(o.prioridad), esc(o.responsable_id ? pname(o.responsable_id) : ''), est(o.estado), S.resp.filter(r => r.observacion_id === o.id).length] })), 'No hay observaciones.') })}`;
+    pinta: fs => tbl(['Fecha', 'Sobre', 'Observación', 'Prioridad', 'Responsable', 'Estado', 'Respuestas'], fs.map(o => ({ attrs: `class="clk" data-a="m" data-id="obs:${esc(o.id)}"`, cells: [fdate(horaChile(o.created_at)), esc(o.entidad) + (o.referencia ? ' ' + esc(o.referencia) : ''), `<span class="corta">${esc(o.texto)}</span>`, esc(o.prioridad), esc(o.responsable_id ? pname(o.responsable_id) : ''), est(o.estado), S.resp.filter(r => r.observacion_id === o.id).length] })), 'No hay observaciones.') })}`;
 };
 
 /* ----- cartola ----- */
@@ -1090,7 +1094,8 @@ V.config = () => {
   return `<h2>Configuración</h2>
   ${has('admin') ? `<div class="card"><h3 style="margin-top:0">Datos generales</h3><form data-f="config"><div class="f2"><div><label>Nombre de la iglesia</label><input name="iglesia" value="${esc(c.iglesia)}" required></div><div><label>RUT de la iglesia</label><input name="rut" value="${esc(c.rut || '')}"></div>
   <div><label>Inicio del registro oficial</label><input type="date" name="fecha_inicio" value="${esc(c.fecha_inicio || '')}">${ayuda('Desde ese día todo se registra aquí. Lo anterior entra como carga inicial.')}</div>
-  <div><label>Dirección pública de la app</label><input name="url" type="url" pattern="https://.+" title="La dirección debe empezar con https://" inputmode="url" autocapitalize="none" spellcheck="false" value="${esc(c.url_publica || '')}" placeholder="https://...">${ayuda('Va en los enlaces de los recibos y de las metas públicas.')}</div></div>
+  <div style="grid-column:1/-1"><label>Dirección web de la app</label><input name="url" type="url" pattern="https://.+" title="La dirección debe empezar con https://" inputmode="url" autocapitalize="none" spellcheck="false" value="${esc(c.url_publica || '')}" placeholder="${esc(urlBase())}">${ayuda(`Es la dirección donde se abre esta app. Va en los enlaces que se comparten (el recibo que se verifica y la página pública de metas), para que abran desde cualquier teléfono. Si queda vacía, se usa ${urlBase()}`)}
+  ${(c.url_publica || '') !== urlBase() ? `<button type="button" class="lnk" data-a="usar-url">Usar la dirección de esta pantalla</button>` : ''}</div></div>
   <fieldset class="grupo"><legend>Reglas de control</legend><p class="small mut" style="margin:0">Estos valores los decide el directorio.</p>
   <div class="f2"><div><label>Egresos sin aprobación hasta</label><input name="tope" inputmode="numeric" value="${esc(c.tope_sin_aprobacion)}">${ayuda('Con 0, todo egreso lo aprueba otra persona. El tope de cada aprobador se fija en su ficha.')}</div>
   <div><label>Días para registrar sin marca de tardío</label><input name="plazo" type="number" min="0" max="90" step="1" required inputmode="numeric" value="${esc(c.plazo_registro_dias)}">${ayuda('Lo que se registre después de ese plazo queda marcado como tardío.')}</div>
@@ -1516,6 +1521,7 @@ function rehacerModal(cambios) {
 
 /* =========================== acciones =========================== */
 const A = {};
+A['usar-url'] = () => { const i = $('form[data-f=config] input[name=url]'); if (!i) return; i.value = urlBase(); i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); toast('Dirección puesta. Falta «Guardar configuración».'); };
 A.close = pedirCierre;
 A['toast-x'] = cerrarToast;
 A.seguir = () => marcar();
@@ -1623,12 +1629,17 @@ A.exportar = async () => {
     await cargarXLSX();
     const tablas = ['v_movimientos', 'v_asientos', 'conteos', 'recibos', 'compromisos', 'personas', 'acuerdos', 'obligaciones', 'v_cuotas', 'anulaciones', 'arqueos', 'cierres', 'observaciones', 'observacion_respuestas', 'adjuntos', 'cartola_lineas', 'fondos', 'custodias', 'categorias', 'config'];
     const wb = XLSX.utils.book_new();
+    // Las horas van en hora de Chile, como en la app: un culto de las 13:00 no aparece a las 16:00 (hora UTC).
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Exportación de la tesorería'], [`Generada el ${fts(new Date().toISOString())} (hora de Chile).`],
+      ['Todas las horas (columnas que terminan en _at, la hora de la bitácora y otras) están en hora de Chile continental: −03 en verano, −04 en invierno.'],
+      ['Las fechas sin hora (fecha del hecho, vencimientos) son días de calendario y no cambian.'],
+      ['En la hoja bitacora, la columna ts_utc guarda la hora original en UTC: es la que usa el sello encadenado (hash).']]), 'Léeme');
     for (const t of tablas) {
       let rows; try { rows = await all(t, t === 'config' ? 'id' : t === 'v_asientos' ? 'folio' : t === 'cierres' ? 'periodo' : t.startsWith('v_cuotas') ? 'vencimiento' : 'id'); } catch { rows = []; }
-      const plano = rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v && typeof v === 'object' ? JSON.stringify(v) : v])));
+      const plano = rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v && typeof v === 'object' ? JSON.stringify(v) : horaChile(v)])));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(plano.length ? plano : [{ sin_datos: '' }]), t.replace(/^v_/, '').slice(0, 31));
     }
-    if (has('admin', 'tesorero', 'aprobador', 'revisor')) { const bit = await all('bitacora'); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(bit.map(b => ({ ...b, datos: JSON.stringify(b.datos) }))), 'bitacora'); }
+    if (has('admin', 'tesorero', 'aprobador', 'revisor')) { const bit = await all('bitacora'); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(bit.map(b => ({ ...Object.fromEntries(Object.entries(b).map(([k, v]) => [k, horaChile(v)])), ts_utc: b.ts ? new Date(b.ts).toISOString() : b.ts, datos: JSON.stringify(b.datos) }))), 'bitacora'); }
     XLSX.writeFile(wb, `tesoreria-exportacion-${hoy()}.xlsx`);
     toast('Exportación descargada.');
   } catch (e) { toast(errMsg(e), true); }
@@ -1642,7 +1653,7 @@ A['exportar-adj'] = async () => {
       const parte = lista.slice(i, i + 50), { data } = await sb.storage.from('respaldos').createSignedUrls(parte.map(a => a.path), 600);
       for (const [j, d] of (data || []).entries()) { if (!d?.signedUrl) continue; const r = await fetch(d.signedUrl); files[parte[j].path] = new Uint8Array(await r.arrayBuffer()); }
     }
-    files['indice.csv'] = new TextEncoder().encode('path;entidad;entidad_id;tipo_doc;numero;emisor;fecha_doc;sha256;subido_at\n' + lista.map(a => [a.path, a.entidad, a.entidad_id, a.tipo_doc, a.numero, a.emisor, a.fecha_doc, a.sha256, a.subido_at].map(celdaCsv).join(';')).join('\n'));
+    files['indice.csv'] = new TextEncoder().encode('path;entidad;entidad_id;tipo_doc;numero;emisor;fecha_doc;sha256;subido_at_hora_chile\n' + lista.map(a => [a.path, a.entidad, a.entidad_id, a.tipo_doc, a.numero, a.emisor, a.fecha_doc, a.sha256, horaChile(a.subido_at)].map(celdaCsv).join(';')).join('\n'));
     bajar(zipSync(files), `tesoreria-adjuntos-${hoy()}.zip`, 'application/zip');
   } catch (e) { toast(errMsg(e), true); }
 };
@@ -1850,7 +1861,7 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (S.modal) pedirCierre(); else cerrarToast(); return; }
   if (e.key !== 'Tab' || !S.modal) return;   // D14: el tabulador da la vuelta dentro del diálogo
-  const f = [...$('#md').querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])')].filter(x => x.getClientRects().length);
+  const f = [...$('#md').querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])')].filter(x => x.getClientRects().length && x.tabIndex >= 0 && !x.closest('[aria-hidden=true]'));
   if (!f.length) { e.preventDefault(); return; }
   const i = f.indexOf(document.activeElement);
   if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
@@ -1926,4 +1937,5 @@ sb.auth.onAuthStateChange((ev, session) => {
 });
 const rp = rutaPublica(); if (rp) cargarPublica(rp);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+iniciarControles({ ico, hoy: hoyCL });   // fechas en español y listas con buscador (web/controles.js)
 draw();

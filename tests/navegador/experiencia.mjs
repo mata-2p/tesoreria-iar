@@ -99,7 +99,7 @@ for (const rol of [...ROLES, RECIEN]) {
   for (const v of vistas) {
     await page.goto('http://tesoreria.local/#' + v); await page.waitForTimeout(250);
     if (!(await txt('#view h1'))) flojas.push(v + ': sin título');
-    const m = await page.evaluate(() => ({ solos: [...document.querySelectorAll('a,button')].filter(e => e.querySelector('.ico') && !e.textContent.trim()).length,
+    const m = await page.evaluate(() => ({ solos: [...document.querySelectorAll('a,button')].filter(e => e.querySelector('.ico') && !e.textContent.trim() && !e.matches('.ctl-abrir')).length,   // el calendario dentro de un campo de fecha es parte del campo: tiene nombre, no palabra
       sinIcono: [...document.querySelectorAll('#nav a, #sub a')].filter(a => !a.querySelector('.ico')).map(a => a.textContent.trim()),
       raro: (document.querySelector('#view').innerText.match(/undefined|NaN|Invalid Date|\[object Object\]/) || [])[0] || '', texto: document.querySelector('#view').innerText.trim().length,
       ancho: document.documentElement.scrollWidth - document.documentElement.clientWidth }));

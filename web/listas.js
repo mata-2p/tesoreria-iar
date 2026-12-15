@@ -66,3 +66,9 @@ export function rangoMes(mes) {
   const [a, m] = mes.split('-').map(Number), sig = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`;
   return [medianocheChile(`${mes}-01`).toISOString(), medianocheChile(`${sig}-01`).toISOString()];
 }
+
+// Una hora guardada por la base (instante con zona, como «2026-12-15T16:00:00+00:00») escrita en hora de Chile:
+// «2026-12-15 13:00:00». Así se lee en una exportación o en un informe, igual que en la app. Lo que no es un instante queda igual.
+const INSTANTE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$/;
+export const esInstante = v => typeof v === 'string' && INSTANTE.test(v);
+export const horaChile = v => { if (!esInstante(v)) return v; const t = new Date(v.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00')); return isNaN(t) ? v : enChile(t); };
