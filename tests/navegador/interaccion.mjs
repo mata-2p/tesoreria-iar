@@ -128,6 +128,33 @@ async function abrir(sesion, extra = '', antes = '') {
   ok((await pub.page.textContent('#view h1')).startsWith('Metas') && (await pub.page.textContent('article.meta h2, article.meta h3')) === 'Reparar el techo del templo' && !(await pub.page.$('form[data-f=auth]')) && !(await pub.page.$('article.meta details')), 'la página pública muestra las metas públicas sin pedir usuario y sin el detalle interno');
   ok(!pub.errores.length, 'sin errores de JavaScript en la página pública ' + pub.errores.join('|')); await pub.ctx.close();
 }
+{ // guía y ayuda: primera visita, teclado, foco y memoria de la bienvenida
+  const { ctx, page, errores } = await abrir(true);
+  const txt = s => page.$eval(s, e => e.textContent.replace(/\s+/g, ' ').trim()).catch(() => null);
+  ok((await txt('.bienvenida'))?.includes('en la tesorería') && await page.isVisible('#ayuda') && await page.isVisible('.toca'), 'primera visita: Inicio presenta el rol, lo que toca ahora y el botón Ayuda');
+  await page.focus('#ayuda'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  ok(await page.isVisible('#md') && (await txt('#md h2'))?.startsWith('Ayuda · ') && await page.evaluate(() => document.querySelector('#md').contains(document.activeElement) || document.activeElement.id === 'md'), 'Ayuda se abre con Enter y el foco entra al diálogo');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+  ok(!(await page.isVisible('#md')) && await page.evaluate(() => document.activeElement.id) === 'ayuda', 'Escape cierra la ayuda y el foco vuelve al botón Ayuda');
+  await page.click('.bienvenida [data-a="guia"]'); await page.waitForTimeout(250);
+  ok((await page.$$('#md ol.pasos-n li')).length >= 3 && (await txt('#md'))?.includes('Por qué importa'), 'desde la bienvenida se abren los pasos de la primera tarea, con su porqué');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  await page.click('.bienvenida [data-a="ir"][data-id="guia"]'); await page.waitForTimeout(300);
+  const abiertas = () => page.$$eval('details.proc', l => l.filter(d => d.open).length);
+  ok((await txt('#view h1')) === 'Guía' && await abiertas() === 1, '«Ver mi guía» lleva a la guía, con la primera tarea abierta');
+  await page.locator('details.proc').nth(1).locator('summary').focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
+  ok(await abiertas() === 2, 'una tarea se abre con el teclado');
+  await page.click('.chipr[data-id="revisor"]'); await page.waitForTimeout(200);   // el usuario de prueba es administrador, tesorero y contador
+  ok(await page.evaluate(() => document.activeElement?.dataset?.id) === 'revisor' && (await txt('#rol-t'))?.includes('no es tu rol') && (await txt('#proc-revisar summary'))?.includes('Lo hace: Comisión revisora') && !(await page.$('#proc-revisar [data-a]')), 'se puede mirar otro rol: el foco sigue en él y no se ofrece hacer lo que no corresponde');
+  const bajos = await page.$$eval('.chipr, details.proc > summary, #view button', l => l.filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height < 44; }).map(e => e.textContent.trim().slice(0, 30)));
+  ok(!bajos.length, 'en la guía, todo lo que se toca mide al menos 44 px de alto ' + bajos.join(' | '));
+  await page.goto('http://tesoreria.local/#inicio'); await page.waitForTimeout(300);
+  await page.click('[data-a="guia-ok"]'); await page.waitForTimeout(200);
+  ok(!(await page.$('.bienvenida')) && await page.evaluate(() => document.activeElement.id) === 'view', '«Entendido» quita la bienvenida y deja el foco en el contenido');
+  await page.reload(); await page.waitForTimeout(800);
+  ok(!(await page.$('.bienvenida')) && await page.isVisible('.toca'), 'al volver a entrar, la bienvenida no reaparece y «Lo que te toca ahora» sigue');
+  ok(!errores.length, 'sin errores de JavaScript en la guía ' + errores.join('|')); await ctx.close();
+}
 { // la app nueva con una base que todavía no se actualiza: avisa qué hacer y lo demás sigue funcionando
   const falta = f => `{ code: 'PGRST202', message: 'Could not find the function public.${f} in the schema cache' }`;
   const { ctx, page, errores } = await abrir(true, '', `window.__RPC_ERROR = { version_esquema: ${falta('version_esquema')}, avance_metas: ${falta('avance_metas')}, guardar_persona: ${falta('guardar_persona')} };`);

@@ -95,6 +95,9 @@ for (const rol of ROLES) {
         await page.waitForTimeout(200);
         if (await page.$('#ov.on')) { const k = id.split(':')[0]; await medir(page, `${rol}/${v}/dialogo:${k}/${vn}`, `${rol}-${v}-dlg-${k}-${vn}.png`); await page.evaluate(() => window.__t?.closeM?.()); await page.keyboard.press('Escape'); await page.waitForTimeout(120); }
       }
+      // la ayuda de esta pantalla (botón «Ayuda» del encabezado)
+      const ay = await page.$('#ayuda:not([hidden])');
+      if (ay) { try { await ay.click({ timeout: 1500 }); await page.waitForTimeout(200); if (await page.$('#ov.on')) { await medir(page, `${rol}/${v}/dialogo:ayuda/${vn}`, `${rol}-${v}-dlg-ayuda-${vn}.png`); await page.keyboard.press('Escape'); await page.waitForTimeout(150); } } catch { } }
     }
     if (rol === ROLES[0] && vn === 'escritorio') fs.writeFileSync(path.join(OUT, 'vistas.json'), JSON.stringify(vistas));
     await ctx.close();

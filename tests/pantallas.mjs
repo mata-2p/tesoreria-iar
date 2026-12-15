@@ -4,13 +4,16 @@ import { JSDOM } from 'jsdom';
 import fs from 'fs';
 const WEB = new URL('../web/', import.meta.url).pathname;
 const html = fs.readFileSync(WEB + 'index.html', 'utf8').replace(/<script[^]*?<\/script>/g, '');
-// La app es un módulo con dos importaciones. Aquí se carga como texto: config.js se cambia por valores de prueba
-// y validar.js va dentro de una función, para que sus nombres no choquen con los de app.js.
-const val = fs.readFileSync(WEB + 'validar.js', 'utf8');
-const exportados = [...val.matchAll(/^export (?:const|function|class) (\w+)/gm)].map(m => m[1]);
+// La app es un módulo con tres importaciones. Aquí se carga como texto: config.js se cambia por valores de prueba
+// y los módulos propios van dentro de una función, para que sus nombres no choquen con los de app.js.
+// Cada módulo propio (validar.js, guia.js) va dentro de una función que devuelve lo que exporta.
+const modulo = (src, archivo) => {
+  const txt = fs.readFileSync(WEB + archivo, 'utf8'), exp = [...txt.matchAll(/^export (?:const|function|class) (\w+)/gm)].map(m => m[1]);
+  return src.replace(new RegExp(`^import \\{([^}]*)\\} from '\\.\\/${archivo.replace('.', '\\.')}';$`, 'm'), (_, n) => `const {${n}} = (() => { ${txt.replace(/^export /gm, '')}\nreturn { ${exp.join(', ')} }; })();`);
+};
 let src = fs.readFileSync(WEB + 'app.js', 'utf8')
-  .replace(/^import \* as CFG from '\.\/config\.js';$/m, "const CFG = { SUPABASE_URL: 'x', SUPABASE_ANON_KEY: 'y' };")
-  .replace(/^import \{([^}]*)\} from '\.\/validar\.js';$/m, (_, n) => `const {${n}} = (() => { ${val.replace(/^export /gm, '')}\nreturn { ${exportados.join(', ')} }; })();`);
+  .replace(/^import \* as CFG from '\.\/config\.js';$/m, "const CFG = { SUPABASE_URL: 'x', SUPABASE_ANON_KEY: 'y' };");
+src = modulo(modulo(src, 'validar.js'), 'guia.js');
 if (/^import /m.test(src)) throw new Error('app.js tiene una importación que esta prueba no sabe cargar');
 src += '\nwindow.__t = { S, draw, openM, closeM, renderModal, MODALS, V, A, F, recargar, toast };';
 const uid = 'u-yo', hoy = new Date().toISOString().slice(0, 10);
@@ -66,7 +69,7 @@ const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) proc
 // contador solo
 {
   const { t, w, errores, vistas } = await correr(['contador']);
-  check(JSON.stringify(vistas) === '["inicio","ofrendas","cuenta"]', 'D6 el contador ve tres pestañas: ' + vistas.join(', '));
+  check(JSON.stringify(vistas) === '["inicio","ofrendas","guia","cuenta"]', 'D6 el contador ve solo lo suyo y la guía: ' + vistas.join(', '));
   w.location.hash = 'inicio'; t.draw(); const tx = w.document.querySelector('#view').textContent;
   check(tx.includes('Contar ofrenda') && tx.includes('Culto jueves') && tx.includes('Confirmar mi conteo') && !tx.includes('Dónde está el dinero'), 'D6 inicio del contador: contar y confirmar, sin saldos');
   check(tx.includes('Caja') && tx.includes('Confirmar como segunda persona'), 'S9 el contador ve el arqueo por firmar sin saldo');
@@ -138,7 +141,7 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
 {
   const { t, w, errores, vistas } = await correr([]);
   w.location.hash = 'mios'; t.draw(); const tx = w.document.querySelector('#view').textContent;
-  check(vistas.join() === 'mios,cuenta' && tx.includes('$50.000') && tx.includes('$10.000 mensual') && !/Diferencia|Esperado/.test(tx), 'D9 el aportante ve lo aportado y su compromiso, sin saldo en contra');
+  check(vistas.join() === 'mios,guia,cuenta' && tx.includes('$50.000') && tx.includes('$10.000 mensual') && !/Diferencia|Esperado/.test(tx), 'D9 el aportante ve lo aportado y su compromiso, sin saldo en contra');
   check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
 }
 {
@@ -268,9 +271,75 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
 {
   const { t, w, errores, vistas } = await correr([], true);
   const d = w.document; w.location.hash = 'metas'; t.draw(); const m = d.querySelector('#view');
-  check(vistas.join() === 'mios,metas,cuenta', 'un miembro ve la pestaña Metas cuando hay metas publicadas: ' + vistas.join());
+  check(vistas.join() === 'mios,metas,guia,cuenta', 'un miembro ve la pestaña Metas cuando hay metas publicadas: ' + vistas.join());
   check(m.querySelector('.meta-n b').textContent.replace(/\s/g, ' ') === '12,5 %' && !/\$\s?\d/.test(m.querySelector('article.meta').textContent) && !m.querySelector('[data-id^="meta"]') && !m.querySelector('article.meta details'), 'un miembro ve el porcentaje, sin montos, sin detalle interno y sin botones de edición');
   check(!m.querySelector('.segc'), 'si ninguna meta publica montos, no se ofrece cambiar a monto');
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+// ----- guía: bienvenida por rol, lo que te toca, paso a paso, palabras y ayuda de cada pantalla -----
+{
+  const { t, w, errores, vistas } = await correr(['tesorero']);
+  const d = w.document, v = () => d.querySelector('#view'), txt = e => (e?.textContent || '').replace(/\s+/g, ' ').trim();
+  w.location.hash = 'inicio'; t.draw();
+  const bv = v().querySelector('.bienvenida');
+  check(bv && txt(bv).includes('Tu rol en la tesorería') && txt(bv).includes('Tesorero.') && txt(bv).includes('Recibir una ofrenda ya contada'), 'G1 la primera vez, Inicio dice cuál es tu rol y por dónde empezar');
+  const toca = v().querySelector('.toca');
+  check(toca && txt(toca).includes('Lo que te toca ahora') && txt(toca).includes('Prepara el cierre de') && toca.querySelector('[data-a="ir"][data-id="cierre"]') && toca.querySelector('[data-a="guia"][data-id="cerrar-mes"]'),
+    'G2 «Lo que te toca ahora» sale de los datos: cada línea lleva a su pantalla y ofrece el paso a paso');
+  toca.querySelector('[data-a="guia"][data-id="cerrar-mes"]').click();
+  check(t.S.modal?.k === 'ayuda' && txt(d.querySelector('#md h2')) === 'Cerrar el mes' && d.querySelectorAll('#md ol.pasos-n li').length === 4 && txt(d.querySelector('#md')).includes('Por qué importa'),
+    'G3 «¿Cómo se hace?» abre los pasos de esa tarea, con el porqué');
+  d.querySelector('#md [data-a="ir"][data-id="cierre"]').click();
+  check(!t.S.modal && w.location.hash === '#cierre', 'G4 el botón de la tarea cierra la ayuda y lleva a la pantalla');
+  w.location.hash = 'inicio'; t.draw();
+  v().querySelector('[data-a="guia-ok"]').click();
+  check(!v().querySelector('.bienvenida') && w.localStorage.getItem('tes-guia') === 'p-yo:tesorero', 'G5 «Entendido» guarda que ya se vio y la bienvenida no vuelve');
+  t.draw(); check(!v().querySelector('.bienvenida'), 'G5 la bienvenida sigue oculta al volver a dibujar');
+  t.S.personas.find(x => x.id === 'p-yo').roles = ['tesorero', 'aprobador']; t.draw();
+  check(txt(v().querySelector('.bienvenida')).includes('Tus roles en la tesorería') && txt(v().querySelector('.bienvenida')).includes('Aprobador (directorio).'), 'G6 con un rol nuevo, la bienvenida vuelve y lo explica');
+  t.S.personas.find(x => x.id === 'p-yo').roles = ['tesorero'];
+  // la pantalla Guía
+  w.location.hash = 'guia'; t.draw();
+  const chips = [...v().querySelectorAll('.chipr')];
+  check(txt(v().querySelector('h1')) === 'Guía' && chips.length === 8 && chips.filter(c => c.getAttribute('aria-pressed') === 'true').map(txt).join() === 'Tesorero', 'G7 la guía parte por el rol propio y ofrece los ocho roles');
+  const procs = [...v().querySelectorAll('details.proc')];
+  check(procs.length === 12 && procs[0].open && procs.filter(p => p.open).length === 1 && txt(procs[0].querySelector('summary')) === 'Recibir una ofrenda ya contada' && procs[0].querySelector('[data-a="ir"][data-id="ofrendas"]'),
+    'G8 las tareas del rol van en orden, con la primera abierta y su botón para hacerla');
+  check(v().querySelectorAll('dl.glos dt').length >= 25 && txt(v().querySelector('dl.glos dt')) === 'Acuerdo', 'G9 el glosario va completo y en orden alfabético');
+  v().querySelector('.chipr[data-id="contador"]').click();
+  check(txt(v().querySelector('#rol-t')).includes('(no es tu rol)') && txt(v().querySelector('details.proc summary')).includes('Lo hace: Contador de ofrenda') && !v().querySelector('details.proc [data-a="m"]') && d.activeElement?.dataset.id === 'contador',
+    'G10 se puede mirar otro rol: dice quién lo hace, no ofrece hacerlo y el foco sigue en el rol elegido');
+  // ayuda de cada pantalla
+  check(!d.querySelector('#ayuda').hidden, 'G11 el botón Ayuda está en el encabezado con la sesión abierta');
+  let sinAyuda = [];
+  for (const k of vistas) { w.location.hash = k; t.draw(); d.querySelector('#ayuda').click(); const h = d.querySelector('#md h2'); if (t.S.modal?.k !== 'ayuda' || !txt(h).startsWith('Ayuda · ') || !d.querySelector('#md details.proc, #md dl.glos')) sinAyuda.push(k); t.closeM(); }
+  check(!sinAyuda.length, 'G12 cada pantalla del tesorero tiene su ayuda' + (sinAyuda.length ? ': faltan ' + sinAyuda.join(', ') : ''));
+  w.location.hash = 'ofrendas'; t.draw(); d.querySelector('#ayuda').click();
+  const pa = [...d.querySelectorAll('#md details.proc summary')].map(txt);
+  check(pa[0] === 'Recibir una ofrenda ya contada' && pa.length === 3 && pa[1].includes('Lo hace: Contador de ofrenda') && txt(d.querySelector('#md')).includes('Palabras que verás aquí'),
+    'G13 la ayuda de Ofrendas pone primero lo que hace el tesorero y después lo que hacen otros, con las palabras de la pantalla');
+  t.closeM();
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+{
+  const { t, w, errores } = await correr(['contador']);
+  const d = w.document, v = () => d.querySelector('#view'), txt = e => (e?.textContent || '').replace(/\s+/g, ' ').trim();
+  w.location.hash = 'inicio'; t.draw();
+  check(txt(v().querySelector('.bienvenida')).includes('Contador de ofrenda.') && v().querySelector('.bienvenida [data-a="guia"][data-id="contar-ofrenda"]'), 'G14 el contador ve su bienvenida en su Inicio');
+  w.location.hash = 'guia'; t.draw();
+  v().querySelector('details.proc [data-a="m"][data-id="conteo-nuevo"]').click();
+  check(t.S.modal?.k === 'conteo-nuevo', 'G15 desde la guía, «Contar ofrenda» abre el formulario');
+  t.closeM();
+  check(!v().querySelector('details.proc [data-a="ir"][data-id="libro"]'), 'G16 la guía no ofrece ir a una pantalla que el rol no tiene');
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+{
+  const { t, w, errores } = await correr([]);
+  const d = w.document, v = () => d.querySelector('#view'), txt = e => (e?.textContent || '').replace(/\s+/g, ' ').trim();
+  w.location.hash = 'mios'; t.draw();
+  check(txt(v().querySelector('.bienvenida')).includes('Aportante.') && txt(v().querySelector('.bienvenida')).includes('Ver mis aportes'), 'G17 quien solo aporta también recibe su bienvenida');
+  w.location.hash = 'guia'; t.draw();
+  check(txt(v().querySelector('.chipr[aria-pressed="true"]')) === 'Aportante' && v().querySelectorAll('details.proc').length === 1, 'G18 la guía del aportante muestra solo lo suyo');
   check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
 }
 process.exit(process.exitCode ?? 0);

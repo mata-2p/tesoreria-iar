@@ -20,6 +20,8 @@
   Cache-Control: no-cache
 /validar.js
   Cache-Control: no-cache
+/guia.js
+  Cache-Control: no-cache
 /styles.css
   Cache-Control: no-cache
 /sw.js
