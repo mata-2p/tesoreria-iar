@@ -4,13 +4,16 @@ import { JSDOM } from 'jsdom';
 import fs from 'fs';
 const WEB = new URL('../web/', import.meta.url).pathname;
 const html = fs.readFileSync(WEB + 'index.html', 'utf8').replace(/<script[^]*?<\/script>/g, '');
-// La app es un módulo con dos importaciones. Aquí se carga como texto: config.js se cambia por valores de prueba
-// y validar.js va dentro de una función, para que sus nombres no choquen con los de app.js.
-const val = fs.readFileSync(WEB + 'validar.js', 'utf8');
-const exportados = [...val.matchAll(/^export (?:const|function|class) (\w+)/gm)].map(m => m[1]);
+// La app es un módulo con tres importaciones. Aquí se carga como texto: config.js se cambia por valores de prueba
+// y los módulos propios van dentro de una función, para que sus nombres no choquen con los de app.js.
+// Cada módulo propio (validar.js, guia.js, recorrido.js, iconos.js, listas.js) va dentro de una función que devuelve lo que exporta.
+const modulo = (src, archivo) => {
+  const txt = fs.readFileSync(WEB + archivo, 'utf8'), exp = [...txt.matchAll(/^export (?:const|function|class) (\w+)/gm)].map(m => m[1]);
+  return src.replace(new RegExp(`^import \\{([^}]*)\\} from '\\.\\/${archivo.replace('.', '\\.')}';$`, 'm'), (_, n) => `const {${n}} = (() => { ${txt.replace(/^export /gm, '')}\nreturn { ${exp.join(', ')} }; })();`);
+};
 let src = fs.readFileSync(WEB + 'app.js', 'utf8')
-  .replace(/^import \* as CFG from '\.\/config\.js';$/m, "const CFG = { SUPABASE_URL: 'x', SUPABASE_ANON_KEY: 'y' };")
-  .replace(/^import \{([^}]*)\} from '\.\/validar\.js';$/m, (_, n) => `const {${n}} = (() => { ${val.replace(/^export /gm, '')}\nreturn { ${exportados.join(', ')} }; })();`);
+  .replace(/^import \* as CFG from '\.\/config\.js';$/m, "const CFG = { SUPABASE_URL: 'x', SUPABASE_ANON_KEY: 'y' };");
+src = modulo(modulo(modulo(modulo(modulo(src, 'validar.js'), 'guia.js'), 'recorrido.js'), 'iconos.js'), 'listas.js');
 if (/^import /m.test(src)) throw new Error('app.js tiene una importación que esta prueba no sabe cargar');
 src += '\nwindow.__t = { S, draw, openM, closeM, renderModal, MODALS, V, A, F, recargar, toast };';
 const uid = 'u-yo', hoy = new Date().toISOString().slice(0, 10);
@@ -60,13 +63,13 @@ async function correr(roles, conMetas = false) {
   const vistas = [], grupos = [...w.document.querySelectorAll('#nav a')].map(a => a.getAttribute('href').slice(1));
   for (const g of grupos) { w.location.hash = g; t.draw(); for (const a of [g, ...[...w.document.querySelectorAll('#sub a')].map(a => a.getAttribute('href').slice(1))]) if (!vistas.includes(a)) vistas.push(a); }
   for (const v of vistas) { w.location.hash = v; t.draw(); out[v] = w.document.querySelector('#view').textContent.length; }
-  return { t, w, errores, vistas, grupos, out, froms, llamadas, fx };
+  return { t, w, errores, vistas, grupos, out, froms, llamadas, fx, sesion: (ev, s) => cb(ev, s) };
 }
 const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 // contador solo
 {
   const { t, w, errores, vistas } = await correr(['contador']);
-  check(JSON.stringify(vistas) === '["inicio","ofrendas","cuenta"]', 'D6 el contador ve tres pestañas: ' + vistas.join(', '));
+  check(JSON.stringify(vistas) === '["inicio","ofrendas","guia","cuenta"]', 'D6 el contador ve solo lo suyo y la guía: ' + vistas.join(', '));
   w.location.hash = 'inicio'; t.draw(); const tx = w.document.querySelector('#view').textContent;
   check(tx.includes('Contar ofrenda') && tx.includes('Culto jueves') && tx.includes('Confirmar mi conteo') && !tx.includes('Dónde está el dinero'), 'D6 inicio del contador: contar y confirmar, sin saldos');
   check(tx.includes('Caja') && tx.includes('Confirmar como segunda persona'), 'S9 el contador ve el arqueo por firmar sin saldo');
@@ -103,7 +106,7 @@ const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) proc
 function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1, errores: [{ fila: 3, mensaje: 'Fila 3: monto vacío' }], fondos: [{ fondo: 'General', filas: 2, ingresos: 3000, egresos: 1000, neto: 2000, desde: '2026-09-01', hasta: '2026-09-30' }] }; }
 // diseño y usabilidad (tramo 3)
 {
-  const { t, w, errores, vistas, grupos, froms } = await correr(['tesorero', 'aprobador', 'contador', 'receptor']);
+  const { t, w, errores, vistas, grupos, froms, sesion } = await correr(['tesorero', 'aprobador', 'contador', 'receptor']);
   const d = w.document, txt = sel => d.querySelector(sel).textContent;
   check(grupos.length <= 5 && vistas.length >= 12, `D2 la fila principal tiene ${grupos.length} grupos y lleva a ${vistas.length} pantallas`);
   w.location.hash = 'saldos'; t.draw();
@@ -114,8 +117,33 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
   check(txt('#view').includes('0 movimientos de') && txt('#view').includes('Ver todos los meses'), 'D4 el libro abre en el mes actual');
   t.A['libro-todo'](); check(txt('#view').includes('2 movimientos') && !txt('#view').includes('Ver todos los meses'), 'D4 un toque muestra todos los meses');
   t.S.movs = Array.from({ length: 150 }, (_, i) => ({ id: 'x' + i, folio: 200 - i, fecha: hoy, tipo: 'ingreso', monto: 1, fondo_id: 1, fondo: 'General', estado: 'vigente', con_respaldo: true, glosa: 'g' }));
-  t.draw(); check(d.querySelectorAll('#view tbody tr').length === 100 && txt('#view').includes('Mostrar 50 más'), 'D4 el libro muestra 100 filas y ofrece el resto');
-  t.A['libro-mas'](); check(d.querySelectorAll('#view tbody tr').length === 150, 'D4 Mostrar más agrega las filas que faltan');
+  // listas largas: una página a la vez (25 filas en pantalla ancha), con los botones arriba y abajo y la cuenta de lo que se ve
+  const filas = () => d.querySelectorAll('#view tbody tr').length, pags = () => [...d.querySelectorAll('#view .pag span')].map(x => x.textContent);
+  t.draw(); check(filas() === 25 && pags().join('|') === '1 a 25 de 150|1 a 25 de 150', 'D4 el libro muestra una página de 25 movimientos y dice cuántos hay, arriba y abajo');
+  check(d.querySelector('#view .pag button').getAttribute('aria-disabled') === 'true' && d.querySelectorAll('#view .pag button[aria-disabled]').length === 2, 'D4 en la primera página «Anterior» queda apagado y a la vista, sin moverse de su lugar');
+  t.A.pag('libro:1:b'); check(filas() === 25 && pags()[0] === '26 a 50 de 150' && txt('#view tbody tr').includes('M-00175') && txt('#vivo').includes('Página 2 de 6'), 'D4 «Siguiente» trae los 25 que siguen y lo anuncia');
+  t.A.pag('libro:-1:a'); t.A.pag('libro:-1:a'); check(pags()[0] === '1 a 25 de 150', 'D4 «Anterior» en la primera página no hace nada');
+  for (let i = 0; i < 9; i++) t.A.pag('libro:1:a'); check(pags()[0] === '126 a 150 de 150' && d.querySelectorAll('#view .pag button')[1].getAttribute('aria-disabled') === 'true', 'D4 «Siguiente» se detiene en la última página');
+  t.S.pg.libro.q = 'm-00051'; t.S.pg.libro.p = 0; t.draw(); check(filas() === 1 && !d.querySelector('#view .pag') && txt('#view').includes('1 movimiento ·'), 'D4 buscar por folio deja solo ese movimiento, sin botones de página');
+  t.S.pg.libro.q = 'no existe'; t.draw(); check(filas() === 0 && txt('#view').includes('Ningún movimiento coincide') && !!d.querySelector('#view [data-a="lista-limpiar"]'), 'D4 si nada coincide, la lista lo dice y ofrece quitar la búsqueda');
+  t.A['lista-limpiar']('libro'); check(filas() === 25 && d.querySelector('#lq-libro').value === '', 'D4 «Quitar búsqueda y filtros» vuelve a mostrar todo');
+  const selMes = d.querySelector('#lf-libro-mes'); check(selMes?.tagName === 'SELECT' && selMes.options[0].text === 'Todos los meses' && selMes.options.length === 2, 'D4 el mes del libro se elige de una lista con los meses que tienen movimientos');
+  selMes.value = hoy.slice(0, 7); selMes.dispatchEvent(new w.Event('change', { bubbles: true })); check(d.querySelector('#lf-libro-mes').value === hoy.slice(0, 7) && txt('#view').includes('Ver todos los meses'), 'D4 elegir un mes filtra el libro');
+  t.S.movs = t.S.movs.slice(0, 26); t.draw(); check(filas() === 26 && !d.querySelector('#view .pag'), 'D4 con 26 movimientos van todos en una página: no queda una página con uno solo');
+  // al salir, lo que se buscó o se trajo para esa persona no queda a la vista de quien entre después en el mismo equipo
+  t.S.pg.libro.q = 'pago a juan'; t.S.log = [{ id: 1, ts: hoy, accion: 'INSERT', tabla: 'recibos', datos: {}, hash: 'x' }]; t.S.logListo = true; t.S.bal = { anio: 2026, data: {} }; t.S.pend = { '2026-11': [] };
+  sesion('TOKEN_REFRESHED', { user: { id: uid, email: 'a@x.cl' } }); check(t.S.pg.libro?.q === 'pago a juan' && t.S.logListo, 'renovar la sesión de la misma persona no le borra la búsqueda ni la página en que iba');
+  sesion('SIGNED_OUT', null);
+  check(!t.S.pg.libro && !t.S.log.length && !t.S.logListo && t.S.bal == null && !Object.keys(t.S.pend).length, 'al salir no queda la búsqueda, la bitácora ni el balance de esa persona para quien entre después');
+  sesion('SIGNED_IN', { user: { id: uid, email: 'a@x.cl' } }); await new Promise(r => setTimeout(r, 300));
+  // recibo de una cuota: el mes también se elige de una lista, desde que partió el compromiso hasta un año adelante
+  t.S.compromisos = [{ id: 'co-1', persona_id: 'p-otro', activo: true, cuota: 10000, periodicidad: 'mensual', inicio: '2026-10-01', fondo_id: 1 }];
+  t.openM({ k: 'recibo-nuevo', persona: 'p-otro' }); const per = d.querySelector('#md form[data-f=recibo] [name=periodo]'), opm = [...per.options].map(o => o.value);
+  check(per.tagName === 'SELECT' && per.value === hoy.slice(0, 7) && opm[0] === '2026-10' && opm.length === opm.indexOf(hoy.slice(0, 7)) + 13 && per.required, 'el mes de la cuota se elige de una lista que parte con el compromiso, llega a un año adelante y propone el mes en curso');
+  t.closeM(); t.S.compromisos = [];
+  // cierre: el mes se elige de una lista (en Firefox y Safari de escritorio «input type=month» es una casilla de texto)
+  w.location.hash = 'cierre'; t.draw(); const cp = d.querySelector('#cp');
+  check(cp.tagName === 'SELECT' && cp.value === t.S.cierreP && [...cp.options].some(o => o.value === hoy.slice(0, 7)), 'el mes del cierre se elige de una lista que llega hasta el mes en curso');
   froms.length = 0; await t.recargar(new Set(['aprobar_movimiento']));
   check(froms.includes('v_movimientos') && !froms.includes('personas') && !froms.includes('config'), 'D5 aprobar un movimiento recarga solo los movimientos y lo que depende de ellos');
   froms.length = 0; await t.recargar(new Set(['guardar_config'])); check(froms.includes('config') && froms.includes('personas'), 'D5 lo que no está en la lista recarga todo');
@@ -138,7 +166,7 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
 {
   const { t, w, errores, vistas } = await correr([]);
   w.location.hash = 'mios'; t.draw(); const tx = w.document.querySelector('#view').textContent;
-  check(vistas.join() === 'mios,cuenta' && tx.includes('$50.000') && tx.includes('$10.000 mensual') && !/Diferencia|Esperado/.test(tx), 'D9 el aportante ve lo aportado y su compromiso, sin saldo en contra');
+  check(vistas.join() === 'mios,guia,cuenta' && tx.includes('$50.000') && tx.includes('$10.000 mensual') && !/Diferencia|Esperado/.test(tx), 'D9 el aportante ve lo aportado y su compromiso, sin saldo en contra');
   check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
 }
 {
@@ -228,9 +256,10 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
   t.closeM();
   // lista de personas: buscar sin tildes y ordenar por apellido
   t.S.personas.push({ id: 'p-n', nombre: 'Ángela Ñanco Soto', nombres: 'Ángela', apellido_paterno: 'Ñanco', apellido_materno: 'Soto', roles: [], activo: true, tipo: 'persona', consentimiento: true, telefono: '+56911112222' });
-  w.location.hash = 'personas'; t.S.f.pq = 'angela nanco'; t.draw();
+  w.location.hash = 'personas'; t.draw(); t.S.pg.personas.q = 'angela nanco'; t.draw();
   check(d.querySelectorAll('#view tbody tr').length === 1 && d.querySelector('#view tbody').textContent.includes('+56 9 1111 2222'), 'la búsqueda de personas no depende de las tildes y el teléfono se muestra en bloques');
-  t.S.f.pq = ''; t.S.f.pord = 'apellido'; t.draw();
+  t.S.pg.personas.q = '9 1111 2222'; t.draw(); check(d.querySelectorAll('#view tbody tr').length === 1, 'una persona también se encuentra por su teléfono, escrito con o sin espacios');
+  t.S.pg.personas.q = ''; t.S.f.pord = 'apellido'; t.draw();
   check(d.querySelector('#view tbody').textContent.includes('Ñanco Soto, Ángela') && !!d.querySelector('#view search input[type=search]'), 'la lista se puede ordenar por apellido');
   // deudas: lo que falta primero, y abono directo cuando no hay calendario
   w.location.hash = 'obligaciones'; t.draw(); const deudas = d.querySelector('#view');
@@ -268,9 +297,86 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
 {
   const { t, w, errores, vistas } = await correr([], true);
   const d = w.document; w.location.hash = 'metas'; t.draw(); const m = d.querySelector('#view');
-  check(vistas.join() === 'mios,metas,cuenta', 'un miembro ve la pestaña Metas cuando hay metas publicadas: ' + vistas.join());
+  check(vistas.join() === 'mios,metas,guia,cuenta', 'un miembro ve la pestaña Metas cuando hay metas publicadas: ' + vistas.join());
   check(m.querySelector('.meta-n b').textContent.replace(/\s/g, ' ') === '12,5 %' && !/\$\s?\d/.test(m.querySelector('article.meta').textContent) && !m.querySelector('[data-id^="meta"]') && !m.querySelector('article.meta details'), 'un miembro ve el porcentaje, sin montos, sin detalle interno y sin botones de edición');
   check(!m.querySelector('.segc'), 'si ninguna meta publica montos, no se ofrece cambiar a monto');
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+// ----- guía: bienvenida por rol, lo que te toca, paso a paso, palabras y ayuda de cada pantalla -----
+{
+  const { t, w, errores, vistas } = await correr(['tesorero']);
+  const d = w.document, v = () => d.querySelector('#view'), txt = e => (e?.textContent || '').replace(/\s+/g, ' ').trim();
+  w.location.hash = 'inicio'; t.draw();
+  const bv = v().querySelector('.bienvenida');
+  check(bv && txt(bv).includes('Tu rol: Tesorero') && txt(bv).includes('Llevas el registro del dinero') && txt(bv).length < 260 && bv.querySelector('[data-a="recorrido"]') && bv.querySelector('[data-a="ir"][data-id="guia"]') && bv.querySelector('[data-a="guia-ok"]'),
+    'G1 la primera vez, Inicio dice tu rol en dos líneas y ofrece mostrarte la pantalla, ver la guía o dejarlo para después');
+  bv.querySelector('[data-a="recorrido"]').click();
+  check(t.S.modal?.k === 'ayuda' && !d.querySelector('.rec'), 'G1b si la pantalla no se puede medir, «Mostrarme la pantalla» abre la ayuda escrita en vez de quedar sin hacer nada');
+  t.closeM();
+  const toca = v().querySelector('.toca');
+  check(toca && txt(toca).includes('Lo que te toca ahora') && txt(toca).includes('Prepara el cierre de') && toca.querySelector('[data-a="ir"][data-id="cierre"]') && toca.querySelector('[data-a="guia"][data-id="cerrar-mes"]'),
+    'G2 «Lo que te toca ahora» sale de los datos: cada línea lleva a su pantalla y ofrece el paso a paso');
+  toca.querySelector('[data-a="guia"][data-id="cerrar-mes"]').click();
+  check(t.S.modal?.k === 'ayuda' && txt(d.querySelector('#md h2')) === 'Cerrar el mes' && d.querySelectorAll('#md ol.pasos-n li').length === 4 && txt(d.querySelector('#md')).includes('Por qué importa'),
+    'G3 «¿Cómo se hace?» abre los pasos de esa tarea, con el porqué');
+  d.querySelector('#md [data-a="hacer"][data-id="cerrar-mes"]').click(); await new Promise(r => setTimeout(r, 30)); t.draw();
+  const ac = v().querySelector('.acomp');
+  check(!t.S.modal && w.location.hash === '#cierre' && ac && txt(ac).includes('Estás haciendo: Cerrar el mes') && ac.querySelectorAll('ol.pasos-n li').length === 4, 'G4 el botón de la tarea lleva a su pantalla con los pasos a la vista');
+  ac.querySelector('[data-a="acomp-fin"]').click();
+  check(!v().querySelector('.acomp'), 'G4b los pasos se ocultan con su botón');
+  w.location.hash = 'inicio'; t.draw();
+  v().querySelector('[data-a="guia-ok"]').click();
+  check(!v().querySelector('.bienvenida') && w.localStorage.getItem('tes-guia') === 'p-yo:tesorero', 'G5 «Entendido» guarda que ya se vio y la bienvenida no vuelve');
+  t.draw(); check(!v().querySelector('.bienvenida'), 'G5 la bienvenida sigue oculta al volver a dibujar');
+  t.S.personas.find(x => x.id === 'p-yo').roles = ['tesorero', 'aprobador']; t.draw();
+  check(txt(v().querySelector('.bienvenida')).includes('Tus roles: Tesorero, Aprobador (directorio)'), 'G6 con un rol nuevo, la bienvenida vuelve y lo nombra');
+  t.S.personas.find(x => x.id === 'p-yo').roles = ['tesorero'];
+  // la pantalla Guía
+  w.location.hash = 'guia'; t.draw();
+  const chips = [...v().querySelectorAll('.chipr')];
+  check(txt(v().querySelector('h1')) === 'Guía' && chips.length === 8 && chips.filter(c => c.getAttribute('aria-pressed') === 'true').map(txt).join() === 'Tesorero', 'G7 la guía parte por el rol propio y ofrece los ocho roles');
+  const procs = [...v().querySelectorAll('details.proc')];
+  check(procs.length === 12 && procs[0].open && procs.filter(p => p.open).length === 1 && txt(procs[0].querySelector('summary')) === 'Recibir una ofrenda ya contada' && procs[0].querySelector('[data-a="hacer"][data-id="recibir-conteo"]'),
+    'G8 las tareas del rol van en orden, con la primera abierta y su botón para hacerla');
+  check(v().querySelectorAll('dl.glos dt').length >= 25 && txt(v().querySelector('dl.glos dt')) === 'Acuerdo', 'G9 el glosario va completo y en orden alfabético');
+  v().querySelector('.chipr[data-id="contador"]').click();
+  check(txt(v().querySelector('#rol-t')).includes('(no es tu rol)') && txt(v().querySelector('details.proc summary')).includes('Lo hace: Contador de ofrenda') && !v().querySelector('details.proc [data-a="hacer"]') && d.activeElement?.dataset.id === 'contador',
+    'G10 se puede mirar otro rol: dice quién lo hace, no ofrece hacerlo y el foco sigue en el rol elegido');
+  // ayuda de cada pantalla
+  check(!d.querySelector('#ayuda').hidden, 'G11 el botón Ayuda está en el encabezado con la sesión abierta');
+  let sinAyuda = [];
+  for (const k of vistas) { w.location.hash = k; t.draw(); d.querySelector('#ayuda').click(); const h = d.querySelector('#md h2'); if (t.S.modal?.k !== 'ayuda' || !txt(h).startsWith('Ayuda · ') || !d.querySelector('#md details.proc, #md dl.glos') || txt(d.querySelector('#md .lead')).length < 20 || !d.querySelector('#md [data-a="recorrido"]')) sinAyuda.push(k); t.closeM(); }
+  check(!sinAyuda.length, 'G12 cada pantalla del tesorero tiene su ayuda: para qué sirve, mostrarla y sus pasos o palabras' + (sinAyuda.length ? ': faltan ' + sinAyuda.join(', ') : ''));
+  w.location.hash = 'ofrendas'; t.draw(); d.querySelector('#ayuda').click();
+  const pa = [...d.querySelectorAll('#md details.proc summary')].map(txt);
+  check(pa[0] === 'Recibir una ofrenda ya contada' && pa.length === 3 && pa[1].includes('Lo hace: Contador de ofrenda') && txt(d.querySelector('#md')).includes('Palabras que verás aquí'),
+    'G13 la ayuda de Ofrendas pone primero lo que hace el tesorero y después lo que hacen otros, con las palabras de la pantalla');
+  t.closeM();
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+{
+  const { t, w, errores } = await correr(['contador']);
+  const d = w.document, v = () => d.querySelector('#view'), txt = e => (e?.textContent || '').replace(/\s+/g, ' ').trim();
+  w.location.hash = 'inicio'; t.draw();
+  check(txt(v().querySelector('.bienvenida')).includes('Tu rol: Contador de ofrenda') && v().querySelector('.bienvenida [data-a="recorrido"]') && v().querySelector('[data-t="esperan"]'), 'G14 el contador ve su bienvenida en su Inicio');
+  w.location.hash = 'guia'; t.draw();
+  v().querySelector('details.proc [data-a="hacer"][data-id="contar-ofrenda"]').click();
+  check(t.S.modal?.k === 'conteo-nuevo' && d.querySelectorAll('#md details.pasos-f[open] ol.pasos-n li').length === 5 && d.querySelector('#md form'), 'G15 desde la guía, «Contar ofrenda» abre el formulario con los pasos arriba');
+  t.closeM();
+  d.querySelector('#view [data-a="m"][data-id="conteo-nuevo"], #nav a')?.dispatchEvent(new w.Event('x')); w.location.hash = 'inicio'; t.draw();
+  d.querySelector('#view .acts [data-a="m"][data-id="conteo-nuevo"]').click();
+  check(t.S.modal?.k === 'conteo-nuevo' && !d.querySelector('#md details.pasos-f'), 'G15b quien abre el formulario con el botón de siempre no ve los pasos: la guía no estorba a quien ya sabe');
+  t.closeM(); w.location.hash = 'guia'; t.draw();
+  check(v().querySelector('#proc-corregir') && !v().querySelector('#proc-corregir [data-a]'), 'G16 una tarea que no tiene pantalla propia no ofrece botón');
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+{
+  const { t, w, errores } = await correr([]);
+  const d = w.document, v = () => d.querySelector('#view'), txt = e => (e?.textContent || '').replace(/\s+/g, ' ').trim();
+  w.location.hash = 'mios'; t.draw();
+  check(txt(v().querySelector('.bienvenida')).includes('Tu rol: Aportante') && txt(v().querySelector('.bienvenida')).includes('Ves tus propios aportes y recibos.') && v().querySelector('[data-t="aportes"]'), 'G17 quien solo aporta también recibe su bienvenida');
+  w.location.hash = 'guia'; t.draw();
+  check(txt(v().querySelector('.chipr[aria-pressed="true"]')) === 'Aportante' && v().querySelectorAll('details.proc').length === 1, 'G18 la guía del aportante muestra solo lo suyo');
   check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
 }
 process.exit(process.exitCode ?? 0);

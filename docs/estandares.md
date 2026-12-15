@@ -11,6 +11,8 @@ La app no usa ningún marco ni compilación: es HTML, CSS y JavaScript que el na
 | WCAG 1.4.10, reflujo | Sin desplazamiento lateral desde 320 px | Capturas en 320, 360, 390, 768, 1024 y 1280 px |
 | WCAG 2.5.8, tamaño del objetivo | La norma pide 24 px; la app usa 44 px o más en lo que se toca (el nivel reforzado, 2.5.5) | `tests/navegador/interaccion.mjs` |
 | WCAG 2.1.1, teclado | Filas, pestañas, selector de porcentaje o monto y tablas anchas se usan sin ratón | `tests/navegador/interaccion.mjs` y regla `scrollable-region-focusable` |
+| WCAG 3.2.6, ayuda consistente | El botón «Ayuda» está en el mismo lugar en todas las pantallas | `tests/navegador/experiencia.mjs` |
+| WCAG 2.4.7 y 2.4.11, foco visible y sin tapar | Cada parada del tabulador muestra su marco y nada la cubre | `tests/navegador/experiencia.mjs` |
 | WCAG 4.1.3, mensajes de estado | Avisos con `role="status"` o `role="alert"`; el cambio de una meta se anuncia en una zona `aria-live` | `tests/pantallas.mjs` |
 | `prefers-reduced-motion`, `prefers-contrast`, `forced-colors`, `prefers-color-scheme` | Sin animación si la persona lo pidió; bordes reales en alto contraste; modo oscuro | `web/styles.css` |
 
@@ -18,14 +20,22 @@ La app no usa ningún marco ni compilación: es HTML, CSS y JavaScript que el na
 
 | Elemento o atributo | Dónde |
 |---|---|
-| `<search>` | Búsqueda y orden de la lista de personas |
+| `<search>` | El buscador y los filtros de cada lista larga (Libro, Recibos, Ofrendas, Personas, Bitácora…) |
+| `<select>` para elegir un mes | Cierre mensual, mes de una cuota y filtros. No se usa `<input type="month">`: Firefox y Safari de escritorio lo muestran como una casilla de texto sin calendario |
+| `role="group"` con nombre y `aria-disabled` | Los botones de página de una lista: «Anterior» y «Siguiente» no cambian de lugar, y el que no se puede usar sigue recibiendo el foco |
 | `<progress>` | Avance de cada deuda y de cada meta, con su nombre |
 | `<time datetime>` | Vencimientos, plazos y última revisión |
-| `<details>` | «Cómo funciona», datos opcionales de un formulario, calendario de cuotas |
+| `<details>` | «Cómo funciona», datos opcionales de un formulario, calendario de cuotas y, en el teléfono, los filtros de una lista |
+| `beforeprint` y `afterprint` | Al imprimir o guardar como PDF, cada lista va completa en vez de una página |
 | `<fieldset>` y `<legend>` | Grupos de cada formulario largo |
 | `<datalist>` | Completar el dominio del correo |
 | `autocomplete` (WHATWG) | `username`, `current-password`, `new-password` y `one-time-code` en el ingreso; `off` en la ficha de otra persona, para que el navegador no la rellene con los datos de quien usa la app |
 | `inputmode`, `enterkeyhint`, `autocapitalize` | Teclado numérico en montos, de correo y de teléfono; mayúscula inicial en nombres |
+| SVG en línea, `aria-hidden` y `focusable="false"` | Íconos propios: el lector de pantalla lee la palabra, no el dibujo |
+| `aria-busy` | El botón que se tocó, mientras se guarda |
+| `inert` | El fondo deja de responder mientras hay un diálogo o el recorrido guiado |
+| `hidden` | Lo que la app oculta queda oculto aunque otra regla le ponga `display` |
+| `overflow-wrap` | Una palabra más larga que su línea se corta en vez de salirse |
 | `lang="es-CL"` e `Intl` | Montos, porcentajes, fechas y horas con formato de Chile y hora de Santiago |
 
 ## Seguridad del sitio

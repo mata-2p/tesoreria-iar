@@ -29,7 +29,16 @@ Este repositorio es **público** y la app maneja dinero y datos personales de un
 - Textos en español de Chile, cortos y sin culpar: dicen qué pasó y cómo seguir. Cada botón dice lo que hace.
 - Un formulario largo va en grupos; la ayuda va debajo de su campo; lo opcional se pliega.
 - Accesibilidad WCAG 2.2 AA: nombre en cada campo, foco visible, nada depende solo del color, 44 px en lo que se toca.
-- Al cambiar archivos de la app, sube `CACHE` en `web/sw.js`.
+- Un archivo nuevo de la app entra en `ARCHIVOS` de `web/sw.js` y en `web/_headers`. La versión de la copia sin señal la pone el script de publicación desde el contenido.
+- La guía de uso está escrita en un solo lugar: `web/guia.js`. Una pantalla, un rol o un botón nuevos, o un botón que cambia de nombre, se reflejan ahí. Después ejecuta `node scripts/guia-md.mjs` para rehacer `docs/guia-de-uso.md`.
+- El recorrido guiado también sale de `web/guia.js` (`RECORRIDO_INICIO`, `VISTA_PARA`, `VISTA_BOTON`). Un bloque nuevo de Inicio que la persona deba conocer lleva su `data-t` y su parada: una frase, y que ilumine el bloque completo, no solo su título.
+- Los íconos son propios y están en `web/iconos.js`. Siempre van antes de su palabra; nunca solos. Una pantalla nueva lleva su ícono.
+- `hidden` oculta siempre. No escribas una regla que le ponga `display` a algo que la app oculta.
+- Una lista que crece con el uso (movimientos, recibos, personas, cuotas…) se pinta con `lista()`: una página a la vez, con buscador y, si sirve, filtros. La lógica está en `web/listas.js`. Ninguna pantalla pasa de 8.000 px de alto por muchos registros que haya (`tests/navegador/capturar.mjs --datos=muchos`).
+- El mes se elige de una lista (`<select>`), no con `<input type="month">`: en Firefox y en Safari de escritorio ese campo es una casilla de texto sin calendario.
+- `node --check archivo.js` no sirve para los archivos de la app: da por bueno un módulo con errores. La sintaxis la revisa `tests/listas.test.mjs`, que lee cada archivo como módulo.
+- Un texto que escribe una persona puede traer una palabra larguísima o un monto enorme: no debe salirse del ancho (`tests/navegador/capturar.mjs --datos=extremos`).
+- Los textos de la guía son para quien no sabe de tesorería: pocos pasos, frases cortas, cada paso parte por lo que la persona hace, y toda palabra del oficio está en el glosario.
 - Colores, medidas y fuente salen de las variables de `web/styles.css` (`docs/identidad.md`).
 
 ## Antes de dar algo por terminado
@@ -38,11 +47,13 @@ Un cambio no está listo porque «debería funcionar». Corre esto y pega el res
 
 ```sh
 PGHOST=localhost PGUSER=postgres tests/correr.sh                                  # base de datos
-node --check web/app.js && node --test tests/*.test.mjs                           # sintaxis y validaciones
+node --test tests/*.test.mjs                                                      # sintaxis de cada archivo, validaciones y listas
 npm install --no-save --prefix tests jsdom@26.1.0 && node tests/pantallas.mjs     # pantallas por rol
 ```
 
-Si tocaste pantallas, corre también las pruebas del navegador (`tests/navegador/LEEME.md`). Si tocaste la base, comprueba que una base instalada con la versión anterior se actualiza sin errores y que `verificar_integridad()` no informa problemas.
+Si tocaste pantallas, corre también las pruebas del navegador (`tests/navegador/LEEME.md`): accesibilidad, datos extremos, interacción y experiencia de cada rol.
+
+Y recorre el cambio como lo haría quien llega por primera vez, en un teléfono y sin saber de tesorería: ¿entiende qué le toca?, ¿lo encuentra?, ¿puede terminarlo y salir? Es el oficio de verificación de experiencia (`docs/verificacion-de-experiencia.md`). Lo que encuentres y se pueda probar solo, déjalo como prueba. Si tocaste la base, comprueba que una base instalada con la versión anterior se actualiza sin errores y que `verificar_integridad()` no informa problemas.
 
 Cada regla nueva lleva su prueba. Una prueba que falla no se borra ni se relaja para que pase: se corrige la causa.
 
@@ -50,6 +61,9 @@ Cada regla nueva lleva su prueba. Una prueba que falla no se borra ni se relaja 
 
 | Tema | Archivo |
 |---|---|
+| Guía de uso por rol (se genera desde `web/guia.js`) | `docs/guia-de-uso.md` |
+| Verificación de experiencia: método, resultado y normas | `docs/verificacion-de-experiencia.md` |
+| Revisión del proyecto por oficio | `docs/revision-2026-12.md` |
 | Puesta en marcha, actualización y respaldo | `docs/puesta-en-marcha.md` |
 | Identidad visual y forma de hablar | `docs/identidad.md` |
 | Estándares de la web que se usan | `docs/estandares.md` |

@@ -42,25 +42,71 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Base de pruebas con datos ficticios y lo que ve cada rol
-        run: |
-          tests/correr.sh > /dev/null
-          psql -X -q -v ON_ERROR_STOP=1 -d prueba_tesoreria -f tests/navegador/muestra.sql > /dev/null
-          python3 tests/navegador/exportar.py prueba_tesoreria
+      - name: Base de pruebas, tesorería recién instalada y lo que ve cada rol
+        run: tests/navegador/preparar.sh
       - name: Instalar el navegador
         run: |
           npm install --no-save --prefix tests playwright@1.63.0 axe-core@4.10.3
           tests/node_modules/.bin/playwright install --with-deps chromium
       - name: Accesibilidad (WCAG 2.2 AA), desbordes y errores en todas las pantallas
-        run: node tests/navegador/capturar.mjs web /tmp/capturas tesorero,revisor,contador,aportante
+        run: node tests/navegador/capturar.mjs web /tmp/capturas tesorero,revisor,contador,aportante,recien
+      - name: Datos extremos, textos y montos al máximo y un libro de mil movimientos
+        run: |
+          node tests/navegador/capturar.mjs web /tmp/capturas/extremos tesorero,aportante,contador --datos=extremos --sin-axe
+          node tests/navegador/capturar.mjs web /tmp/capturas/extremos-angosto tesorero,aportante --datos=extremos --sin-axe --anchos=320,768
+      - name: Muchos registros, ninguna pantalla se alarga sin fin y las listas van por páginas
+        run: node tests/navegador/capturar.mjs web /tmp/capturas/muchos tesorero,aportante,contador --datos=muchos
+      - name: Con la política de contenido del sitio activa, nada queda bloqueado
+        run: node tests/navegador/capturar.mjs web /tmp/capturas/csp tesorero,aportante --csp
       - name: Interacción con teclado y con toque
         run: node tests/navegador/interaccion.mjs web
+      - name: Experiencia de cada rol y del primer día, de principio a fin
+        run: node tests/navegador/experiencia.mjs web /tmp/capturas/experiencia.md
       - name: Guardar las capturas si algo falló
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: capturas
           path: /tmp/capturas
+          retention-days: 7
+  navegador-safari:
+    # Lo mismo que hace cada rol, en el motor de Safari (WebKit): es el navegador de los iPhone.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Base de pruebas, tesorería recién instalada y lo que ve cada rol
+        run: tests/navegador/preparar.sh
+      - name: Instalar el motor de Safari
+        run: |
+          npm install --no-save --prefix tests playwright@1.63.0 axe-core@4.10.3
+          tests/node_modules/.bin/playwright install --with-deps webkit
+      - name: Experiencia de cada rol y del primer día, en el motor de Safari
+        run: node tests/navegador/experiencia.mjs web /tmp/experiencia-safari.md --motor=webkit
+      - name: Pantallas en el motor de Safari, anchas y angostas, sin nada fuera del ancho
+        run: node tests/navegador/capturar.mjs web /tmp/capturas-safari tesorero,aportante,recien --motor=webkit --sin-axe
+      - name: Listas por páginas en el motor de Safari, con cientos de registros
+        run: node tests/navegador/capturar.mjs web /tmp/capturas-safari/muchos tesorero --datos=muchos --motor=webkit --sin-axe
+      - name: Guardar las capturas si algo falló
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: capturas-safari
+          path: /tmp/capturas-safari
           retention-days: 7
   app:
     runs-on: ubuntu-latest
@@ -70,7 +116,12 @@ jobs:
         with:
           node-version: 22
       - name: Revisar sintaxis de la app
-        run: node --check web/app.js && node --check web/validar.js && node --check web/sw.js && sh -n scripts/build-config.sh
+        # Cada archivo se revisa como módulo: «node --check archivo.js» da por bueno un módulo con errores.
+        run: |
+          for f in app validar guia recorrido iconos listas; do
+            node --input-type=module --check < web/$f.js || { echo "web/$f.js tiene un error de sintaxis"; exit 1; }
+          done
+          node --check web/sw.js && sh -n scripts/build-config.sh
       - name: Validaciones, mensajes en español y contraste de la paleta
         run: node --test tests/*.test.mjs
       - name: Prueba de humo de las pantallas por rol

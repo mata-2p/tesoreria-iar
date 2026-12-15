@@ -46,4 +46,12 @@ if [ -n "${SEGURIDAD_CONTACTO:-}" ]; then
   printf 'Contact: %s\nExpires: %s\nPreferred-Languages: es\n' "$SEGURIDAD_CONTACTO" "$vence" > web/.well-known/security.txt
   echo "security.txt publicado (vence el $vence)"
 fi
+# La copia de la app para usar sin señal lleva la huella de su contenido. Cuando cambia cualquier archivo publicado, cambia sw.js:
+# el navegador instala la versión nueva y borra la copia anterior. Si no hay sha256sum, queda el número escrito a mano en sw.js.
+if command -v sha256sum >/dev/null 2>&1; then
+  huella=$(find web -type f ! -name sw.js | LC_ALL=C sort | while IFS= read -r f; do printf '%s\n' "$f"; cat "$f"; done | sha256sum | cut -c1-12)
+  sed "s/^const CACHE = '[^']*';/const CACHE = 'tesoreria-$huella';/" web/sw.js > web/sw.js.tmp && mv web/sw.js.tmp web/sw.js
+  grep -q "^const CACHE = 'tesoreria-$huella';" web/sw.js || { echo "No se pudo fijar la versión de la copia sin señal" >&2; exit 1; }
+  echo "copia sin señal: tesoreria-$huella"
+fi
 echo "config.js generado y cabeceras ajustadas a $host"

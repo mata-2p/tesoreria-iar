@@ -54,6 +54,41 @@ Reglas:
 
 Inter, en un solo archivo variable que se sirve desde el propio sitio (`web/fuentes/`, licencia SIL OFL 1.1). Títulos en peso 700 con el espaciado apenas cerrado; texto en 16 px, que además evita que el teléfono haga zoom al escribir. Los montos usan cifras de ancho fijo para que las columnas calcen.
 
+## Íconos
+
+Los íconos son propios y están escritos en un solo archivo, `web/iconos.js`. No se carga ninguno de otro sitio.
+
+- **Siempre con su palabra.** Un ícono solo se adivina, y un lector de pantalla no lo lee. Por eso cada ícono va antes de su texto y se oculta a los lectores (`aria-hidden`), que leen la palabra.
+- **Un mismo dibujo, un mismo significado.** Cada sección del menú y cada pantalla tiene el suyo, y es el mismo en el menú, en la segunda fila y en los botones que llevan a esa pantalla.
+- **Trazo simple.** Grilla de 24, línea de 1,75 con puntas redondas, sin relleno. Toma el color del texto que acompaña, así que funciona igual en claro, en oscuro y en alto contraste.
+- **Pocos.** Menú, pantallas, botones grandes de Inicio, «Ayuda» y «Salir». No se pone un ícono en cada línea.
+
+| Dónde | Ícono |
+|---|---|
+| Inicio, Registrar, Libro, Control, Ajustes | casa, lápiz, libro, escudo con visto, perillas |
+| Ofrendas, Recibos | billete, recibo |
+| Saldos y arqueo, Deudas, Metas, Acuerdos | balanza, calendario, bandera, documento firmado |
+| Por aprobar, Cierre mensual, Balance anual | visto, candado, barras |
+| Revisión, Cartola, Bitácora | lupa, banco, reloj |
+| Personas, Configuración, Mi cuenta, Mis aportes | personas, engranaje, persona, corazón |
+| Guía, Ayuda, Salir, «Mostrarme la pantalla» | brújula, signo de pregunta, puerta, ojo |
+
+Un ícono nuevo se dibuja en `web/iconos.js` con las mismas reglas. `tests/iconos.test.mjs` comprueba que solo tenga figuras simples, que la app no pida uno que no existe y que toda pantalla tenga el suyo; la prueba de experiencia comprueba en el navegador que ninguno quede sin su palabra.
+
+## Listas largas
+
+Una lista que crece con el uso se muestra de a una página, siempre en el mismo orden de arriba abajo: buscador, filtros, cuántos hay, páginas, tabla y páginas otra vez.
+
+- **Diez filas en el teléfono y 25 en una pantalla ancha.** Si para otra página sobrarían muy pocas, van todas en una.
+- **Las páginas se nombran con lo que se ve:** «11 a 20 de 812», con «Anterior» a la izquierda y «Siguiente» a la derecha. El botón que no se puede usar queda apagado en su lugar, no desaparece.
+- **Buscar es escribir.** Sin botón: la tabla se actualiza un instante después de la última letra. No importan las tildes, las mayúsculas ni el orden de las palabras.
+- **Filtros pocos y con nombre:** mes, estado, tipo. En el teléfono van plegados bajo «Filtros», que dice cuáles están puestos («Filtros: diciembre 2026, Egreso»).
+- **Un mes se elige de una lista,** nunca de un calendario: se ve igual en todos los navegadores.
+- **Si nada coincide, la lista lo dice** y ofrece «Quitar búsqueda y filtros».
+- **Al imprimir va completa.**
+
+Una lista nueva usa `lista()` de `web/app.js`; las reglas de qué fila pasa y cuál va en cada página están en `web/listas.js`.
+
 ## Forma de hablar
 
 - Español de Chile, de tú, con frases cortas.
