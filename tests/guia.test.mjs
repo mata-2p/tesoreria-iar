@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { ORDEN_ROLES, ROLES_GUIA, PROCESOS, GLOSARIO, GUIA_VISTA, proceso, rolesDeGuia, procesosDe, puedeHacer } from '../web/guia.js';
+import { ORDEN_ROLES, ROLES_GUIA, PROCESOS, GLOSARIO, GUIA_VISTA, RECORRIDO_INICIO, VISTA_PARA, VISTA_BOTON, proceso, rolesDeGuia, procesosDe, puedeHacer } from '../web/guia.js';
 import { guiaMarkdown } from '../scripts/guia-md.mjs';
 
 const app = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
@@ -63,6 +63,26 @@ test('cada pantalla de la app tiene su ayuda', () => {
     assert.ok(vistasApp[k], `GUIA_VISTA tiene ${k}, que no es una pantalla`);
     g.procesos.forEach(id => assert.ok(proceso(id), `${k}: tarea desconocida ${id}`)); g.palabras.forEach(w => assert.ok(GLOSARIO[w], `${k}: palabra desconocida ${w}`));
     if (k !== 'guia') assert.ok(g.procesos.length + g.palabras.length > 0, `la ayuda de ${k} está vacía`);
+  }
+});
+
+test('el recorrido de primera vez apunta a bloques que existen y explica cada uno en una frase corta', () => {
+  const pagina = fs.readFileSync(new URL('../web/index.html', import.meta.url), 'utf8') + app;
+  assert.ok(RECORRIDO_INICIO.length >= 5 && RECORRIDO_INICIO.length <= 8);
+  for (const p of RECORRIDO_INICIO) {
+    assert.ok(p.titulo.length <= 30, `título largo: ${p.titulo}`); frase(p.texto, 130, `parada «${p.titulo}»`);
+    const ancla = p.sel.match(/data-t="(\w+)"/)?.[1] ?? p.sel.split(' ').pop().replace(/^[#.]/, '');
+    assert.ok(new RegExp(`data-t="${ancla}"|id="${ancla}"|class="[^"]*\\b${ancla}\\b`).test(pagina), `la parada «${p.titulo}» apunta a ${p.sel}, que no existe en la app`);
+  }
+  assert.equal(RECORRIDO_INICIO.at(-1).sel, '#ayuda', 'el recorrido termina mostrando dónde está la ayuda');
+});
+
+test('cada pantalla dice para qué sirve, y su botón principal existe', () => {
+  for (const [k, nombre] of Object.entries(vistasApp)) frase(VISTA_PARA[k], 90, `para qué sirve ${nombre}`);
+  for (const k of Object.keys(VISTA_PARA)) assert.ok(vistasApp[k], `VISTA_PARA tiene ${k}, que no es una pantalla`);
+  for (const [k, [id, texto]] of Object.entries(VISTA_BOTON)) {
+    assert.ok(vistasApp[k], `VISTA_BOTON tiene ${k}, que no es una pantalla`); frase(texto, 110, `botón de ${k}`);
+    assert.ok(app.includes(`MODALS['${id}'] = `) && app.includes(`data-a="m" data-id="${id}"`), `${k}: no hay un botón que abra ${id}`);
   }
 });
 

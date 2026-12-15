@@ -357,3 +357,18 @@ dl.glos dd,dl.ritmo dd{margin:2px 0 0;color:var(--tinta-2);max-width:var(--medid
 .roles-b li{margin:6px 0}
 @media (forced-colors:active){.chipr.on{outline:2px solid CanvasText;outline-offset:-2px}}
 @media print{#ayuda,.roles-g,.bienvenida,.toca{display:none!important}details.proc{break-inside:avoid}}
+
+/* ----- recorrido guiado: ilumina una parte de la pantalla y la explica ----- */
+.rec{position:fixed;inset:0;z-index:300}
+.rec-foco{position:fixed;border-radius:12px;box-shadow:0 0 0 9999px rgba(8,18,32,.66);outline:2px solid #fff;pointer-events:none}
+.rec-caja{position:fixed;background:var(--papel);color:var(--tinta);border-radius:14px;padding:16px 18px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
+.rec-caja h2{font-size:18px;margin:2px 0 6px}
+.rec-caja p{margin:0 0 12px;max-width:none}
+.rec-caja .rec-n{font-size:13px;color:var(--tinta-2);margin:0}
+.rec-b{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.acomp{margin-bottom:16px;border-left:4px solid var(--accion)}
+.acomp .pasos-n{margin-bottom:0}
+details.pasos-f{background:var(--superficie);border-radius:12px;padding:4px 14px 6px;margin:6px 0 14px}
+@media (prefers-reduced-motion:no-preference){.rec-foco{transition:left .18s,top .18s,width .18s,height .18s}}
+@media (forced-colors:active){.rec-foco{outline:3px solid Highlight}.rec-caja{border:1px solid CanvasText}}
+@media print{.rec,.acomp{display:none!important}}

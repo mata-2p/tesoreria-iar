@@ -22,6 +22,8 @@
   Cache-Control: no-cache
 /guia.js
   Cache-Control: no-cache
+/recorrido.js
+  Cache-Control: no-cache
 /styles.css
   Cache-Control: no-cache
 /sw.js

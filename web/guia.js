@@ -246,6 +246,52 @@ export const GUIA_VISTA = {
   guia: { procesos: [], palabras: [] }
 };
 
+// Recorrido de primera vez: qué es cada parte de la pantalla de entrada. Cada parada apunta a un bloque real y lo explica en una frase.
+// La lista sirve para todos los roles: las paradas cuyo bloque no existe para un rol se saltan solas.
+export const RECORRIDO_INICIO = [
+  { sel: '#hero', titulo: 'Los saldos', texto: 'Cuánto hay en cada fondo. Lo calcula el sistema desde lo registrado; nadie lo escribe a mano.' },
+  { sel: '#nav', titulo: 'El menú', texto: 'Las secciones de la tesorería. Solo aparecen las que corresponden a tu rol.' },
+  { sel: '#view .acts', titulo: 'Lo que más harás', texto: 'Los botones grandes abren lo que harás más seguido. Cada uno dice lo que hace.' },
+  { sel: '#view .toca', titulo: 'Lo que te toca ahora', texto: 'Lo que espera por ti hoy. Un botón te lleva a hacerlo y «¿Cómo se hace?» te muestra los pasos.' },
+  { sel: '#view [data-t="esperan"]', titulo: 'Conteos por confirmar', texto: 'Si otra persona contó primero, aquí aparece su conteo para que anotes el tuyo.' },
+  { sel: '#view [data-t="aportes"]', titulo: 'Tus aportes', texto: 'Tus compromisos y tus recibos. Solo tú y tesorería ven esta información.' },
+  { sel: '#ayuda', titulo: 'Ayuda, siempre aquí', texto: 'En cualquier pantalla, este botón muestra paso a paso lo que se hace ahí. También repite este recorrido.' }
+];
+// Para qué sirve cada pantalla, en una frase (primera parada de su recorrido).
+export const VISTA_PARA = {
+  inicio: 'Lo que te toca hoy, los pendientes y dónde está el dinero.',
+  ofrendas: 'El registro de la ofrenda de cada reunión, contada por dos personas.',
+  recibos: 'Los recibos de los aportes al fondo del templo, cada uno con su número.',
+  libro: 'Todos los movimientos de dinero, del más nuevo al más antiguo.',
+  saldos: 'Cuánto hay en cada fondo y en cada caja o cuenta, y los arqueos.',
+  aprobar: 'Lo que espera el visto bueno de un miembro del directorio.',
+  cierre: 'El cierre de cada mes: qué falta, quién lo prepara y quién lo cierra.',
+  balance: 'El resumen del año, listo para presentarlo a la asamblea.',
+  obligaciones: 'Lo que la iglesia debe, con sus cuotas y sus pagos.',
+  metas: 'Cuánto se lleva pagado o reunido, y cuánto falta.',
+  personas: 'Las personas y entidades con las que trabaja la tesorería.',
+  acuerdos: 'Las decisiones del directorio o de la asamblea que respaldan gastos.',
+  revision: 'El espacio de la comisión revisora: observaciones, huellas y exportación.',
+  cartola: 'La comparación entre lo que dice el banco y lo registrado.',
+  bitacora: 'El registro de todo lo que se hizo y quién lo hizo. No se puede modificar.',
+  config: 'Los datos de la iglesia, las reglas de control y la revisión de seguridad.',
+  mios: 'Tus compromisos, tus aportes y tus recibos.',
+  cuenta: 'Tu contraseña y el segundo factor de tu usuario.',
+  guia: 'Tu rol, cada tarea paso a paso y las palabras de la tesorería.'
+};
+// El botón principal de cada pantalla (el formulario que abre) y qué se hace con él (segunda parada).
+export const VISTA_BOTON = {
+  ofrendas: ['conteo-nuevo', 'Abre el formulario para anotar un conteo. Se usa al terminar cada reunión.'],
+  recibos: ['recibo-nuevo', 'Abre el formulario del recibo. Se usa cada vez que alguien aporta.'],
+  saldos: ['arqueo-nuevo', 'Anota lo que contaste en la caja para compararlo con lo que dice el sistema.'],
+  obligaciones: ['oblig-nueva', 'Agrega una deuda, con su monto y su fecha de inicio.'],
+  metas: ['meta', 'Crea una meta para seguir el pago de una deuda o una campaña.'],
+  personas: ['persona-nueva', 'Agrega a una persona, siempre con su consentimiento.'],
+  acuerdos: ['acuerdo-nuevo', 'Anota un acuerdo para usarlo después como respaldo de un gasto.'],
+  revision: ['obs-nueva', 'Deja por escrito una pregunta o un reparo para que tesorería lo aclare.'],
+  cartola: ['cartola-imp', 'Sube la cartola del banco para compararla línea por línea.']
+};
+
 export const proceso = id => PROCESOS.find(p => p.id === id) || null;
 // Los roles de una persona, en el orden de la guía. Quien no tiene un rol en la tesorería es aportante.
 export const rolesDeGuia = roles => { const l = ORDEN_ROLES.filter(r => r !== 'aportante' && (roles || []).includes(r)); return l.length ? l : ['aportante']; };

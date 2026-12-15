@@ -6,7 +6,8 @@ import * as CFG from './config.js';
 import { Aviso, celdaCsv, errorEnEspanol, esErrorDeRed, mensajeDeCampo, montoLeer, montoFormatear, montoEnPalabras, rutValido, rutMostrar, emailValido, emailNormalizar, emailCompletar, emailSugerir,
   telefonoMostrar, telefonoSeparar, telefonoUnir, telefonoRevisar, PAISES, paisDe, nombrePropio, nombreRevisar, nombreUnir, nombreSeparar, nombrePila, nombreOrden, sinTildes, NOMBRES_MAX, APELLIDO_MAX,
   claveRevisar, largoDe, FECHA_MIN, FECHA_MAX } from './validar.js';
-import { ORDEN_ROLES, ROLES_GUIA, GLOSARIO, GUIA_VISTA, proceso, rolesDeGuia, procesosDe, puedeHacer } from './guia.js';
+import { ORDEN_ROLES, ROLES_GUIA, GLOSARIO, GUIA_VISTA, RECORRIDO_INICIO, VISTA_PARA, VISTA_BOTON, proceso, rolesDeGuia, procesosDe, puedeHacer } from './guia.js';
+import { iniciarRecorrido, cerrarRecorrido, recorridoActivo } from './recorrido.js';
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CFG;
 // Opcionales en config.js: minutos sin uso antes de cerrar la sesión y dirección del sitio de la iglesia (enlace «Sitio de la iglesia»).
 const INACTIVIDAD_MIN = Number(CFG.INACTIVIDAD_MIN) > 0 ? Number(CFG.INACTIVIDAD_MIN) : 30;
@@ -425,7 +426,9 @@ function etiquetar(root, pre) {
 function renderModal(force) {
   const m = S.modal; if (!m) return; if (m.form && !force) return;
   const ae = document.activeElement; if (!force && ae && $('#md').contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
-  const h = MODALS[m.k](m.id, m); if (h == null) { closeM(); return; }
+  let h = MODALS[m.k](m.id, m); if (h == null) { closeM(); return; }
+  const pg = m.guia && proceso(m.guia);   // se llegó desde la guía: los pasos quedan a la vista, arriba del formulario
+  if (pg) h = h.replace('</h2>', `</h2><details class="mas pasos-f" open><summary>Pasos de esta tarea</summary>${pasosHtml(pg)}</details>`);
   $('#md').innerHTML = '<button type="button" class="sec x no-print" data-a="close">Cerrar</button>' + h;
   etiquetar($('#md'), 'mc'); prepararFormularios($('#md')); const h2 = $('#md').querySelector('h2'); if (h2) { h2.id = 'md-t'; $('#md').setAttribute('aria-labelledby', 'md-t'); } else $('#md').removeAttribute('aria-labelledby');
   if (m.k === 'firma') iniciarFirma();
@@ -518,6 +521,7 @@ function avisos() {
 }
 function draw() {
   const p = me(), logged = !!S.session;
+  if (recorridoActivo() && (!logged || !p)) cerrarRecorrido(false);
   $('#brand-i').textContent = S.cfg.iglesia && S.cfg.iglesia !== 'Mi iglesia' ? S.cfg.iglesia : IGLESIA;
   document.title = 'Tesorería' + (S.cfg.iglesia ? ' · ' + S.cfg.iglesia : '');
   $('#who').textContent = p ? nombrePila(p) : logged ? S.session.user.email : '';
@@ -540,7 +544,7 @@ function draw() {
   // D3: la pestaña activa siempre a la vista
   for (const n of [$('#nav'), $('#sub')]) { const on = n.querySelector('.on'); if (on && n.scrollWidth > n.clientWidth) n.scrollLeft = Math.max(0, on.offsetLeft - (n.clientWidth - on.offsetWidth) / 2); }
   const a = document.activeElement, aid = a?.id, ss = a?.selectionStart;
-  pintar(V[v]());
+  pintar(acompana(v) + V[v]());
   if (aid && !$('#md').contains(a)) { const n = document.getElementById(aid); if (n && n !== a) { n.focus(); try { if (ss != null) n.setSelectionRange(ss, ss); } catch { } } }
   if (S.modal) renderModal();
   if (V[v].after) V[v].after();
@@ -557,7 +561,7 @@ function inicioContador() {
   return `<div class="row sp" style="margin-bottom:14px"><h2 style="margin:0">Hola, ${esc(nombrePila(p))}</h2><span class="small mut">Hoy ${fdate(hoy())}</span></div>
   ${bienvenida()}
   <div class="acts"><button class="big-act" data-a="m" data-id="conteo-nuevo">Contar ofrenda</button></div>
-  <h3>Conteos que esperan tu confirmación</h3>
+  <h3 data-t="esperan">Conteos que esperan tu confirmación</h3>
   ${porConf.length ? porConf.map(c => `<div class="card row sp"><div><b>${esc(c.reunion)}</b> · ${fdate(c.fecha)}<div class="small mut">Contó ${esc(pname(c.contador1_id))}. Cuenta tú el dinero sin mirar su registro y anota lo que te dé.</div></div><button data-a="m" data-id="conteo:${esc(c.id)}">Confirmar mi conteo</button></div>`).join('') : '<div class="empty">No hay conteos esperando a un segundo contador.</div>'}
   ${arq.length ? `<h3>Arqueos que esperan una segunda firma</h3>${arq.map(a => `<div class="card row sp"><div><b>${esc(cname(a.custodia_id))}</b> · ${fdate(a.fecha)} · contado ${clp(a.contado)}<div class="small mut">Registró ${esc(pname(a.persona1_id))}. Firma solo si estuviste en el conteo.</div></div><button class="sec" data-a="arqueo-ok" data-id="${esc(a.id)}">Confirmar como segunda persona</button></div>`).join('')}` : ''}
   <h3>Tus últimos conteos</h3>${tbl(['Folio', 'Fecha', 'Reunión', 'Estado'], mios.map(c => ({ attrs: `class="clk" data-a="m" data-id="conteo:${esc(c.id)}"`, cells: [fol('C', c.folio), fdate(c.fecha), esc(c.reunion), est(c.estado)] })), 'Aún no registras conteos.')}`;
@@ -647,13 +651,28 @@ const guiaVista = () => { if (S.guiaOk === firmaGuia()) return true; try { retur
 function procAccion(p) {
   if (!p.accion || !puedeHacer(p, me()?.roles)) return '';
   const [t, id, txt] = p.accion;
-  if (t === 'm') return `<button type="button" data-a="m" data-id="${esc(id)}">${esc(txt)}</button>`;
-  return veVista(id) ? `<button type="button" data-a="ir" data-id="${esc(id)}">${esc(txt)}</button>` : '';
+  if (t === 'v' && !veVista(id)) return '';
+  return `<button type="button" data-a="hacer" data-id="${esc(p.id)}">${esc(txt)}</button>`;   // abre el formulario o la pantalla, con los pasos a la vista
+}
+const pasosHtml = p => `<ol class="pasos-n">${p.pasos.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
+// Pasos de la tarea que se está haciendo, arriba de la pantalla donde se hace. Se ocultan con un botón.
+function acompana(v) {
+  const p = S.acomp && proceso(S.acomp); if (!p || p.accion?.[1] !== v) return '';
+  return `<section class="card acomp" aria-label="Pasos de la tarea"><div class="row sp"><b>Estás haciendo: ${esc(p.titulo)}</b><button type="button" class="lnk" data-a="acomp-fin">Ocultar los pasos</button></div>${pasosHtml(p)}</section>`;
+}
+// Recorrido de una pantalla: para qué sirve, su botón principal y dónde está la ayuda. La de entrada tiene el suyo.
+function paradasDe(v) {
+  if (v === VIEWS()[0][0]) return RECORRIDO_INICIO;
+  const b = VISTA_BOTON[v], sel = b && `#view [data-a="m"][data-id="${b[0]}"]`, boton = sel && $(sel);
+  return [{ sel: '#view h1', titulo: Object.fromEntries(VIEWS())[v] || 'Esta pantalla', texto: VISTA_PARA[v] || '' },
+    boton && { sel, titulo: `El botón «${boton.textContent.trim()}»`, texto: b[1] },
+    { sel: '#sub', titulo: 'Las pantallas de esta sección', texto: 'Con estas pestañas pasas de una pantalla a otra dentro de la misma sección.' },
+    RECORRIDO_INICIO[RECORRIDO_INICIO.length - 1]].filter(Boolean);
 }
 function procCuerpo(p) {
   const b = procAccion(p);
   return `<p class="small cuando"><b>Cuándo:</b> ${esc(p.cuando)}</p>
-  <ol class="pasos-n">${p.pasos.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+  ${pasosHtml(p)}
   ${p.nota ? `<p class="small">${esc(p.nota)}</p>` : ''}
   <p class="porque"><b>Por qué importa:</b> ${esc(p.porque)}</p>
   ${b ? `<div class="row">${b}</div>` : ''}`;
@@ -666,12 +685,10 @@ const palabrasHtml = ks => `<dl class="glos">${ks.filter(k => GLOSARIO[k]).map(k
 // Primera vez, o rol nuevo: quién eres aquí, qué haces y por dónde empezar. Se cierra con «Entendido» y no vuelve a salir.
 function bienvenida() {
   if (!me() || guiaVista()) return '';
-  const roles = misRolesGuia(), primeros = roles.map(r => proceso(ROLES_GUIA[r].procesos[0])).filter(Boolean).slice(0, 3);
-  return `<section class="card bienvenida" aria-labelledby="bv-t"><h3 id="bv-t" style="margin-top:0">${roles.length > 1 ? 'Tus roles en la tesorería' : 'Tu rol en la tesorería'}</h3>
-  <ul class="roles-b">${roles.map(r => `<li><b>${esc(ROLES_GUIA[r].titulo)}.</b> ${esc(ROLES_GUIA[r].frase)}</li>`).join('')}</ul>
-  <p class="small mut" style="margin:10px 0 6px">Para empezar, mira cómo se hace:</p>
-  <div class="row">${primeros.map(x => `<button type="button" class="sec" data-a="guia" data-id="${esc(x.id)}">${esc(x.titulo)}</button>`).join('')}</div>
-  <div class="row" style="margin-top:14px"><button type="button" data-a="ir" data-id="guia">Ver mi guía</button><button type="button" class="lnk" data-a="guia-ok">Entendido, no mostrar de nuevo</button></div></section>`;
+  const roles = misRolesGuia(), g = ROLES_GUIA[roles[0]];
+  return `<section class="card bienvenida" aria-labelledby="bv-t"><h3 id="bv-t" style="margin-top:0">${roles.length > 1 ? 'Tus roles: ' : 'Tu rol: '}${esc(roles.map(r => ROLES_GUIA[r].titulo).join(', '))}</h3>
+  <p style="margin:4px 0 12px">${esc(g.frase)} ¿Te muestro la pantalla? Toma un minuto.</p>
+  <div class="row"><button type="button" data-a="recorrido">Mostrarme la pantalla</button><button type="button" class="sec" data-a="ir" data-id="guia">Ver mi guía</button><button type="button" class="lnk" data-a="guia-ok">Ahora no</button></div></section>`;
 }
 V.guia = () => {
   const mios = misRolesGuia(), rol = ROLES_GUIA[S.guiaRol] ? S.guiaRol : mios[0], g = ROLES_GUIA[rol], otros = ORDEN_ROLES.filter(r => !mios.includes(r));
@@ -1019,7 +1036,7 @@ V.mios = () => {
   return `<h2>Mis aportes</h2><p class="mut" style="margin-top:0">${esc(ec.persona)} · solo tú y tesorería ven esta información.</p>
   ${bienvenida()}
   ${(S.entregas || []).length ? `<div class="note"><b>Tesorería registró una entrega a tu nombre.</b> Confirma solo si ya recibiste el dinero.${S.entregas.map(x => `<div class="row sp" style="margin-top:8px"><span>${fdate(x.fecha)} · ${esc(x.glosa)} · <b>${clp(x.monto)}</b></span><button data-a="entrega-usuario" data-id="${esc(x.id)}">Confirmo que lo recibí</button></div>`).join('')}</div>` : ''}
-  <h3>Compromisos</h3>${tbl(['Fondo', 'Tu compromiso', 'Desde', '$Lo que has aportado'], (ec.compromisos || []).map(c => ({ cells: [esc(c.fondo), clp(c.cuota) + ' ' + esc(PERIODIC[c.periodicidad].toLowerCase()), fdate(c.inicio), clp(c.pagado)] })), 'No tienes compromisos registrados.')}
+  <h3 data-t="aportes">Compromisos</h3>${tbl(['Fondo', 'Tu compromiso', 'Desde', '$Lo que has aportado'], (ec.compromisos || []).map(c => ({ cells: [esc(c.fondo), clp(c.cuota) + ' ' + esc(PERIODIC[c.periodicidad].toLowerCase()), fdate(c.inicio), clp(c.pagado)] })), 'No tienes compromisos registrados.')}
   <p class="small mut">Gracias por tu aporte. Si ves algún dato que no calza, avísale a tesorería.</p>
   <h3>Recibos</h3>${tbl(['Folio', 'Fecha', 'Concepto', 'Medio', 'Estado', '$Monto', ''], (ec.recibos || []).map(r => ({ cells: [fol('R', r.folio), fdate(r.fecha), r.clase === 'cuota' ? 'Cuota ' + esc(r.periodo ? fmes(r.periodo) : '') : 'Aporte', esc(MEDIOS[r.medio]), est(r.estado), clp(r.monto), `<a href="#v=${esc(r.codigo)}">Verificar</a>`] })), 'Aún no tienes recibos.')}`;
 };
@@ -1321,6 +1338,8 @@ MODALS['ayuda'] = id => {
   const todos = g.procesos.map(proceso).filter(Boolean), mios = todos.filter(x => puedeHacer(x, me()?.roles)), l = [...mios, ...todos.filter(x => !mios.includes(x))];
   const rol = ROLES_GUIA[misRolesGuia()[0]];
   return `<h2>Ayuda · ${esc(nombre)}</h2>
+  <p class="lead">${esc(VISTA_PARA[v] || '')}</p>
+  <div class="row" style="margin-bottom:6px"><button type="button" class="sec" data-a="recorrido" data-id="${esc(v)}">Mostrarme esta pantalla</button></div>
   ${l.length ? `<h3>Paso a paso</h3>${l.map((x, i) => procHtml(x, i === 0)).join('')}`
     : `<p class="lead">${esc(rol.frase)}</p><h3>Lo que haces en tu rol</h3>${procesosDe(me()?.roles).slice(0, 4).map((x, i) => procHtml(x, i === 0)).join('')}`}
   ${g.palabras.length ? `<h3>Palabras que verás aquí</h3>${palabrasHtml(g.palabras)}` : ''}${pie}`;
@@ -1369,6 +1388,19 @@ A.guia = id => openM({ k: 'ayuda', id: 'p:' + id });
 A.ir = id => { closeM(); if (location.hash.slice(1) === id) { draw(); scrollTo(0, 0); } else location.hash = id; };
 A['guia-rol'] = id => { S.guiaRol = id; draw(); $(`[data-a="guia-rol"][data-id="${id}"]`)?.focus(); };
 A['guia-ok'] = () => { S.guiaOk = firmaGuia(); try { localStorage.setItem(GK, S.guiaOk); } catch { } draw(); $('#view').focus(); };
+// Hacer una tarea desde la guía: abre su formulario, o va a su pantalla, con los pasos a la vista.
+A.hacer = id => { const p = proceso(id); if (!p?.accion) return; if (p.accion[0] === 'm') openM({ k: p.accion[1], guia: id }); else { S.acomp = id; A.ir(p.accion[1]); } };
+A['acomp-fin'] = () => { S.acomp = null; draw(); $('#view').focus(); };
+// Recorrido guiado de una pantalla. Si no hay nada que mostrar (o la pantalla no se puede medir), abre la ayuda escrita.
+A.recorrido = id => {
+  const v = id && veVista(id) ? id : view(), entrada = v === VIEWS()[0][0];
+  const partir = () => {
+    const n = iniciarRecorrido(paradasDe(v), { fondo: FONDO, alCerrar: () => { if (entrada && !guiaVista()) A['guia-ok'](); else $('#view').focus(); } });
+    if (!n) openM({ k: 'ayuda', id: v });
+  };
+  closeM();
+  if (view() !== v || location.hash.slice(1) !== v) { location.hash = v; setTimeout(partir, 120); } else partir();
+};
 A.recargar = () => refresh();
 A['libro-todo'] = () => { S.f.mes = ''; S.f.lim = 100; draw(); };
 A['libro-mas'] = () => { S.f.lim = (S.f.lim || 100) + 100; draw(); };
@@ -1664,7 +1696,7 @@ document.addEventListener('keydown', e => {
 });
 // Un grupo plegable de un formulario recuerda si quedó abierto cuando el diálogo se vuelve a dibujar.
 document.addEventListener('toggle', e => { const d = e.target; if (S.modal && d.dataset?.k && $('#md').contains(d)) S.modal[d.dataset.k] = d.open; marcarDesplazables(); }, true);
-addEventListener('hashchange', () => { const r = rutaPublica(); if (r) { cargarPublica(r); return; } if (S.pub) { S.pub = null; } closeM(); draw(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { cerrarRecorrido(false); const r = rutaPublica(); if (r) { cargarPublica(r); return; } if (S.pub) { S.pub = null; } closeM(); draw(); scrollTo(0, 0); });
 $('#salir').addEventListener('click', async () => {
   const n = cola().length + rechazados().length;
   if (n && !confirm(`Hay ${n} registro(s) guardados en este teléfono que no se han registrado. Si sales, se borran del teléfono. ¿Salir igual?`)) return;

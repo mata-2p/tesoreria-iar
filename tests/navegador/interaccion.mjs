@@ -128,32 +128,66 @@ async function abrir(sesion, extra = '', antes = '') {
   ok((await pub.page.textContent('#view h1')).startsWith('Metas') && (await pub.page.textContent('article.meta h2, article.meta h3')) === 'Reparar el techo del templo' && !(await pub.page.$('form[data-f=auth]')) && !(await pub.page.$('article.meta details')), 'la página pública muestra las metas públicas sin pedir usuario y sin el detalle interno');
   ok(!pub.errores.length, 'sin errores de JavaScript en la página pública ' + pub.errores.join('|')); await pub.ctx.close();
 }
-{ // guía y ayuda: primera visita, teclado, foco y memoria de la bienvenida
+{ // primera visita: bienvenida corta, recorrido guiado sobre la pantalla real, ayuda y tareas acompañadas
   const { ctx, page, errores } = await abrir(true);
   const txt = s => page.$eval(s, e => e.textContent.replace(/\s+/g, ' ').trim()).catch(() => null);
-  ok((await txt('.bienvenida'))?.includes('en la tesorería') && await page.isVisible('#ayuda') && await page.isVisible('.toca'), 'primera visita: Inicio presenta el rol, lo que toca ahora y el botón Ayuda');
+  const rec = () => page.evaluate(() => { const c = document.querySelector('.rec-caja'), f = document.querySelector('.rec-foco'); if (!c) return null; const r = c.getBoundingClientRect(), b = f.getBoundingClientRect();
+    return { n: document.querySelector('#rec-n').textContent, t: document.querySelector('#rec-t').textContent, x: document.querySelector('#rec-x').textContent, dentro: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+      foco: b.width > 20 && b.height > 20 && b.right <= innerWidth + 1 && b.bottom <= innerHeight + 1, tapa: b.height < innerHeight * 0.5 && !(r.right <= b.left || r.left >= b.right || r.bottom <= b.top || r.top >= b.bottom),
+      activo: document.activeElement?.dataset?.rec || null, inerte: document.querySelector('#view').hasAttribute('inert'), boton: document.querySelector('[data-rec=sig]').textContent, vivo: document.querySelector('#vivo').textContent }; });
+  ok((await txt('.bienvenida'))?.startsWith('Tus roles: ') && (await txt('.bienvenida')).length < 330 && await page.isVisible('#ayuda') && await page.isVisible('.toca'), 'primera visita: una bienvenida corta, lo que toca ahora y el botón Ayuda');
+  await page.click('.bienvenida [data-a="recorrido"]'); await page.waitForTimeout(350);
+  let e = await rec();
+  ok(e && e.n === 'Paso 1 de 5' && e.t === 'Los saldos' && e.dentro && e.foco && !e.tapa && e.activo === 'sig' && e.inerte && e.vivo.startsWith('Paso 1 de 5. Los saldos.'), 'el recorrido ilumina el primer bloque real, lo explica dentro de la pantalla, deja el foco en «Siguiente» y lo anuncia');
+  const vistos = [e.t], mal = [];
+  for (let k = 0; k < 4; k++) { await page.keyboard.press('Enter'); await page.waitForTimeout(300); e = await rec(); vistos.push(e.t); if (!e.dentro) mal.push(e.t + ': la explicación sale de la pantalla'); if (!e.foco) mal.push(e.t + ': el marco no se ve'); if (e.tapa) mal.push(e.t + ': la explicación tapa el bloque'); if (e.x.length > 130) mal.push(e.t + ': texto largo'); }
+  ok(vistos.join(' > ') === 'Los saldos > El menú > Lo que más harás > Lo que te toca ahora > Ayuda, siempre aquí' && !mal.length, 'con Enter recorre los cinco bloques del tesorero, cada uno a la vista y sin taparlo ' + mal.join('; '));
+  ok(e.boton === 'Listo' && await page.evaluate(() => document.querySelector('[data-rec=fin]').hidden), 'en la última parada el botón dice «Listo» y ya no hace falta «Saltar»');
+  await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(250);
+  for (let k = 0; k < 5; k++) await page.keyboard.press('Tab');
+  ok((await rec()).n === 'Paso 4 de 5' && await page.evaluate(() => !!document.activeElement.closest('.rec-caja')), 'la flecha izquierda vuelve atrás y el tabulador no sale de la explicación');
+  await page.keyboard.press('ArrowRight'); await page.waitForTimeout(250); await page.click('[data-rec=sig]'); await page.waitForTimeout(300);
+  ok(!(await page.$('.rec')) && !(await page.$('.bienvenida')) && await page.evaluate(() => document.activeElement.id === 'view' && !document.querySelector('#view').hasAttribute('inert') && !document.querySelector('header.top').hasAttribute('inert')), 'al terminar, la pantalla vuelve a responder, la bienvenida se va y el foco queda en el contenido');
+  await page.reload(); await page.waitForTimeout(800);
+  ok(!(await page.$('.bienvenida')) && await page.isVisible('.toca'), 'al volver a entrar, la bienvenida no reaparece');
+  // Ayuda con teclado y recorrido de otra pantalla
+  await page.goto('http://tesoreria.local/#ofrendas'); await page.waitForTimeout(300);
   await page.focus('#ayuda'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
-  ok(await page.isVisible('#md') && (await txt('#md h2'))?.startsWith('Ayuda · ') && await page.evaluate(() => document.querySelector('#md').contains(document.activeElement) || document.activeElement.id === 'md'), 'Ayuda se abre con Enter y el foco entra al diálogo');
+  ok(await page.isVisible('#md') && (await txt('#md h2')) === 'Ayuda · Ofrendas' && (await txt('#md .lead'))?.includes('contada por dos personas') && await page.evaluate(() => document.querySelector('#md').contains(document.activeElement) || document.activeElement.id === 'md'), 'Ayuda se abre con Enter, dice para qué sirve la pantalla y el foco entra al diálogo');
   await page.keyboard.press('Escape'); await page.waitForTimeout(250);
   ok(!(await page.isVisible('#md')) && await page.evaluate(() => document.activeElement.id) === 'ayuda', 'Escape cierra la ayuda y el foco vuelve al botón Ayuda');
-  await page.click('.bienvenida [data-a="guia"]'); await page.waitForTimeout(250);
-  ok((await page.$$('#md ol.pasos-n li')).length >= 3 && (await txt('#md'))?.includes('Por qué importa'), 'desde la bienvenida se abren los pasos de la primera tarea, con su porqué');
+  await page.click('#ayuda'); await page.waitForTimeout(250); await page.click('#md [data-a="recorrido"]'); await page.waitForTimeout(400);
+  const paradas = [], mal2 = []; for (let k = 0; k < 6; k++) { const r = await rec(); if (!r) break; paradas.push(r.t); if (!r.dentro || !r.foco || r.tapa) mal2.push(r.t); if (r.boton === 'Listo') break; await page.keyboard.press('Enter'); await page.waitForTimeout(280); }
+  ok(paradas[0] === 'Ofrendas' && paradas.includes('El botón «Contar ofrenda»') && paradas.at(-1) === 'Ayuda, siempre aquí' && paradas.length >= 3 && !mal2.length, '«Mostrarme esta pantalla» recorre la pantalla: para qué sirve, su botón principal y la ayuda → ' + paradas.join(' > '));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+  ok(!(await page.$('.rec')) && !(await page.$('#view[inert]')), 'Escape termina el recorrido en cualquier momento');
+  // en pantalla ancha la explicación también queda dentro
+  await page.setViewportSize({ width: 1280, height: 800 }); await page.goto('http://tesoreria.local/#inicio'); await page.waitForTimeout(300);
+  await page.click('#ayuda'); await page.waitForTimeout(250); await page.click('#md [data-a="recorrido"]'); await page.waitForTimeout(400);
+  const anchas = []; for (let k = 0; k < 6; k++) { const r = await rec(); if (!r) break; if (!r.dentro || !r.foco || r.tapa) anchas.push(r.t); if (r.boton === 'Listo') break; await page.click('[data-rec=sig]'); await page.waitForTimeout(280); }
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
-  await page.click('.bienvenida [data-a="ir"][data-id="guia"]'); await page.waitForTimeout(300);
+  ok(!anchas.length, 'en un computador el recorrido también queda a la vista ' + anchas.join(', '));
+  await page.setViewportSize({ width: 390, height: 844 });
+  // la guía y las tareas acompañadas
+  await page.goto('http://tesoreria.local/#guia'); await page.waitForTimeout(300);
   const abiertas = () => page.$$eval('details.proc', l => l.filter(d => d.open).length);
-  ok((await txt('#view h1')) === 'Guía' && await abiertas() === 1, '«Ver mi guía» lleva a la guía, con la primera tarea abierta');
+  ok((await txt('#view h1')) === 'Guía' && await abiertas() === 1, 'la guía abre con la primera tarea desplegada');
   await page.locator('details.proc').nth(1).locator('summary').focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
   ok(await abiertas() === 2, 'una tarea se abre con el teclado');
+  await page.$eval('#proc-registrar-gasto', d => { d.open = true; }); await page.click('#proc-registrar-gasto [data-a="hacer"]'); await page.waitForTimeout(300);
+  ok(await page.isVisible('#md form') && (await page.$$('#md details.pasos-f[open] ol.pasos-n li')).length === 5, 'hacer una tarea desde la guía abre su formulario con los pasos arriba');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+  await page.$eval('#proc-recibir-conteo', d => { d.open = true; }); await page.click('#proc-recibir-conteo [data-a="hacer"]'); await page.waitForTimeout(350);
+  ok(page.url().endsWith('#ofrendas') && (await txt('.acomp'))?.startsWith('Estás haciendo: Recibir una ofrenda ya contada') && (await page.$$('.acomp ol.pasos-n li')).length === 3, 'una tarea que se hace en otra pantalla lleva ahí con sus pasos a la vista');
+  await page.click('.acomp [data-a="acomp-fin"]'); await page.waitForTimeout(200);
+  ok(!(await page.$('.acomp')), 'los pasos se ocultan cuando la persona lo pide');
+  await page.goto('http://tesoreria.local/#guia'); await page.waitForTimeout(300);
   await page.click('.chipr[data-id="revisor"]'); await page.waitForTimeout(200);   // el usuario de prueba es administrador, tesorero y contador
-  ok(await page.evaluate(() => document.activeElement?.dataset?.id) === 'revisor' && (await txt('#rol-t'))?.includes('no es tu rol') && (await txt('#proc-revisar summary'))?.includes('Lo hace: Comisión revisora') && !(await page.$('#proc-revisar [data-a]')), 'se puede mirar otro rol: el foco sigue en él y no se ofrece hacer lo que no corresponde');
+  ok(await page.evaluate(() => document.activeElement?.dataset?.id) === 'revisor' && (await txt('#rol-t'))?.includes('no es tu rol') && (await txt('#proc-revisar summary'))?.includes('Lo hace: Comisión revisora') && !(await page.$('#proc-revisar [data-a]')),
+    'se puede mirar otro rol: el foco sigue en él y no se ofrece hacer lo que no corresponde');
   const bajos = await page.$$eval('.chipr, details.proc > summary, #view button', l => l.filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height < 44; }).map(e => e.textContent.trim().slice(0, 30)));
   ok(!bajos.length, 'en la guía, todo lo que se toca mide al menos 44 px de alto ' + bajos.join(' | '));
-  await page.goto('http://tesoreria.local/#inicio'); await page.waitForTimeout(300);
-  await page.click('[data-a="guia-ok"]'); await page.waitForTimeout(200);
-  ok(!(await page.$('.bienvenida')) && await page.evaluate(() => document.activeElement.id) === 'view', '«Entendido» quita la bienvenida y deja el foco en el contenido');
-  await page.reload(); await page.waitForTimeout(800);
-  ok(!(await page.$('.bienvenida')) && await page.isVisible('.toca'), 'al volver a entrar, la bienvenida no reaparece y «Lo que te toca ahora» sigue');
-  ok(!errores.length, 'sin errores de JavaScript en la guía ' + errores.join('|')); await ctx.close();
+  ok(!errores.length, 'sin errores de JavaScript en la guía y el recorrido ' + errores.join('|')); await ctx.close();
 }
 { // la app nueva con una base que todavía no se actualiza: avisa qué hacer y lo demás sigue funcionando
   const falta = f => `{ code: 'PGRST202', message: 'Could not find the function public.${f} in the schema cache' }`;

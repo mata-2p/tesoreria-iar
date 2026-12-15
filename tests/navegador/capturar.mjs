@@ -95,6 +95,9 @@ for (const rol of ROLES) {
         await page.waitForTimeout(200);
         if (await page.$('#ov.on')) { const k = id.split(':')[0]; await medir(page, `${rol}/${v}/dialogo:${k}/${vn}`, `${rol}-${v}-dlg-${k}-${vn}.png`); await page.evaluate(() => window.__t?.closeM?.()); await page.keyboard.press('Escape'); await page.waitForTimeout(120); }
       }
+      // el recorrido guiado de primera vez, abierto en su primera parada
+      const rc = await page.$('#view .bienvenida [data-a="recorrido"]');
+      if (rc) { try { await rc.click({ timeout: 1500 }); await page.waitForTimeout(300); if (await page.$('.rec')) { await medir(page, `${rol}/${v}/recorrido/${vn}`, `${rol}-${v}-recorrido-${vn}.png`); await page.keyboard.press('Escape'); await page.waitForTimeout(200); } } catch { } }
       // la ayuda de esta pantalla (botón «Ayuda» del encabezado)
       const ay = await page.$('#ayuda:not([hidden])');
       if (ay) { try { await ay.click({ timeout: 1500 }); await page.waitForTimeout(200); if (await page.$('#ov.on')) { await medir(page, `${rol}/${v}/dialogo:ayuda/${vn}`, `${rol}-${v}-dlg-ayuda-${vn}.png`); await page.keyboard.press('Escape'); await page.waitForTimeout(150); } } catch { } }
