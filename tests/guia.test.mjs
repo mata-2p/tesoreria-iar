@@ -113,5 +113,11 @@ test('el aviso de datos tiene versión, resumen y detalle, y las pruebas del nav
   for (const t of ['Quién es responsable', 'Qué datos', 'Para qué', 'Quién los ve', 'Por cuánto tiempo', 'Tus derechos']) assert.ok(AVISO_DATOS.detalle.some(([x]) => x === t), 'falta en el detalle: ' + t);
   assert.ok(AVISO_DATOS.resumen.some(x => /dato sensible/.test(x)), 'dice que aportar a una iglesia revela la fe, un dato sensible');
   assert.ok(AVISO_DATOS.resumen.some(x => /retirar/.test(x) && /Mi cuenta/.test(x)), 'dice cómo retirar la autorización');
+  assert.ok(AVISO_DATOS.resumen.some(x => /Ley 19\.628/.test(x) && /exige/.test(x)), 'el resumen dice qué ley pide la autorización');
+  const ley = AVISO_DATOS.detalle.find(([t]) => t === 'Qué dice la ley');
+  assert.ok(ley && /artículo 4/.test(ley[1]) && /artículo 10/.test(ley[1]) && /Ley 21\.719/.test(ley[1]) && /15 de octubre de 2027/.test(ley[1]), 'el detalle cita los artículos y la fecha de la reforma');
+  assert.deepEqual(AVISO_DATOS.leyes.map(([n]) => n), ['Ley 19.628', 'Ley 21.719']);
+  for (const [, u] of AVISO_DATOS.leyes) assert.match(u, /^https:\/\/www\.bcn\.cl\/leychile\//, 'las leyes enlazan al texto oficial en bcn.cl');
   for (const f of ['tests/navegador/muestra.sql', 'tests/navegador/recien.sql']) assert.ok(fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8').includes(`'${AVISO_DATOS.version}', repeat('0', 64), 'acepta'`), `${f} debe dar por aceptada la versión ${AVISO_DATOS.version}`);
+  for (const f of ['tests/navegador/muestra.sql', 'tests/navegador/recien.sql']) for (const [, v] of fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8').matchAll(/version = '([^']*)'/g)) assert.equal(v, AVISO_DATOS.version, `${f} compara con otra versión del aviso`);
 });

@@ -307,13 +307,14 @@ export const puedeHacer = (p, roles) => p.roles.some(r => rolesDeGuia(roles).inc
 
 // Aviso de datos personales que cada persona acepta o no, con un botón, en su primer ingreso (Ley 19.628 y Ley 21.719).
 // Si cambia el texto, sube la versión: la app vuelve a pedir la respuesta a todos, y la base guarda la versión y la huella del texto.
-// Es un borrador del sistema: que lo revise alguien con formación en derecho antes de usarlo en serio.
+// Una abogada revisó el texto en diciembre de 2026. Si cambia algo de fondo, que lo vuelva a revisar alguien con formación en derecho.
+// Hoy rige la Ley 19.628; su reforma, la Ley 21.719, rige desde el 15-10-2027 (Ley 21.855). Al llegar esa fecha, revisa el aviso.
 export const AVISO_DATOS = {
-  version: '2026-12',
+  version: '2026-12.1',
   resumen: [
     'Guardamos tu nombre, tu contacto y, si lo das, tu RUT; tus aportes, compromisos y recibos; y lo que haces en la app.',
     'Es solo para llevar la tesorería de la iglesia: registrar ofrendas y aportes, emitir tus recibos y rendir cuentas.',
-    'Que aportes a una iglesia revela tu fe, y la ley lo trata como un dato sensible. Por eso te pedimos tu autorización.',
+    'Que aportes a una iglesia revela tu fe, y la Ley 19.628 lo trata como un dato sensible: nos exige tu autorización para guardarlo.',
     'Tus aportes con tu nombre solo los ven tesorería, quienes aprueban y la comisión revisora. La congregación ve solo totales, sin nombres.',
     'No entregamos tus datos a nadie fuera de la iglesia, salvo que una ley lo exija.',
     'Puedes pedir ver, corregir o borrar tus datos, y retirar esta autorización cuando quieras desde «Mi cuenta».'
@@ -323,9 +324,15 @@ export const AVISO_DATOS = {
     ['Qué datos', 'Nombre, correo y teléfono; RUT solo si un trámite lo pide; tu grupo familiar y si integras el directorio; tus aportes, compromisos, recibos y cuotas; y un registro de lo que haces en la app, con fecha y hora.'],
     ['Para qué', 'Registrar ofrendas, diezmos y aportes; emitir y verificar tus recibos; llevar compromisos y cuotas; rendir cuentas a la asamblea y a la comisión revisora; y cumplir obligaciones contables y tributarias. No se usan para nada más.'],
     ['Con qué autorización', 'Con tu consentimiento, que das al tocar «Acepto». La app guarda la fecha, la versión de este aviso y tu usuario.'],
+    ['Qué dice la ley', 'La Ley 19.628, sobre protección de la vida privada, permite guardar datos personales solo con la autorización expresa de la persona, después de informarle para qué se usarán (artículo 4). Los datos sensibles, como los que revelan las creencias religiosas, solo se pueden tratar con ese consentimiento o si una ley lo autoriza (artículo 10). Desde el 15 de octubre de 2027 rige su reforma, la Ley 21.719, que refuerza estos derechos y crea una agencia que los fiscaliza.'],
     ['Quién los ve', 'Tú ves todo lo tuyo. Tesorería, quienes aprueban y la comisión revisora ven los aportes con nombre. Quienes cuentan las ofrendas y el secretario no los ven. La congregación ve solo resúmenes sin nombres.'],
     ['Dónde se guardan', 'En un servicio de base de datos en la nube (Supabase), con acceso solo con usuario y contraseña y una copia de respaldo cifrada. Los servidores pueden estar fuera de Chile.'],
     ['Por cuánto tiempo', 'Mientras participes de la iglesia. Los registros contables se guardan al menos 6 años, como pide la ley tributaria. Si pides borrar tus datos, los montos quedan sin tu nombre para que las cuentas sigan cuadrando.'],
     ['Tus derechos', 'Pedir ver tus datos, corregirlos, borrarlos u oponerte a un uso, y retirar tu autorización cuando quieras. Retirarla no cambia lo hecho antes. Si no te responden, puedes reclamar ante la autoridad que corresponda.']
+  ],
+  // Texto oficial en la Biblioteca del Congreso Nacional (bcn.cl). Solo direcciones https de bcn.cl.
+  leyes: [
+    ['Ley 19.628', 'https://www.bcn.cl/leychile/navegar?idNorma=141599'],
+    ['Ley 21.719', 'https://www.bcn.cl/leychile/navegar?idNorma=1209272']
   ]
 };

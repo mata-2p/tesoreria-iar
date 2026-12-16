@@ -87,6 +87,9 @@ const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) proc
   check(/Tus datos en la tesorería/.test(x.v) && x.nav === 0 && w.document.querySelector('[data-a="datos-acepto"]') && w.document.querySelector('[data-a="datos-no"]'),
     'C1 quien aún no responde ve primero el aviso de datos, con «Acepto» y «No acepto», y nada más de la app');
   check(/dato sensible/.test(x.v) && /Mi cuenta/.test(x.v) && w.document.querySelector('details.aviso-det'), 'C2 el aviso dice por qué se pide, cómo retirarlo y trae el texto completo');
+  { const ls = [...w.document.querySelectorAll('.aviso-leyes a')];
+    check(ls.length === 2 && ls.every(a => a.href.startsWith('https://www.bcn.cl/') && a.target === '_blank' && a.rel === 'noopener noreferrer' && /otra pestaña/.test(a.textContent)) && /Ley 19\.628/.test(x.v),
+      'C2b el aviso nombra la Ley 19.628 y enlaza al texto oficial en otra pestaña, sin entregar la dirección de la app'); }
   w.location.hash = 'movimientos'; t.draw(); check(/Tus datos en la tesorería/.test(ver().v), 'C3 no se llega a otra pantalla por la dirección sin responder');
   t.S.consents = [{ persona_id: 'p-yo', version: AVISO_DATOS.version, decision: 'rechaza', created_at: hoy + 'T10:00:00-03:00' }]; t.draw();
   check(/respondiste que no aceptas/.test(ver().v), 'C4 quien no aceptó lo ve al volver a entrar y puede aceptar');
