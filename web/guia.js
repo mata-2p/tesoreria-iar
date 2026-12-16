@@ -175,7 +175,7 @@ export const PROCESOS = [
     porque: 'La ley pide el permiso de la persona para guardar sus datos.',
     accion: ['m', 'persona-nueva', 'Agregar persona'] },
   { id: 'dar-rol', titulo: 'Dar acceso y un rol', roles: ['admin'], cuando: 'Cuando alguien asume una tarea en la tesorería.',
-    pasos: ['Agrega a la persona con su correo.', 'Pídele que cree su usuario en la app con ese mismo correo.',
+    pasos: ['Agrega a la persona con su correo.', 'Crea su usuario en Supabase con ese correo y entrégale la contraseña en persona. Al entrar, acepta el aviso de datos.',
       'En Personas, abre su ficha, toca «Roles y acceso» y marca su rol.', 'Cuando deje la tarea, quítale el rol el mismo día.'],
     porque: 'Cada persona entra con su propio usuario: así queda claro quién hizo qué.',
     accion: ['v', 'personas', 'Ir a Personas'] },
@@ -304,3 +304,28 @@ export const rolesDeGuia = roles => { const l = ORDEN_ROLES.filter(r => r !== 'a
 // Las tareas de un conjunto de roles, sin repetir y en el orden en que conviene aprenderlas.
 export const procesosDe = roles => [...new Set(rolesDeGuia(roles).flatMap(r => ROLES_GUIA[r].procesos))].map(proceso).filter(Boolean);
 export const puedeHacer = (p, roles) => p.roles.some(r => rolesDeGuia(roles).includes(r));
+
+// Aviso de datos personales que cada persona acepta o no, con un botón, en su primer ingreso (Ley 19.628 y Ley 21.719).
+// Si cambia el texto, sube la versión: la app vuelve a pedir la respuesta a todos, y la base guarda la versión y la huella del texto.
+// Es un borrador del sistema: que lo revise alguien con formación en derecho antes de usarlo en serio.
+export const AVISO_DATOS = {
+  version: '2026-12',
+  resumen: [
+    'Guardamos tu nombre, tu contacto y, si lo das, tu RUT; tus aportes, compromisos y recibos; y lo que haces en la app.',
+    'Es solo para llevar la tesorería de la iglesia: registrar ofrendas y aportes, emitir tus recibos y rendir cuentas.',
+    'Que aportes a una iglesia revela tu fe, y la ley lo trata como un dato sensible. Por eso te pedimos tu autorización.',
+    'Tus aportes con tu nombre solo los ven tesorería, quienes aprueban y la comisión revisora. La congregación ve solo totales, sin nombres.',
+    'No entregamos tus datos a nadie fuera de la iglesia, salvo que una ley lo exija.',
+    'Puedes pedir ver, corregir o borrar tus datos, y retirar esta autorización cuando quieras desde «Mi cuenta».'
+  ],
+  detalle: [
+    ['Quién es responsable', 'La iglesia, a través de su tesorería. Para cualquier pregunta o solicitud sobre tus datos, habla con el tesorero o el secretario.'],
+    ['Qué datos', 'Nombre, correo y teléfono; RUT solo si un trámite lo pide; tu grupo familiar y si integras el directorio; tus aportes, compromisos, recibos y cuotas; y un registro de lo que haces en la app, con fecha y hora.'],
+    ['Para qué', 'Registrar ofrendas, diezmos y aportes; emitir y verificar tus recibos; llevar compromisos y cuotas; rendir cuentas a la asamblea y a la comisión revisora; y cumplir obligaciones contables y tributarias. No se usan para nada más.'],
+    ['Con qué autorización', 'Con tu consentimiento, que das al tocar «Acepto». La app guarda la fecha, la versión de este aviso y tu usuario.'],
+    ['Quién los ve', 'Tú ves todo lo tuyo. Tesorería, quienes aprueban y la comisión revisora ven los aportes con nombre. Quienes cuentan las ofrendas y el secretario no los ven. La congregación ve solo resúmenes sin nombres.'],
+    ['Dónde se guardan', 'En un servicio de base de datos en la nube (Supabase), con acceso solo con usuario y contraseña y una copia de respaldo cifrada. Los servidores pueden estar fuera de Chile.'],
+    ['Por cuánto tiempo', 'Mientras participes de la iglesia. Los registros contables se guardan al menos 6 años, como pide la ley tributaria. Si pides borrar tus datos, los montos quedan sin tu nombre para que las cuentas sigan cuadrando.'],
+    ['Tus derechos', 'Pedir ver tus datos, corregirlos, borrarlos u oponerte a un uso, y retirar tu autorización cuando quieras. Retirarla no cambia lo hecho antes. Si no te responden, puedes reclamar ante la autoridad que corresponda.']
+  ]
+};

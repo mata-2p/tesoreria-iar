@@ -8,7 +8,7 @@ export const FECHA_MAX = '2100-12-31';
 // tabla.columna -> largo máximo. tests/validar.test.mjs comprueba que coincida con supabase/schema.sql.
 export const LARGOS_BD = {
   'config.iglesia': 120, 'config.url_publica': 200, 'fondos.nombre': 60, 'categorias.nombre': 80,
-  'personas.nombre': 120, 'personas.email': 254, 'personas.telefono': 20, 'personas.cargo': 80, 'personas.consentimiento_medio': 120,
+  'personas.nombre': 120, 'personas.email': 254, 'personas.telefono': 20, 'personas.cargo': 80, 'personas.consentimiento_medio': 120, 'consentimientos.version': 20,
   'personas.nombres': 60, 'personas.apellido_paterno': 40, 'personas.apellido_materno': 40, 'metas.nombre': 120, 'metas.notas': 500,
   'custodias.nombre': 80, 'custodias.notas': 500, 'acuerdos.numero': 40, 'acuerdos.materia': 500,
   'obligaciones.nombre': 120, 'obligaciones.acreedor': 120, 'obligaciones.documento': 120, 'obligaciones.notas': 1000,

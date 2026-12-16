@@ -471,6 +471,17 @@ create table if not exists public.observacion_respuestas (
   created_at timestamptz not null default now()
 );
 
+-- Consentimiento que da la propia persona en la app, con un botón, en su primer ingreso (Ley 19.628 y Ley 21.719).
+-- Cada respuesta queda guardada y no se edita ni se borra: aceptar, no aceptar o retirar. Guarda la versión del aviso y la huella de su texto.
+create table if not exists public.consentimientos (
+  id uuid primary key default gen_random_uuid(),
+  persona_id uuid not null references public.personas(id),
+  version text not null,
+  texto_sha256 text not null constraint ck_consentimientos_huella check (texto_sha256 ~ '^[0-9a-f]{64}$'),
+  decision text not null constraint ck_consentimientos_decision check (decision in ('acepta','rechaza','retira')),
+  created_at timestamptz not null default now()
+);
+
 create table if not exists public.cartola_lineas (
   id uuid primary key default gen_random_uuid(),
   custodia_id int not null references public.custodias(id),
@@ -546,6 +557,7 @@ create index if not exists conteos_fecha_idx on public.conteos (fecha);
 create index if not exists arqueos_custodia_idx on public.arqueos (custodia_id, fecha);
 create index if not exists cartola_custodia_idx on public.cartola_lineas (custodia_id, fecha);
 create index if not exists obs_respuestas_obs_idx on public.observacion_respuestas (observacion_id);
+create index if not exists consentimientos_persona_idx on public.consentimientos (persona_id, created_at);
 create index if not exists personas_familia_idx on public.personas (familia_id) where familia_id is not null;
 
 -- ---------- límites de largo, de monto y de fecha (defensa en profundidad) ----------
@@ -559,7 +571,7 @@ begin
     ('config','iglesia','largo','120'), ('config','url_publica','largo','200'),
     ('fondos','nombre','largo','60'), ('categorias','nombre','largo','80'),
     ('personas','nombre','largo','120'), ('personas','email','largo','254'), ('personas','telefono','largo','20'),
-    ('personas','cargo','largo','80'), ('personas','consentimiento_medio','largo','120'),
+    ('personas','cargo','largo','80'), ('personas','consentimiento_medio','largo','120'), ('consentimientos','version','largo','20'),
     ('personas','nombres','largo','60'), ('personas','apellido_paterno','largo','40'), ('personas','apellido_materno','largo','40'),
     ('metas','nombre','largo','120'), ('metas','notas','largo','500'),
     ('custodias','nombre','largo','80'), ('custodias','notas','largo','500'),
@@ -790,7 +802,7 @@ declare t text;
 begin
   foreach t in array array['config','fondos','personas','custodias','categorias','acuerdos','compromisos','obligaciones','cuotas_obligacion',
                            'anulaciones','conteos','recibos','movimientos','arqueos','cierres','observaciones','observacion_respuestas',
-                           'cartola_lineas','adjuntos','metas'] loop
+                           'cartola_lineas','adjuntos','metas','consentimientos'] loop
     execute format('drop trigger if exists bitacora_trg on public.%I', t);
     execute format('create trigger bitacora_trg after insert or update on public.%I for each row execute function public._bitacora()', t);
     execute format('drop trigger if exists no_borrar_trg on public.%I', t);
@@ -807,6 +819,8 @@ begin
 end $$;
 drop trigger if exists bitacora_inmutable on public.bitacora;
 create trigger bitacora_inmutable before update on public.bitacora for each row execute function public._inmutable();
+drop trigger if exists no_modificar_trg on public.consentimientos;
+create trigger no_modificar_trg before update on public.consentimientos for each row execute function public._inmutable();
 
 drop trigger if exists proteger_trg on public.movimientos;
 create trigger proteger_trg before update on public.movimientos for each row execute function public._proteger(
@@ -889,7 +903,7 @@ declare t text;
 begin
   foreach t in array array['config','folios','fondos','personas','custodias','categorias','acuerdos','compromisos','obligaciones','cuotas_obligacion',
                            'anulaciones','conteos','recibos','movimientos','arqueos','cierres','observaciones','observacion_respuestas',
-                           'cartola_lineas','adjuntos','bitacora','metas'] loop
+                           'cartola_lineas','adjuntos','bitacora','metas','consentimientos'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select on public.%I to authenticated', t);
@@ -908,6 +922,8 @@ create policy leer on public.conteos for select to authenticated
   using ((select public.es_staff()) and (estado <> 'por_confirmar' or contador1_id = (select public.mi_persona())));
 create policy leer on public.anulaciones for select to authenticated using ((select public.ve_tesoreria()) or ((select public.es_staff()) and entidad = 'conteo'));
 create policy leer on public.personas for select to authenticated using ((select public.ve_tesoreria()) or user_id = (select auth.uid()));
+-- Cada persona ve sus respuestas; tesorería ve las de todos para saber quién aceptó, no aceptó o retiró su consentimiento.
+create policy leer on public.consentimientos for select to authenticated using ((select public.ve_tesoreria()) or persona_id = (select public.mi_persona()));
 create policy leer on public.compromisos for select to authenticated using ((select public.ve_aportes()) or persona_id = (select public.mi_persona()));
 create policy leer on public.recibos for select to authenticated using ((select public.ve_aportes()) or persona_id = (select public.mi_persona()));
 create policy leer on public.adjuntos for select to authenticated
@@ -1957,6 +1973,37 @@ begin
   return r;
 end $$;
 
+-- ---------- consentimiento de la propia persona ----------
+-- La persona responde por sí misma, con su usuario: nadie puede aceptar por otra. No exige segundo factor (es el primer ingreso).
+create or replace function public.responder_consentimiento(p_version text, p_sha256 text, p_acepta boolean) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare me uuid; r uuid;
+begin
+  me := _actor(null, false);
+  perform _exigir((select tipo from personas where id = me) = 'persona', 'Solo una persona responde por sus datos.');
+  perform _exigir(length(trim(coalesce(p_version, ''))) between 1 and 20, 'Falta la versión del aviso.');
+  perform _exigir(p_acepta is not null, 'Elige si aceptas o no.');
+  insert into consentimientos (persona_id, version, texto_sha256, decision)
+    values (me, trim(p_version), lower(coalesce(p_sha256, '')), case when p_acepta then 'acepta' else 'rechaza' end) returning id into r;
+  if p_acepta then
+    update personas set consentimiento = true, consentimiento_fecha = _hoy(),
+      consentimiento_medio = left('Aceptado por la persona en la app (aviso ' || trim(p_version) || ')', 120) where id = me;
+  end if;
+  return r;
+end $$;
+
+-- Retirar es tan simple como aceptar. Los datos no se borran aquí: tesorería ve el retiro y hace «Retirar datos» con la persona.
+create or replace function public.retirar_consentimiento() returns uuid
+language plpgsql security definer set search_path = public as $$
+declare me uuid; u consentimientos; r uuid;
+begin
+  me := _actor(null, false);
+  select * into u from consentimientos where persona_id = me order by created_at desc, id desc limit 1;
+  perform _exigir(found and u.decision = 'acepta', 'No tienes un consentimiento vigente que retirar.');
+  insert into consentimientos (persona_id, version, texto_sha256, decision) values (me, u.version, u.texto_sha256, 'retira') returning id into r;
+  return r;
+end $$;
+
 -- ---------- carga inicial ----------
 -- p_filas: [{"fecha":"2024-11-03","fondo":"General","tipo":"ingreso","categoria":"Ofrenda del culto","monto":85000,
 --            "glosa":"...","medio":"efectivo","custodia":"Caja tesorería","folio_original":"OF-123"}, ...]
@@ -2153,7 +2200,7 @@ begin
   end loop;
   foreach t in array array['config','fondos','personas','custodias','categorias','acuerdos','compromisos','obligaciones','cuotas_obligacion',
                            'anulaciones','conteos','recibos','movimientos','arqueos','cierres','observaciones','observacion_respuestas',
-                           'cartola_lineas','adjuntos','metas'] loop
+                           'cartola_lineas','adjuntos','metas','consentimientos'] loop
     for x in execute format('select coalesce(to_jsonb(z) ->> ''id'', to_jsonb(z) ->> ''serie'') as k, to_jsonb(z) as j from public.%I z', t) loop
       st := null; enc := false;
       for e in select accion, datos from bitacora where bitacora.tabla = t and bitacora.registro = x.k order by id loop
@@ -2243,7 +2290,7 @@ end $$;
 -- La app compara este número con el que necesita (ESQUEMA_MINIMO en web/app.js) y avisa al administrador si la base quedó atrás.
 -- Súbelo cada vez que un cambio de este archivo sea necesario para la app publicada.
 create or replace function public.version_esquema() returns int
-language sql immutable set search_path = public as $$ select 20261216 $$;
+language sql immutable set search_path = public as $$ select 20261217 $$;
 
 -- ---------- permisos de ejecución ----------
 revoke execute on all functions in schema public from public, anon;

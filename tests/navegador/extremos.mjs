@@ -47,7 +47,8 @@ const COPIA = {
 // con registros como los de verdad. Con textos al máximo cada fila ocupa mucho más y esa medida no dice nada.
 export function extremar(fx, filas = 1000, { textos = true } = {}) {
   const tables = {};
-  for (const [t, v] of Object.entries(fx.tables || {})) tables[t] = textos ? recorrer(v, t) : v;
+  // la versión del aviso de datos es un código del sistema, no un texto que escribe una persona: se deja como viene
+  for (const [t, v] of Object.entries(fx.tables || {})) tables[t] = textos && t !== 'consentimientos' ? recorrer(v, t) : v;
   const rpcs = textos ? recorrer(fx.rpcs || {}) : fx.rpcs || {};
   // Un libro largo: se repiten los movimientos, cada copia con su propio identificador y folio
   const m = tables.v_movimientos || [];

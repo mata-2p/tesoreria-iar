@@ -1,5 +1,17 @@
 # Cambios
 
+## Diciembre de 2026 · cada persona acepta el aviso de datos en su primer ingreso
+
+La base cambia: versión `20261217`. **Aplica la base antes de publicar la app**: la app nueva la necesita.
+
+- **Aviso de datos al entrar.** Quien tiene usuario y aún no responde ve primero «Tus datos en la tesorería»: qué datos se guardan, para qué, quién los ve, cuánto tiempo y sus derechos, con el texto completo desplegable. Responde con «Acepto» o «No acepto». Hasta responder no ve nada más de la app.
+- **La propia persona da su consentimiento**, con un botón: es la prueba que pide la ley para un dato sensible (aportar a una iglesia revela la fe). La base guarda cada respuesta en `consentimientos`, sin poder editarla ni borrarla, con la fecha, la versión del aviso y la huella de su texto, y la anota en la bitácora.
+- **«No acepto»** pide confirmar; sin aceptar, la cuenta no se puede usar. **«Retirar mi autorización»** en Mi cuenta es igual de simple. En ambos casos tesorería lo ve en la ficha de la persona («Aviso de datos en la app») para conversar y, si corresponde, retirar sus datos.
+- **Si el aviso cambia** (versión nueva en `web/guia.js`), se vuelve a pedir a todos.
+- Quien no tiene usuario sigue igual: tesorería registra su autorización al agregarlo.
+- La guía corrige un paso: el usuario lo crea el administrador en Supabase; la persona no se registra sola.
+- Pruebas nuevas: 17 de la base (`tests/consentimiento.sql`), 8 de pantallas y `tests/navegador/consentimiento.mjs`.
+
 ## Diciembre de 2026 · comprobantes de la carga inicial
 
 No cambia la base de datos.

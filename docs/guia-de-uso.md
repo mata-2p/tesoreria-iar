@@ -398,7 +398,7 @@ Si el monto supera el tope fijado por el directorio, el gasto queda esperando a 
 **Cuándo:** Cuando alguien asume una tarea en la tesorería.
 
 1. Agrega a la persona con su correo.
-2. Pídele que cree su usuario en la app con ese mismo correo.
+2. Crea su usuario en Supabase con ese correo y entrégale la contraseña en persona. Al entrar, acepta el aviso de datos.
 3. En Personas, abre su ficha, toca «Roles y acceso» y marca su rol.
 4. Cuando deje la tarea, quítale el rol el mismo día.
 
