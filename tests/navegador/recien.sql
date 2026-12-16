@@ -10,6 +10,6 @@ select inicializar('Administradora Ejemplo') is not null as inicializada;
 -- La pantalla del aviso se prueba aparte (tests/navegador/consentimiento.mjs), con una persona que aún no responde.
 reset role;
 insert into consentimientos (persona_id, version, texto_sha256, decision)
-select p.id, '2026-12', repeat('0', 64), 'acepta' from personas p
+select p.id, '2026-12.1', repeat('0', 64), 'acepta' from personas p
  where p.user_id is not null and p.tipo = 'persona' and not p.anonimizado
-   and not coalesce((select c.decision = 'acepta' and c.version = '2026-12' from consentimientos c where c.persona_id = p.id order by c.created_at desc, c.id desc limit 1), false);
+   and not coalesce((select c.decision = 'acepta' and c.version = '2026-12.1' from consentimientos c where c.persona_id = p.id order by c.created_at desc, c.id desc limit 1), false);

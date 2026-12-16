@@ -1,5 +1,14 @@
 # Cambios
 
+## Diciembre de 2026 · el aviso de datos cita la ley
+
+No cambia la base de datos.
+
+- **El aviso dice qué ley pide la autorización.** El resumen nombra la Ley 19.628: aportar a una iglesia revela la fe, un dato sensible, y la ley exige la autorización de la persona para guardarlo. El texto completo suma «Qué dice la ley»: artículo 4 (autorización expresa e informada) y artículo 10 (datos sensibles), y que la reforma, la Ley 21.719, rige desde el 15 de octubre de 2027 (fecha que fijó la Ley 21.855).
+- **Enlaces al texto oficial** de ambas leyes en la Biblioteca del Congreso Nacional, en el aviso del primer ingreso y en Mi cuenta. Se abren en otra pestaña, sin entregar a bcn.cl la dirección de la app.
+- **El aviso pasa a la versión `2026-12.1`**, así que se vuelve a pedir a todos en su próximo ingreso. Lo revisó una abogada en diciembre de 2026.
+- Pruebas nuevas: la guía revisa los artículos, la fecha y que los enlaces vayan a bcn.cl; pantallas revisa que se abran aparte (C2b).
+
 ## Diciembre de 2026 · cada persona acepta el aviso de datos en su primer ingreso
 
 La base cambia: versión `20261217`. **Aplica la base antes de publicar la app**: la app nueva la necesita.

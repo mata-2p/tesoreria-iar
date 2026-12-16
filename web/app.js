@@ -583,6 +583,12 @@ function respuestaAviso(p) {
     : `${tag('Retiró su autorización', 't-pe')} el ${esc(q)}. Habla con la persona y usa «Retirar datos».`;
   return `<dt>Aviso de datos en la app</dt><dd>${t}</dd>`;
 }
+// Enlaces al texto oficial de las leyes; se abren en otra pestaña, sin entregar a bcn.cl la dirección de la app.
+const enlaceLey = ([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(n)}<span class="sr"> (se abre en otra pestaña)</span></a>`;
+function leyesAviso() {
+  const [l1, l2] = AVISO_DATOS.leyes;
+  return `<p class="small aviso-leyes">Lee el texto oficial de la ${enlaceLey(l1)} y de su reforma, la ${enlaceLey(l2)}, en la Biblioteca del Congreso Nacional.</p>`;
+}
 function detalleAviso() {
   return `<details class="aviso-det"><summary>Leer el aviso completo</summary>${AVISO_DATOS.detalle.map(([t, x]) => `<h3>${esc(t)}</h3><p>${esc(x)}</p>`).join('')}
   <p class="small mut">Aviso de datos, versión ${esc(AVISO_DATOS.version)}.</p></details>`;
@@ -593,7 +599,7 @@ function consentView() {
     : u && u.decision === 'retira' ? `<p class="note">Retiraste tu autorización. Tesorería lo ve y hablará contigo para retirar tus datos. Si fue un error, puedes aceptar de nuevo.</p>`
     : u && u.decision === 'acepta' ? `<p class="note">El aviso cambió desde que lo aceptaste. Léelo y responde de nuevo.</p>` : '';
   return `<div class="card narrow aviso"><h2>Tus datos en la tesorería</h2><p>Hola, ${esc(nombrePila(p))}. Antes de seguir, lee cómo ${esc(iglesia)} usa tus datos en esta app.</p>${antes}
-  <ul class="aviso-l">${AVISO_DATOS.resumen.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${detalleAviso()}
+  <ul class="aviso-l">${AVISO_DATOS.resumen.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${leyesAviso()}${detalleAviso()}
   <div id="aviso-bot" class="row">${S.avisoNo ? `<p style="flex-basis:100%;margin:0"><b>¿Seguro?</b> Sin aceptar no podrás usar tu cuenta. Quedará registrado y tesorería lo verá.</p>
     <button class="sec" data-a="datos-no-si">Sí, no acepto</button><button data-a="datos-volver">Volver</button>`
     : `<button data-a="datos-acepto">Acepto</button><button class="sec" data-a="datos-no">No acepto</button>`}</div>
@@ -1199,7 +1205,7 @@ V.cuenta = () => `<h2>Mi cuenta</h2><div class="grid"><div class="card"><h3 styl
 function tusDatos() {
   const p = me(), u = p && ultimaRespuesta(p.id);
   if (!p || p.tipo !== 'persona' || !u || u.decision !== 'acepta') return '';
-  return `<div class="card" id="datos-box"><h3 style="margin-top:0">Tus datos</h3><p>Aceptaste el aviso de datos (versión ${esc(u.version)}) el ${esc(fts(u.created_at))}.</p>${detalleAviso()}
+  return `<div class="card" id="datos-box"><h3 style="margin-top:0">Tus datos</h3><p>Aceptaste el aviso de datos (versión ${esc(u.version)}) el ${esc(fts(u.created_at))}.</p>${leyesAviso()}${detalleAviso()}
   ${S.retirando ? `<p><b>¿Retirar tu autorización?</b> No podrás usar tu cuenta hasta aceptar de nuevo, y tesorería hablará contigo para retirar tus datos. Los montos quedan sin tu nombre.</p>
     <div class="row"><button class="sec" data-a="datos-retirar-si">Sí, retirar</button><button data-a="datos-retirar-no">Volver</button></div>`
     : `<button class="sec" data-a="datos-retirar">Retirar mi autorización</button>`}</div>`;
