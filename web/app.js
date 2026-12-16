@@ -6,7 +6,7 @@ import * as CFG from './config.js';
 import { Aviso, celdaCsv, errorEnEspanol, esErrorDeRed, mensajeDeCampo, montoLeer, montoFormatear, montoEnPalabras, rutValido, rutMostrar, emailValido, emailNormalizar, emailCompletar, emailSugerir,
   telefonoMostrar, telefonoSeparar, telefonoUnir, telefonoRevisar, PAISES, paisDe, nombrePropio, nombreRevisar, nombreUnir, nombreSeparar, nombrePila, nombreOrden, sinTildes, NOMBRES_MAX, APELLIDO_MAX,
   claveRevisar, largoDe, FECHA_MIN, FECHA_MAX } from './validar.js';
-import { ORDEN_ROLES, ROLES_GUIA, GLOSARIO, GUIA_VISTA, RECORRIDO_INICIO, VISTA_PARA, VISTA_BOTON, proceso, rolesDeGuia, procesosDe, puedeHacer } from './guia.js';
+import { ORDEN_ROLES, ROLES_GUIA, GLOSARIO, GUIA_VISTA, RECORRIDO_INICIO, VISTA_PARA, VISTA_BOTON, proceso, rolesDeGuia, procesosDe, puedeHacer, AVISO_DATOS } from './guia.js';
 import { iniciarRecorrido, cerrarRecorrido, recorridoActivo } from './recorrido.js';
 import { ico } from './iconos.js';
 import { iniciarControles } from './controles.js';
@@ -17,7 +17,7 @@ const { SUPABASE_URL, SUPABASE_ANON_KEY } = CFG;
 const INACTIVIDAD_MIN = Number(CFG.INACTIVIDAD_MIN) > 0 ? Number(CFG.INACTIVIDAD_MIN) : 30;
 const PORTAL_URL = /^https:\/\//.test(CFG.PORTAL_URL || '') ? CFG.PORTAL_URL : '';
 const IGLESIA = String(CFG.IGLESIA || '').slice(0, 120);
-const ESQUEMA_MINIMO = 20261215;   // versión de supabase/schema.sql que esta app necesita (función version_esquema)
+const ESQUEMA_MINIMO = 20261217;   // versión de supabase/schema.sql que esta app necesita (función version_esquema)
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
@@ -199,8 +199,8 @@ async function cargarMetas() {
   catch (e) { if (!esRed(e)) console.warn('[tesorería] metas:', e.code || '', e.message || e); return { metas: S.metas || [], metasAl: S.metasAl || null, metasErr: true }; }
 }
 async function load() {
-  const [cfg, personas] = await Promise.all([sb.from('config').select('*').maybeSingle().then(r => r.data || {}), all('personas', 'nombre')]);
-  Object.assign(S, { cfg, personas });
+  const [cfg, personas, consents] = await Promise.all([sb.from('config').select('*').maybeSingle().then(r => r.data || {}), all('personas', 'nombre'), cargarConsents()]);
+  Object.assign(S, { cfg, personas, consents });
   if (!me()) { S.loaded = true; return; }
   const pm = cargarMetas();
   if (!staff()) { const [ec, ent, fondos, metas] = await Promise.all([rpc('estado_cuenta', {}), rpc('mis_entregas', {}), all('fondos'), pm]); Object.assign(S, { ec, entregas: ent || [], fondos, ...metas, loaded: true }); return; }
@@ -225,6 +225,13 @@ function unirCiegos(conteos, ciegos) {
   const l = [...conteos, ...(ciegos || []).filter(x => !conteos.some(c => c.id === x.id)).map(x => ({ ...x, estado: 'por_confirmar', efectivo: null, transferencias: null, ciego: true }))];
   return l.sort((a, b) => b.folio - a.folio);
 }
+// Respuestas al aviso de datos (cada persona ve las suyas; tesorería, las de todos). null: la base aún no tiene la tabla.
+const cargarConsents = () => sb.from('consentimientos').select('persona_id,version,decision,created_at').order('created_at').then(r => (r.error ? null : r.data || []), () => null);
+const ultimaRespuesta = id => (S.consents || []).filter(c => c.persona_id === id).at(-1) || null;
+// Pide el aviso a quien no lo aceptó en su versión vigente. Sin la tabla (base anterior) o sin conexión no bloquea a nadie.
+const debeConsentir = p => !!p && p.tipo === 'persona' && Array.isArray(S.consents) && !S.offline && (u => !u || u.decision !== 'acepta' || u.version !== AVISO_DATOS.version)(ultimaRespuesta(p.id));
+let huellaAviso = null;
+const huellaDelAviso = async () => huellaAviso ??= await sha256(new Blob([JSON.stringify(AVISO_DATOS)]));
 async function refresh() {
   try { await load(); S.offline = false; }
   catch (e) { if (esRed(e) && leerCache()) { S.offline = true; S.loaded = true; } else toast(errMsg(e), true); }
@@ -567,6 +574,32 @@ function gateView() {
   return `<div class="card narrow"><h2>Tu cuenta aún no está habilitada</h2><p>Entraste como <b>${esc(e)}</b>. Pide al administrador que te agregue en Personas con este mismo correo y te asigne un rol. Luego presiona el botón.</p><button class="sec" data-a="recargar">Ya me agregaron</button></div>`;
 }
 
+// En la ficha: qué respondió la persona en la app (solo si tiene usuario). Un «no» o un retiro se marcan para que tesorería actúe.
+function respuestaAviso(p) {
+  if (p.tipo !== 'persona' || !p.user_id || !Array.isArray(S.consents)) return '';
+  const u = ultimaRespuesta(p.id), q = u ? fts(u.created_at) : '';
+  const t = !u ? 'Aún no responde (se le pedirá al entrar)' : u.decision === 'acepta' ? `${tag('Aceptó', 't-ok')} el ${esc(q)} · aviso ${esc(u.version)}`
+    : u.decision === 'rechaza' ? `${tag('No aceptó', 't-pe')} el ${esc(q)}. Habla con la persona: si lo mantiene, usa «Retirar datos».`
+    : `${tag('Retiró su autorización', 't-pe')} el ${esc(q)}. Habla con la persona y usa «Retirar datos».`;
+  return `<dt>Aviso de datos en la app</dt><dd>${t}</dd>`;
+}
+function detalleAviso() {
+  return `<details class="aviso-det"><summary>Leer el aviso completo</summary>${AVISO_DATOS.detalle.map(([t, x]) => `<h3>${esc(t)}</h3><p>${esc(x)}</p>`).join('')}
+  <p class="small mut">Aviso de datos, versión ${esc(AVISO_DATOS.version)}.</p></details>`;
+}
+function consentView() {
+  const p = me(), u = ultimaRespuesta(p.id), iglesia = S.cfg.iglesia && S.cfg.iglesia !== 'Mi iglesia' ? S.cfg.iglesia : 'la iglesia';
+  const antes = u && u.version === AVISO_DATOS.version && u.decision === 'rechaza' ? `<p class="note">El ${esc(fts(u.created_at))} respondiste que no aceptas. Sin aceptar no puedes usar tu cuenta. Si cambiaste de opinión, acepta ahora; si quieres que borremos tus datos, habla con tesorería.</p>`
+    : u && u.decision === 'retira' ? `<p class="note">Retiraste tu autorización. Tesorería lo ve y hablará contigo para retirar tus datos. Si fue un error, puedes aceptar de nuevo.</p>`
+    : u && u.decision === 'acepta' ? `<p class="note">El aviso cambió desde que lo aceptaste. Léelo y responde de nuevo.</p>` : '';
+  return `<div class="card narrow aviso"><h2>Tus datos en la tesorería</h2><p>Hola, ${esc(nombrePila(p))}. Antes de seguir, lee cómo ${esc(iglesia)} usa tus datos en esta app.</p>${antes}
+  <ul class="aviso-l">${AVISO_DATOS.resumen.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${detalleAviso()}
+  <div id="aviso-bot" class="row">${S.avisoNo ? `<p style="flex-basis:100%;margin:0"><b>¿Seguro?</b> Sin aceptar no podrás usar tu cuenta. Quedará registrado y tesorería lo verá.</p>
+    <button class="sec" data-a="datos-no-si">Sí, no acepto</button><button data-a="datos-volver">Volver</button>`
+    : `<button data-a="datos-acepto">Acepto</button><button class="sec" data-a="datos-no">No acepto</button>`}</div>
+  <p class="small mut">Tu respuesta queda guardada con la fecha y la versión del aviso. Puedes retirar tu autorización cuando quieras desde «Mi cuenta».</p></div>`;
+}
+
 /* ---------- dibujo ---------- */
 // Cada pantalla lleva un título principal (h1): el primer h2 de la vista se sube de nivel. Sus formularios quedan preparados para validar.
 // Si la vista no tiene más h2, sus subtítulos (h3) pasan a h2 con la misma apariencia, para que los niveles no se salten.
@@ -602,7 +635,7 @@ function draw() {
   $('#who').textContent = p ? nombrePila(p) : logged ? S.session.user.email : '';
   $('#who').title = p ? p.nombre + ' · ' + p.roles.map(r => ROLES[r]).join(', ') : '';
   $('#salir').hidden = !logged;
-  $('#ayuda').hidden = !logged || !p || !!S.pub || !!S.recovery;
+  $('#ayuda').hidden = !logged || !p || !!S.pub || !!S.recovery || debeConsentir(p);
   const q = cola().length;
   const rz = rechazados().length;
   $('#net').innerHTML = avisos() + (rz ? `<div class="netbar err">${rz} registro(s) guardado(s) sin señal fueron rechazados al enviarlos y no quedaron en la tesorería. <button class="lnk" data-a="m" data-id="rechazados">Ver y resolver</button></div>` : '') + (S.offline || q ? `<div class="netbar">${S.offline ? 'Sin conexión. ' : ''}${q ? `${q} registro(s) guardado(s) en este teléfono, se enviarán al volver la señal. <button class="lnk" data-a="sync">Enviar ahora</button>` : 'Puedes registrar ofrendas y recibos; se enviarán después.'}</div>` : '');
@@ -614,6 +647,7 @@ function draw() {
   if (S.mfa === 'verificar') { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(mfaView()); return; }
   if (!S.loaded) { $('#view').innerHTML = '<p class="mut" role="status">Cargando…</p>'; return; }
   if (!p) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(gateView()); return; }
+  if (debeConsentir(p)) { if (recorridoActivo()) cerrarRecorrido(false); $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(consentView()); return; }
   const v = view();
   $('#hero').innerHTML = v === 'inicio' && veTes() && S.fondos.length ? S.fondos.filter(f => f.activo).map((f, i) => { const v = saldo(a => a.fondo === f.id), cifras = String(Math.abs(Math.round(v))).length;   // una cifra muy larga se achica para no salirse en un teléfono angosto
     return `<a href="#saldos" class="hk"><small>Saldo ${esc(f.nombre)}</small><div class="${i ? 's' : 'big'}${cifras > 12 ? ' xl' : cifras > 9 ? ' l' : ''}">${sclp(v)}</div></a>`; }).join('') : '';
@@ -1040,7 +1074,7 @@ V.cartola = () => {
 /* ----- bitácora ----- */
 // La bitácora crece con cada cosa que se hace. No se carga entera: se pide al servidor una página, ya filtrada.
 const BIT_ACCION = { INSERT: 'Alta', UPDATE: 'Cambio', LOGIN: 'Inicio de sesión' };
-const BIT_DONDE = { movimientos: 'Movimientos', recibos: 'Recibos', conteos: 'Conteos de ofrenda', arqueos: 'Arqueos', anulaciones: 'Anulaciones', adjuntos: 'Comprobantes adjuntos', personas: 'Personas', compromisos: 'Compromisos',
+const BIT_DONDE = { movimientos: 'Movimientos', recibos: 'Recibos', conteos: 'Conteos de ofrenda', arqueos: 'Arqueos', anulaciones: 'Anulaciones', adjuntos: 'Comprobantes adjuntos', personas: 'Personas', consentimientos: 'Avisos de datos', compromisos: 'Compromisos',
   obligaciones: 'Deudas', cuotas_obligacion: 'Cuotas de deudas', metas: 'Metas', acuerdos: 'Acuerdos', cierres: 'Cierres de mes', observaciones: 'Observaciones', observacion_respuestas: 'Respuestas a observaciones',
   cartola_lineas: 'Líneas de cartola', fondos: 'Fondos', custodias: 'Cajas y cuentas', categorias: 'Categorías', config: 'Configuración', sesion: 'Sesiones' };
 const bit = () => (S.pg.bitacora ||= { p: 0, q: '', f: { mes: '', donde: '', quien: '' }, abierto: false });
@@ -1161,7 +1195,15 @@ V.config.after = async () => {
 
 /* ----- mi cuenta ----- */
 V.cuenta = () => `<h2>Mi cuenta</h2><div class="grid"><div class="card"><h3 style="margin-top:0">Contraseña</h3><form data-f="newpass"><label for="np2">Contraseña nueva</label><input id="np2" name="p" type="password" minlength="10" maxlength="72" required autocomplete="new-password" aria-describedby="np2-ay"><p class="small mut" id="np2-ay">Al menos 10 caracteres. Una frase de varias palabras es más segura y más fácil de recordar.</p><button style="margin-top:12px">Cambiar contraseña</button></form></div>
-  <div class="card"><h3 style="margin-top:0">Segundo factor</h3><div id="mfa-box"><p class="mut">Cargando…</p></div></div></div>`;
+  <div class="card"><h3 style="margin-top:0">Segundo factor</h3><div id="mfa-box"><p class="mut">Cargando…</p></div></div>${tusDatos()}</div>`;
+function tusDatos() {
+  const p = me(), u = p && ultimaRespuesta(p.id);
+  if (!p || p.tipo !== 'persona' || !u || u.decision !== 'acepta') return '';
+  return `<div class="card" id="datos-box"><h3 style="margin-top:0">Tus datos</h3><p>Aceptaste el aviso de datos (versión ${esc(u.version)}) el ${esc(fts(u.created_at))}.</p>${detalleAviso()}
+  ${S.retirando ? `<p><b>¿Retirar tu autorización?</b> No podrás usar tu cuenta hasta aceptar de nuevo, y tesorería hablará contigo para retirar tus datos. Los montos quedan sin tu nombre.</p>
+    <div class="row"><button class="sec" data-a="datos-retirar-si">Sí, retirar</button><button data-a="datos-retirar-no">Volver</button></div>`
+    : `<button class="sec" data-a="datos-retirar">Retirar mi autorización</button>`}</div>`;
+}
 V.cuenta.after = async () => {
   const box = $('#mfa-box'); if (!box || box.dataset.ok) return; box.dataset.ok = 1;
   try {
@@ -1363,7 +1405,7 @@ MODALS['persona'] = (id, m) => {
   return `<h2>${esc(p.nombre)}</h2><div class="row">${p.directorio ? tag('Integra el directorio', 't-pe') : ''}${p.familiar_directorio ? tag('Familiar de directorio', 't-pe') : ''}${p.anonimizado ? tag('Datos retirados', 't-gr') : ''}</div>
   <dl class="dl"><dt>Tipo</dt><dd>${p.tipo === 'entidad' ? 'Empresa o entidad' : 'Persona'}</dd>${p.nombres ? `<dt>Nombres</dt><dd>${esc(p.nombres)}</dd><dt>Apellidos</dt><dd>${esc([p.apellido_paterno, p.apellido_materno].filter(Boolean).join(' '))}</dd>` : ''}<dt>Correo</dt><dd>${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '<span class="mut">Sin correo</span>'}</dd><dt>Teléfono</dt><dd>${p.telefono ? `<a class="d" href="tel:${esc(p.telefono)}">${esc(telefonoMostrar(p.telefono))}</a>` : '<span class="mut">Sin teléfono</span>'}</dd>${p.rut ? `<dt>RUT</dt><dd>${esc(rutMostrar(p.rut))}</dd>` : ''}${p.cargo ? `<dt>${p.tipo === 'entidad' ? 'Rubro' : 'Cargo'}</dt><dd>${esc(p.cargo)}</dd>` : ''}
   ${p.familia_id ? `<dt>Misma familia que</dt><dd>${esc(pname(p.familia_id))}</dd>` : ''}${S.personas.filter(x => x.familia_id === p.id).length ? `<dt>Familiares</dt><dd>${S.personas.filter(x => x.familia_id === p.id).map(x => esc(x.nombre)).join(', ')}</dd>` : ''}
-  <dt>Consentimiento</dt><dd>${p.consentimiento ? fdate(p.consentimiento_fecha) + (p.consentimiento_medio ? ' · ' + esc(p.consentimiento_medio) : '') : (p.tipo === 'entidad' ? 'No aplica' : esc(p.consentimiento_medio || 'No'))}</dd>
+  ${respuestaAviso(p)}<dt>Consentimiento</dt><dd>${p.consentimiento ? fdate(p.consentimiento_fecha) + (p.consentimiento_medio ? ' · ' + esc(p.consentimiento_medio) : '') : (p.tipo === 'entidad' ? 'No aplica' : esc(p.consentimiento_medio || 'No'))}</dd>
   <dt>Roles</dt><dd>${esc(p.roles.map(r => ROLES[r]).join(', ') || 'Sin acceso')}${p.tope_aprobacion != null ? ' · tope ' + clp(p.tope_aprobacion) : ''}</dd><dt>Usuario</dt><dd>${p.user_id ? 'Vinculado' : 'Sin usuario'}</dd></dl>
   ${veAportes() && p.tipo === 'persona' ? `<h3>Compromisos con el fondo del templo</h3>${tbl(['$Cuota', 'Periodicidad', 'Desde', 'Hasta', ''], comps.map(c => ({ cells: [clp(c.cuota), PERIODIC[c.periodicidad], fdate(c.inicio), c.fin ? fdate(c.fin) : '', c.activo && has('tesorero', 'receptor') ? `<button class="lnk" data-a="comp-fin" data-id="${esc(c.id)}">Terminar</button>` : tag('Terminado', 't-gr')] })), 'Sin compromisos.')}
    <div class="row" style="margin-top:8px">${has('tesorero', 'receptor') && p.consentimiento ? `<button class="sec" data-a="m" data-id="compromiso:${esc(p.id)}">Agregar compromiso</button>` : ''}<button class="sec" data-a="estado-cuenta" data-id="${esc(p.id)}">Estado de cuenta</button></div><div id="ec"></div>` : ''}
@@ -1571,6 +1613,25 @@ function rehacerModal(cambios) {
 
 /* =========================== acciones =========================== */
 const A = {};
+async function responderAviso(acepta) {
+  const bs = [...document.querySelectorAll('#aviso-bot button')]; bs.forEach(b => (b.disabled = true));
+  try {
+    await rpc('responder_consentimiento', { p_version: AVISO_DATOS.version, p_sha256: await huellaDelAviso(), p_acepta: acepta });
+    S.avisoNo = false; S.consents = await cargarConsents();
+    if (acepta) { toast('Gracias. Tu respuesta quedó guardada.'); await refresh(); $('#view h1')?.focus?.(); }
+    else { toast('Tu respuesta quedó guardada. Tesorería la verá.'); draw(); }
+  } catch (e) { bs.forEach(b => (b.disabled = false)); toast(errMsg(e), true); }
+}
+A['datos-acepto'] = () => responderAviso(true);
+A['datos-no'] = () => { S.avisoNo = true; draw(); $('#aviso-bot [data-a="datos-volver"]')?.focus(); };
+A['datos-volver'] = () => { S.avisoNo = false; draw(); $('#aviso-bot [data-a="datos-no"]')?.focus(); };
+A['datos-no-si'] = () => responderAviso(false);
+A['datos-retirar'] = () => { S.retirando = true; draw(); $('#datos-box [data-a="datos-retirar-no"]')?.focus(); };
+A['datos-retirar-no'] = () => { S.retirando = false; draw(); };
+A['datos-retirar-si'] = async () => {
+  try { await rpc('retirar_consentimiento', {}); S.retirando = false; S.consents = await cargarConsents(); toast('Retiraste tu autorización. Tesorería lo verá.'); draw(); }
+  catch (e) { toast(errMsg(e), true); }
+};
 // comprobantes de la carga inicial (la pantalla está junto a MODALS['comprobantes'])
 A['comp-subir'] = () => subirComprobantes(S.modal.plan.subir);
 A['comp-reintentar'] = () => subirComprobantes(S.modal.subiendo.fallas.map(x => x.it));

@@ -17,6 +17,7 @@ src = modulo(modulo(modulo(modulo(modulo(modulo(modulo(src, 'validar.js'), 'guia
 if (/^import /m.test(src)) throw new Error('app.js tiene una importación que esta prueba no sabe cargar');
 src += '\nwindow.__t = { S, draw, openM, closeM, renderModal, MODALS, V, A, F, recargar, toast };';
 const uid = 'u-yo', hoy = new Date().toISOString().slice(0, 10);
+const { AVISO_DATOS } = await import('../web/guia.js');
 function fixture(roles, conMetas = false) {
   const yo = { id: 'p-yo', user_id: uid, nombre: 'Ana Prueba', roles, activo: true, tipo: 'persona', consentimiento: true, email: 'a@x.cl' };
   const otro = { id: 'p-otro', user_id: 'u-otro', nombre: 'Beto Otro', roles: ['contador', 'tesorero'], activo: true, tipo: 'persona', consentimiento: true };
@@ -25,7 +26,8 @@ function fixture(roles, conMetas = false) {
   const movs = [{ id: 'm1', folio: 1, fecha: '2026-09-15', tipo: 'ingreso', monto: 5000, fondo_id: 1, fondo: 'General', estado: 'vigente', origen: 'importado', created_by: 'p-otro', con_respaldo: true, glosa: 'Hist' },
                 { id: 'm0', folio: 0, fecha: '2026-08-31', tipo: 'ingreso', monto: 100, fondo_id: 1, fondo: 'General', estado: 'vigente', origen: 'apertura', created_by: 'p-otro', con_respaldo: true, glosa: 'Saldo de apertura' }];
   const tables = { config: [{ nombre: 'IAR', fecha_inicio: '2026-10-01', historia_cerrada: false }], personas: ve ? [yo, otro] : [yo], fondos: [{ id: 1, nombre: 'General', activo: true }],
-    custodias: [{ id: 1, nombre: 'Caja', tipo: 'caja', activo: true }], categorias: [], conteos, v_movimientos: ve ? movs : [], arqueos: [], anulaciones: [], adjuntos: [] };
+    custodias: [{ id: 1, nombre: 'Caja', tipo: 'caja', activo: true }], categorias: [], conteos, v_movimientos: ve ? movs : [], arqueos: [], anulaciones: [], adjuntos: [],
+    consentimientos: [{ persona_id: 'p-yo', version: AVISO_DATOS.version, decision: 'acepta', created_at: hoy + 'T12:00:00-03:00' }] };
   const metaT = { id: 'me-1', nombre: 'Pagar la hipoteca', tipo: 'deuda', mostrar: 'porcentaje', desde: null, hasta: '2030-12-31', pct: 12.5, pct_tramite: 2.5, cumplida: false, cuotas: { total: 8, pagadas: 1, vencidas: 0 },
     proxima: { numero: 2, vencimiento: '2027-01-05', monto: 125000, pagado: 0 }, ultimo_pago: hoy, total: 1000000, avance: 125000, en_tramite: 25000, falta: 875000, pagos: 1, pagado_en_dinero: 150000,
     visible: 'miembros', activa: true, notas: null, obligacion_id: 'ob-1', fondo_id: null, monto_meta: null };
@@ -35,7 +37,7 @@ function fixture(roles, conMetas = false) {
   const tes = roles.some(r => ['admin', 'tesorero', 'receptor', 'secretario', 'aprobador', 'revisor'].includes(r));   // quien no es de tesorería recibe solo lo publicado
   const rpcs = { avance_metas: conMetas ? { al: new Date().toISOString(), metas: tes ? [metaT] : [metaP] } : null, metas_publicas: { iglesia: 'IAR', al: new Date().toISOString(), metas: [metaP] }, conteos_por_confirmar: [{ id: 'c-otro', folio: 3, fecha: hoy, reunion: 'Culto jueves', hubo_ofrenda: true, destino: 'general', contador1_id: 'p-otro', contador1_at: hoy, fondo_id: 1 }],
     arqueos_por_confirmar: [{ id: 'a1', folio: 1, fecha: hoy, custodia_id: 1, contado: 9000, persona1_id: 'p-otro', estado: 'por_confirmar' }], equipo: [{ id: 'p-otro', nombre: 'Beto Otro' }],
-    version_esquema: 20261215,
+    version_esquema: 20261217,
     balance_anual: { anio: 2026, iglesia: 'IAR', desde: '2026-01-01', hasta: hoy, generado_at: hoy, fondos: [{ fondo: 'General', inicial: 1000, entradas: 5000, salidas: 2000, final: 4000, conceptos: [{ concepto: 'Ofrenda del culto', total: 5000, registros: 3 }], meses: [] }],
       custodias: [{ custodia: 'Caja', tipo: 'caja', final: 4000 }], obligaciones: [], control: { meses_cerrados: 0, movimientos: 3, sin_comprobante: 1, por_aprobar: 0, anulados: 0, observaciones_abiertas: 0 } },
     estado_cuenta: { persona: 'Ana Prueba', compromisos: [{ fondo: 'Templo', cuota: 10000, periodicidad: 'mensual', inicio: '2026-01-01', esperado: 120000, pagado: 50000 }], recibos: [] }, mis_entregas: [],
@@ -75,6 +77,27 @@ const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) proc
   check(tx.includes('Caja') && tx.includes('Confirmar como segunda persona'), 'S9 el contador ve el arqueo por firmar sin saldo');
   t.openM({ k: 'conteo', id: 'c-otro' }); const md = w.document.querySelector('#md').textContent;
   check(md.includes('•••') && md.includes('Tu conteo'), 'S8 el conteo de otra persona se ve ciego y pide el propio');
+  check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
+}
+// aviso de datos en el primer ingreso
+{
+  const { t, w, errores } = await correr(['tesorero']);
+  const ver = () => ({ v: w.document.querySelector('#view').textContent, nav: w.document.querySelectorAll('#nav a').length });
+  t.S.consents = []; w.location.hash = 'inicio'; t.draw(); let x = ver();
+  check(/Tus datos en la tesorería/.test(x.v) && x.nav === 0 && w.document.querySelector('[data-a="datos-acepto"]') && w.document.querySelector('[data-a="datos-no"]'),
+    'C1 quien aún no responde ve primero el aviso de datos, con «Acepto» y «No acepto», y nada más de la app');
+  check(/dato sensible/.test(x.v) && /Mi cuenta/.test(x.v) && w.document.querySelector('details.aviso-det'), 'C2 el aviso dice por qué se pide, cómo retirarlo y trae el texto completo');
+  w.location.hash = 'movimientos'; t.draw(); check(/Tus datos en la tesorería/.test(ver().v), 'C3 no se llega a otra pantalla por la dirección sin responder');
+  t.S.consents = [{ persona_id: 'p-yo', version: AVISO_DATOS.version, decision: 'rechaza', created_at: hoy + 'T10:00:00-03:00' }]; t.draw();
+  check(/respondiste que no aceptas/.test(ver().v), 'C4 quien no aceptó lo ve al volver a entrar y puede aceptar');
+  t.S.consents = [{ persona_id: 'p-yo', version: '2000-01', decision: 'acepta', created_at: '2000-01-01T10:00:00-03:00' }]; t.draw();
+  check(/El aviso cambió/.test(ver().v), 'C5 si cambia la versión del aviso, se vuelve a pedir');
+  t.S.consents = null; t.draw(); check(!/Tus datos en la tesorería/.test(ver().v), 'C6 con una base anterior (sin la tabla) no se bloquea a nadie');
+  t.S.consents = [{ persona_id: 'p-yo', version: AVISO_DATOS.version, decision: 'acepta', created_at: hoy + 'T10:00:00-03:00' }];
+  w.location.hash = 'cuenta'; t.draw(); x = ver();
+  check(/Tus datos/.test(x.v) && /Aceptaste el aviso de datos/.test(x.v) && w.document.querySelector('[data-a="datos-retirar"]'), 'C7 en Mi cuenta se ve cuándo aceptó y se puede retirar con un botón');
+  w.location.hash = 'personas'; t.draw(); t.openM({ k: 'persona', id: 'p-otro' });
+  check(/Aviso de datos en la app/.test(w.document.querySelector('#md').textContent) && /Aún no responde/.test(w.document.querySelector('#md').textContent), 'C8 la ficha dice si la persona aceptó el aviso en la app');
   check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
 }
 // tesorero y aprobador

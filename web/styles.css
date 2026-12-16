@@ -477,3 +477,11 @@ body.entrada .top,body.entrada #sub{display:none}
 body.entrada main{min-height:100svh;display:flex;flex-direction:column;justify-content:center;padding-top:max(24px,env(safe-area-inset-top));padding-bottom:calc(32px + env(safe-area-inset-bottom))}
 body.entrada main>.card.narrow{margin-top:0;margin-bottom:0;width:100%}
 .rompe{overflow-wrap:anywhere}
+
+/* ---------- aviso de datos personales (primer ingreso y Mi cuenta) ---------- */
+.aviso-l{margin:12px 0 14px;padding-left:1.2em}
+.aviso-l li{margin:7px 0;line-height:1.45}
+.aviso-det{margin:4px 0 16px}
+.aviso-det h3{font-size:15px;margin:14px 0 4px}
+.aviso-det p{margin:0 0 6px;line-height:1.45}
+.aviso #aviso-bot{margin:6px 0 10px;flex-wrap:wrap}

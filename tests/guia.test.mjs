@@ -104,3 +104,14 @@ test('quien no tiene rol en la tesorería es aportante; los roles van en el orde
 test('docs/guia-de-uso.md está al día con la guía de la app', () => {
   assert.equal(fs.readFileSync(new URL('../docs/guia-de-uso.md', import.meta.url), 'utf8'), guiaMarkdown(), 'ejecuta: node scripts/guia-md.mjs');
 });
+
+test('el aviso de datos tiene versión, resumen y detalle, y las pruebas del navegador lo dan por aceptado en esa versión', async () => {
+  const { AVISO_DATOS } = await import('../web/guia.js');
+  const fs = await import('node:fs');
+  assert.match(AVISO_DATOS.version, /^\d{4}-\d{2}(\.\d+)?$/);
+  assert.ok(AVISO_DATOS.resumen.length >= 4 && AVISO_DATOS.resumen.every(x => x.length <= 200), 'el resumen va en frases cortas');
+  for (const t of ['Quién es responsable', 'Qué datos', 'Para qué', 'Quién los ve', 'Por cuánto tiempo', 'Tus derechos']) assert.ok(AVISO_DATOS.detalle.some(([x]) => x === t), 'falta en el detalle: ' + t);
+  assert.ok(AVISO_DATOS.resumen.some(x => /dato sensible/.test(x)), 'dice que aportar a una iglesia revela la fe, un dato sensible');
+  assert.ok(AVISO_DATOS.resumen.some(x => /retirar/.test(x) && /Mi cuenta/.test(x)), 'dice cómo retirar la autorización');
+  for (const f of ['tests/navegador/muestra.sql', 'tests/navegador/recien.sql']) assert.ok(fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8').includes(`'${AVISO_DATOS.version}', repeat('0', 64), 'acepta'`), `${f} debe dar por aceptada la versión ${AVISO_DATOS.version}`);
+});

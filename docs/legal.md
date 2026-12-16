@@ -9,6 +9,7 @@ Revisado en diciembre de 2026.
 **Ley 19.628 (vigente).** Que una persona aporte a una iglesia revela su creencia religiosa, que la ley considera un **dato sensible**. Por eso el sistema:
 
 - Exige registrar el **consentimiento** (fecha y forma) antes de guardar a una persona. La base de datos rechaza el registro sin consentimiento. Las empresas y entidades no lo necesitan.
+- Quien tiene **usuario en la app** da su consentimiento él mismo: en su primer ingreso lee el aviso de datos (`AVISO_DATOS` en `web/guia.js`) y toca «Acepto» o «No acepto». La base guarda cada respuesta en `consentimientos`, sin poder editarla ni borrarla: persona, fecha y hora, versión del aviso y huella SHA-256 de su texto. Si el aviso cambia de versión, se vuelve a pedir. Sin aceptar, la cuenta no se puede usar. En **Mi cuenta** se retira con un botón, tan fácil como se dio; tesorería ve el retiro en la ficha y hace «Retirar datos» con la persona. El texto es un borrador: que lo revise alguien con formación en derecho.
 - Pide solo nombre y contacto; el **RUT es opcional**, solo si un trámite lo exige.
 - Limita el acceso a los aportes individuales a quien los registra (receptor, tesorero), a los aprobadores y a la comisión revisora. Contadores y secretario no los ven, y el libro muestra el número de recibo sin el nombre.
 - Cada **aportante** ve sus propios compromisos, aportes y recibos, y nada de otras personas. La congregación ve solo resúmenes agregados sin nombres.
@@ -17,7 +18,7 @@ Revisado en diciembre de 2026.
 
 Recomendación: usa una ficha simple de autorización ("autorizo a la iglesia a registrar mis aportes con mi nombre y RUT para fines de tesorería y para emitirme certificados") y súbela al registro del aportante. Quien prefiera dar sin identificarse simplemente no se registra: su aporte entra como ofrenda general.
 
-**Ley 21.719 (nueva ley de datos personales).** Reemplaza el marco de la Ley 19.628 y suma deberes de seguridad, registro de actividades y una agencia fiscalizadora. Rige desde el 15 de octubre de 2027, fecha que fijó la Ley 21.855. El sistema ya cubre buena parte de lo que exige: consentimiento registrado, acceso mínimo por rol, bitácora de accesos y cambios, y anonimización. Antes de esa fecha conviene redactar una breve política de privacidad de la iglesia y nombrar a una persona responsable.
+**Ley 21.719 (nueva ley de datos personales).** Reemplaza el marco de la Ley 19.628 y suma deberes de seguridad, registro de actividades y una agencia fiscalizadora. Rige desde el 15 de octubre de 2027, fecha que fijó la Ley 21.855. El sistema ya cubre buena parte de lo que exige: consentimiento registrado (expreso y por un medio tecnológico, con su prueba), acceso mínimo por rol, bitácora de accesos y cambios, y anonimización. Antes de esa fecha conviene redactar una breve política de privacidad de la iglesia y nombrar a una persona responsable.
 
 Fuentes: [Ley 19.628](https://www.bcn.cl/leychile/navegar?idNorma=141599), [Ley 21.719](https://www.bcn.cl/leychile/navegar?idLey=21719), [nota sobre la postergación](https://lawwwing.com/chile-postergacion-ley-21719-proteccion-datos/).
 

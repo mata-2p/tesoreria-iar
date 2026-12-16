@@ -64,6 +64,8 @@ jobs:
         run: node tests/navegador/experiencia.mjs web /tmp/capturas/experiencia.md
       - name: Fecha en español, calendario y listas con buscador, con el navegador en inglés
         run: node tests/navegador/controles.mjs web /tmp/capturas/controles
+      - name: Aviso de datos en el primer ingreso, aceptar, no aceptar y retirar
+        run: node tests/navegador/consentimiento.mjs web /tmp/capturas/consentimiento
       - name: Comprobantes de la carga inicial, desde una carpeta, con fotos achicadas
         run: node tests/navegador/comprobantes.mjs web /tmp/capturas/comprobantes
       - name: Guardar las capturas si algo falló
@@ -107,6 +109,8 @@ jobs:
         run: node tests/navegador/capturar.mjs web /tmp/capturas-safari/muchos tesorero --datos=muchos --motor=webkit --sin-axe
       - name: Fecha, calendario y listas con buscador en el motor de Safari
         run: node tests/navegador/controles.mjs web /tmp/capturas-safari/controles --motor=webkit
+      - name: Aviso de datos en el motor de Safari
+        run: node tests/navegador/consentimiento.mjs web /tmp/capturas-safari/consentimiento --motor=webkit
       - name: Comprobantes de la carga inicial en el motor de Safari
         run: node tests/navegador/comprobantes.mjs web /tmp/capturas-safari/comprobantes --motor=webkit
       - name: Guardar las capturas si algo falló

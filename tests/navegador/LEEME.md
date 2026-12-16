@@ -8,6 +8,7 @@ Abren la app en Chromium con un cliente de Supabase simulado y los datos fictici
 | `interaccion.mjs` | Lo que no se ve en una captura: validación junto al campo, montos, teclado, foco en los diálogos, recorrido guiado, «Guardando…», cierre por inactividad, ficha de persona, metas en vivo, y las listas por páginas (buscar, filtrar, cambiar de página, imprimir, la bitácora pedida al servidor y el cierre del mes) |
 | `controles.mjs` | Los controles propios con el navegador en inglés: la fecha se escribe y se ve día-mes-año, el calendario (lunes primero, hoy marcado, saltos de mes y año, «Hoy», «Limpiar», teclado, fecha máxima), las listas con alto limitado y buscador sin tildes, el botón de adjuntar en español, la dirección web de la app y que todo mida lo mismo de alto. `--motor=webkit` lo corre en el motor de Safari |
 | `comprobantes.mjs` | La pantalla «Subir comprobantes de la carga»: arma una carpeta como la de la tesorería anterior (nombres ficticios), revisa qué archivo calza con qué movimiento importado, filtra lo que no calza, sube con avance, salta lo ya adjunto y deja volver a intentar lo que falló. Comprueba también que una foto queda en 2.000 px, pesa menos de la mitad y se sigue leyendo |
+| `consentimiento.mjs` | El aviso de datos en el primer ingreso, como aportante y como tesorero: no se ve nada más de la app hasta responder; «No acepto» pide confirmar y queda registrado con la versión y la huella del aviso; «Acepto» deja entrar; en Mi cuenta se retira con un botón; la ficha dice qué respondió cada persona con usuario |
 | `experiencia.mjs` | Cada rol entra por primera vez en un teléfono y hace sus tareas de principio a fin; el primer día de una tesorería recién instalada; el Inicio de cada rol solo con el teclado ([qué exige](../../docs/verificacion-de-experiencia.md)) |
 | `extremos.mjs` | Convierte los datos de prueba en datos extremos: textos y montos al máximo, mil movimientos y cientos de filas en cada lista que crece. Con `--datos=muchos` solo multiplica las filas |
 | `preparar.sh` | Deja listo todo lo que sigue: base de pruebas, metas de muestra, tesorería recién instalada y `fixtures/` |
@@ -30,6 +31,7 @@ node tests/navegador/capturar.mjs web /tmp/muchos tesorero,aportante,contador --
 node tests/navegador/interaccion.mjs web
 node tests/navegador/controles.mjs web /tmp/capturas/controles
 node tests/navegador/comprobantes.mjs web /tmp/capturas/comprobantes
+node tests/navegador/consentimiento.mjs web /tmp/capturas/consentimiento
 node tests/navegador/experiencia.mjs web
 ```
 

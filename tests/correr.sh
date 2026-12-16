@@ -40,6 +40,13 @@ if grep -qE '^(FAIL|psql:.*ERROR)' "$OUT/metas.txt"; then echo "Una regla de nom
 m=$(grep -c '^ok' "$OUT/metas.txt"); echo "Reglas de nombres y metas verificadas: $m"
 test "$m" -ge 55
 
+echo "== Consentimiento de la propia persona en la app"
+psql -X -q -d "$BD" -f tests/consentimiento.sql > "$OUT/consentimiento.txt" 2>&1 || true
+grep -E '^(ok|FAIL|psql)' "$OUT/consentimiento.txt" | cut -c1-160
+if grep -qE '^(FAIL|psql:.*ERROR)' "$OUT/consentimiento.txt"; then echo "Una regla del consentimiento dejó de cumplirse"; exit 1; fi
+k=$(grep -c '^ok' "$OUT/consentimiento.txt"); echo "Reglas del consentimiento verificadas: $k"
+test "$k" -ge 17
+
 COMO_REVISORA="set role authenticated; select set_config('request.jwt.claims', '{\"sub\":\"77777777-7777-7777-7777-777777777777\",\"email\":\"revisora@ejemplo.cl\"}', false);"
 
 echo "== Prueba 9: sumar en una planilla la exportación de un fondo"
