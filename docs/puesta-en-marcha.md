@@ -151,6 +151,7 @@ Lo que sí depende: los mensajes ya enviados con la dirección antigua, la sesi�
 2. **Conéctalo a Cloudflare.** En Cloudflare, *Add a domain* (plan gratis) y copia sus dos servidores de nombres en NIC Chile. Después, en el proyecto de Pages: *Custom domains → Set up a custom domain* con la dirección elegida.
 3. **Fija la dirección principal.** En el proyecto de Pages, *Settings → Variables and Secrets*, agrega `DIRECCION_PRINCIPAL` (por ejemplo `https://tesoreria.iglesia.cl/`) **solo en Production** y vuelve a publicar.
 4. **Supabase → Authentication → URL Configuration:** pon la dirección nueva en *Site URL* y agrégala en *Redirect URLs* (deja también la antigua un tiempo).
+5. **Cloudflare → el dominio → Caching → Configuration → Browser Cache TTL:** elige **Respect Existing Headers**. Viene en «4 hours» y pasa por encima de lo que pide la app (`web/_headers` dice que `index.html`, `app.js`, `config.js` y los demás se revisen siempre): con 4 horas, después de publicar, un teléfono puede seguir con la versión anterior o mezclar archivos nuevos con viejos. Para comprobarlo, abre la app y en la consola del navegador: `(await fetch('/config.js', {cache: 'no-store'})).headers.get('cache-control')` debe decir `no-cache`.
 
 Desde ahí, quien abra la app o un enlace antiguo en `…pages.dev` pasa sola a la dirección nueva, con el mismo código del recibo o de la meta. Si en ese teléfono quedó algo guardado sin señal, la app primero lo envía (pide entrar con la cuenta si hace falta) y recién después se cambia; mientras, lo avisa arriba. Configuración muestra la dirección fija y los enlaces nuevos ya salen con ella. Cada persona entra una vez con su correo y contraseña en la dirección nueva y vuelve a instalar el ícono.
 
@@ -179,6 +180,7 @@ La app rechaza a quien no corresponde (lo prueban `tests/ataques.sql` y `tests/e
 
 - Si el dominio no envía correo, registros que lo digan (SPF `v=spf1 -all`, DMARC `p=reject` y MX nulo), para que nadie pueda enviar correos a nombre de la iglesia. Cloudflare los crea en *DNS → Settings → Email Security*.
 - DNSSEC activado en Cloudflare y su registro DS cargado en NIC Chile.
+- *Caching → Browser Cache TTL* en **Respect Existing Headers** (sección 8, paso 5).
 
 **Respaldos**
 
