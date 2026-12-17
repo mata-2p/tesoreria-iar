@@ -343,4 +343,26 @@ async function abrir(sesion, extra = '', antes = '', datos = null) {
   ok((await page.textContent('#toast span')) === 'El sello recalculado coincide: nada cambió desde el cierre.', 'recalcular el sello de un mes cerrado confirma que nada cambió');
   ok(!errores.length, 'sin errores de JavaScript en el cierre ' + errores.join('|')); await ctx.close();
 }
+{ // lo escrito en un formulario de la pantalla sobrevive a que la pantalla se repinte
+  // Al volver a la pestaña, Supabase renueva la sesión y avisa SIGNED_IN: la app trae los datos de nuevo y repinta. Antes se perdía lo escrito.
+  const { ctx, page, errores } = await abrir(true);
+  await page.evaluate(() => { location.hash = 'config'; }); await page.waitForTimeout(400);
+  const F = '#view form[data-f=config]';
+  await page.fill(`${F} [name=iglesia]`, 'Iglesia de Prueba Resurrección'); await page.press(`${F} [name=iglesia]`, 'Tab');
+  await page.fill(`${F} [name=rut]`, '12345678-5'); await page.press(`${F} [name=rut]`, 'Tab');
+  await page.fill(`${F} .ctl-fecha .ctl-txt`, '01-01-2027'); await page.press(`${F} .ctl-fecha .ctl-txt`, 'Tab');
+  const mfaAntes = await page.isChecked(`${F} [name=mfa]`); await page.click(`${F} [name=mfa]`); await page.waitForTimeout(100);
+  const leer = () => page.evaluate(F => { const f = document.querySelector(F); return { iglesia: f.iglesia.value, rut: f.rut.value, fecha: f.fecha_inicio.value, txt: f.querySelector('.ctl-fecha .ctl-txt')?.value, mfa: f.mfa.checked }; }, F);
+  const antes = await leer();
+  await page.evaluate(() => window.__AUTH('SIGNED_IN')); await page.waitForTimeout(600);
+  const tras = await leer();
+  ok(tras.iglesia === 'Iglesia de Prueba Resurrección' && tras.rut === antes.rut && tras.fecha === '2027-01-01' && tras.txt === '01-01-2027' && tras.mfa === !mfaAntes,
+    'al volver a la pestaña (la sesión se renueva y la pantalla se repinta) lo escrito en Configuración sigue ahí: nombre, RUT, fecha y casilla → ' + JSON.stringify(tras));
+  await page.evaluate(() => window.__AUTH('TOKEN_REFRESHED')); await page.waitForTimeout(300);
+  ok((await leer()).iglesia === 'Iglesia de Prueba Resurrección', 'también al renovarse solo la sesión');
+  await page.evaluate(() => { location.hash = 'inicio'; }); await page.waitForTimeout(300);
+  await page.evaluate(() => { location.hash = 'config'; }); await page.waitForTimeout(300);
+  ok((await leer()).iglesia !== 'Iglesia de Prueba Resurrección', 'al irse a otra pantalla y volver, el formulario muestra lo guardado: lo no guardado no queda pegado');
+  ok(!errores.length, 'sin errores de JavaScript al repintar con un formulario a medio llenar ' + errores.join('|')); await ctx.close();
+}
 await browser.close(); console.log(fallas ? `FALLARON ${fallas}` : 'Interacción: todo bien'); process.exit(fallas ? 1 : 0);
