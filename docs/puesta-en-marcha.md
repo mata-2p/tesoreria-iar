@@ -86,20 +86,29 @@ Hazlo en ese orden. Una app nueva con una base antigua avisa y sigue funcionando
 
 ## 6. Respaldo diario y proyecto siempre activo
 
-El plan gratuito de Supabase **no incluye respaldos** y **pausa el proyecto tras 7 días sin uso**. El flujo `Respaldo diario cifrado` de GitHub Actions resuelve ambas cosas, pero **solo cuando están los dos secretos de abajo**. Sin ellos el flujo termina bien y no respalda nada: lo dice con un aviso amarillo en la corrida. Compruébalo en la pestaña **Actions**: una corrida con respaldo deja un archivo `respaldo-cifrado` adjunto. En GitHub, **Settings → Secrets and variables → Actions → New repository secret**, crea:
+El plan gratuito de Supabase **no incluye respaldos** y **pausa el proyecto tras 7 días sin uso**. El flujo `Respaldo diario cifrado` de GitHub Actions resuelve ambas cosas.
+
+**El respaldo vive en un repositorio privado aparte**, no en este. En un repositorio público, cualquier persona con cuenta en GitHub puede descargar los archivos que dejan los flujos; aunque el respaldo va cifrado, no conviene dejarlo al alcance de todos. Para montarlo:
+
+1. Crea un repositorio **privado** (por ejemplo `tesoreria-respaldos`) con un README.
+2. Copia `docs/plantillas/respaldo.yml` de este repositorio a `.github/workflows/respaldo.yml` del privado. Si tu copia del sistema no está en `mata-2p/tesoreria-iar`, cambia esa línea del flujo por la tuya.
+3. En el repositorio privado, **Settings → Secrets and variables → Actions → New repository secret**, crea los secretos de abajo.
+4. En **Actions → Respaldo diario cifrado → Run workflow**, córrelo una vez y comprueba que deja un archivo `respaldo-cifrado`.
+
+**Solo respalda cuando están los dos primeros secretos.** Sin ellos el flujo termina bien y no respalda nada: lo dice con un aviso amarillo en la corrida.
 
 | Secreto | Valor |
 |---|---|
 | `SUPABASE_DB_URL` | En Supabase, **Connect → Session pooler**, la cadena `postgresql://…` con tu contraseña de base de datos |
 | `RESPALDO_CLAVE` | Una frase larga (20 caracteres o más) que solo conozcan el tesorero y el pastor. Anótala en papel y guárdala en la iglesia |
 
-Opcional, para que el respaldo incluya también las fotos y PDF adjuntos: `SUPABASE_URL` (la Project URL) y `SUPABASE_SERVICE_KEY` (la clave secreta de servicio, solo como secreto de GitHub, nunca en el código ni en Cloudflare).
+Opcional, para que el respaldo incluya también las fotos y PDF adjuntos: `SUPABASE_URL` (la Project URL) y `SUPABASE_SERVICE_KEY` (la clave secreta de servicio, solo como secreto del repositorio privado, nunca en el código ni en Cloudflare).
 
 - `SUPABASE_URL` es exactamente la **Project URL**, con la forma `https://xxxx.supabase.co`: sin `/rest/v1` ni nada después, y no el enlace del panel (`supabase.com/dashboard/…`). Está en Project Settings → Data API.
 - `SUPABASE_SERVICE_KEY` es la clave **secreta** (`sb_secret_…`, en Project Settings → API Keys) o la antigua `service_role`. La clave pública (`sb_publishable_…` o `anon`) no sirve: no ve los archivos privados.
 - Si uno de los dos está mal, el respaldo guarda igual la base y deja un aviso amarillo que dice cuál revisar, sin mostrar su valor.
 
-Cada día queda un respaldo cifrado en la pestaña **Actions** durante 90 días, con la base de datos y los adjuntos. Sin la clave nadie puede leerlo, aunque el repositorio sea público. Descarga uno al mes y guárdalo fuera de GitHub (en un computador o disco de la iglesia).
+Cada día queda un respaldo cifrado en la pestaña **Actions** del repositorio privado durante 90 días, con la base de datos y los adjuntos. Sin la clave nadie puede leerlo. Descarga uno al mes y guárdalo fuera de GitHub (en un computador o disco de la iglesia).
 
 **Prueba de restauración, una vez al año** (prueba de aceptación 13): crea un proyecto Supabase nuevo y vacío, y restaura ahí.
 

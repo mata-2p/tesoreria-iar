@@ -132,3 +132,14 @@ test('al publicar, la dirección principal entra en config.js solo si es una dir
       assert.throws(() => publicar(malo), undefined, `aceptó ${malo}`);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('este repositorio es público: ningún flujo usa secretos ni deja respaldos a la vista', () => {
+  const dir = RAIZ + '.github/workflows/';
+  for (const f of fs.readdirSync(dir)) {
+    const y = fs.readFileSync(dir + f, 'utf8');
+    assert.doesNotMatch(y, /secrets\./, `${f} usa un secreto: lo que sale de un flujo aquí lo puede descargar cualquiera. Va en el repositorio privado.`);
+    assert.doesNotMatch(y, /pull_request_target/, `${f} usa pull_request_target`);
+  }
+  assert.ok(!fs.existsSync(dir + 'respaldo.yml'), 'el respaldo vive en el repositorio privado; aquí queda solo la plantilla');
+  assert.match(fs.readFileSync(RAIZ + 'docs/plantillas/respaldo.yml', 'utf8'), /persist-credentials: false/);
+});

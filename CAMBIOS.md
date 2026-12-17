@@ -1,5 +1,13 @@
 # Cambios
 
+## Diciembre de 2026 · el respaldo sale de este repositorio público
+
+No cambia la base de datos ni la app.
+
+- **El respaldo diario pasa a un repositorio privado aparte.** En un repositorio público, cualquier usuario de GitHub puede descargar los archivos que dejan los flujos. El respaldo iba cifrado, pero quedaba al alcance de cualquiera para intentar abrirlo sin límite de tiempo.
+- El flujo queda como plantilla en `docs/plantillas/respaldo.yml`; la guía (`docs/puesta-en-marcha.md`, sección 6) explica cómo montarlo en el repositorio privado.
+- Regla nueva con su prueba: ningún flujo de este repositorio usa secretos.
+
 ## Diciembre de 2026 · dirección principal para cambiar de dominio sin perder nada
 
 No cambia la base de datos.

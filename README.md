@@ -41,7 +41,8 @@ Las reglas viven en la base de datos, no solo en la pantalla:
 |---|---|---|
 | Base de datos, usuarios y archivos | [Supabase](https://supabase.com) (Postgres) | Plan gratuito |
 | Sitio web (HTML, CSS y JS, sin compilar) | [Cloudflare Pages](https://pages.cloudflare.com) | Plan gratuito |
-| Pruebas automáticas y respaldo diario cifrado | GitHub Actions | Gratis en repos públicos |
+| Pruebas automáticas | GitHub Actions | Gratis en repos públicos |
+| Respaldo diario cifrado | GitHub Actions en un repositorio privado aparte | Dentro de los minutos gratis |
 
 ```
 supabase/schema.sql      Esquema completo: tablas, reglas, funciones y bitácora
