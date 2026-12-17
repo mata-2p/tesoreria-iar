@@ -9,4 +9,5 @@ export const SUPABASE_ANON_KEY = 'TU-ANON-KEY';
 // Opcionales:
 // export const IGLESIA = 'Nombre de la iglesia';          // acompaña al logo en la pantalla de ingreso
 // export const PORTAL_URL = 'https://sitio-de-la-iglesia'; // muestra «Volver al sitio de la iglesia»
+// export const DIRECCION_PRINCIPAL = 'https://tesoreria.iglesia.cl/'; // dirección permanente: enlaces y cambio de dirección
 // export const INACTIVIDAD_MIN = 30;                       // minutos sin uso antes de cerrar la sesión

@@ -120,3 +120,15 @@ test('al publicar, la versión de la copia sale del contenido: cambia sola cuand
     vm.runInNewContext(fs.readFileSync(tmp + '/web/sw.js', 'utf8'), { self: { addEventListener() { } } });   // sigue siendo un archivo válido
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('al publicar, la dirección principal entra en config.js solo si es una dirección https limpia', { skip: process.platform === 'win32' }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tes-dir-'));
+  try {
+    fs.cpSync(RAIZ + 'web', tmp + '/web', { recursive: true }); fs.cpSync(RAIZ + 'scripts', tmp + '/scripts', { recursive: true });
+    const publicar = d => execFileSync('sh', ['scripts/build-config.sh'], { cwd: tmp, env: { ...process.env, SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co', SUPABASE_ANON_KEY: 'clave-de-prueba', DIRECCION_PRINCIPAL: d }, stdio: 'pipe' });
+    publicar('https://tesoreria.iglesia.cl/');
+    assert.match(fs.readFileSync(tmp + '/web/config.js', 'utf8'), /^export const DIRECCION_PRINCIPAL = 'https:\/\/tesoreria\.iglesia\.cl\/';$/m);
+    for (const malo of ['http://tesoreria.iglesia.cl/', "https://x.cl/';alert(1);//", 'https://x.cl/?a=1', 'https://u@x.cl/'])
+      assert.throws(() => publicar(malo), undefined, `aceptó ${malo}`);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
