@@ -93,7 +93,7 @@ El plan gratuito de Supabase **no incluye respaldos** y **pausa el proyecto tras
 1. Crea un repositorio **privado** (por ejemplo `tesoreria-respaldos`) con un README.
 2. Copia `docs/plantillas/respaldo.yml` de este repositorio a `.github/workflows/respaldo.yml` del privado. Si tu copia del sistema no está en `mata-2p/tesoreria-iar`, cambia esa línea del flujo por la tuya.
 3. En el repositorio privado, **Settings → Secrets and variables → Actions → New repository secret**, crea los secretos de abajo.
-4. En **Actions → Respaldo diario cifrado → Run workflow**, córrelo una vez y comprueba que deja un archivo `respaldo-cifrado`.
+4. En **Actions → Respaldo diario cifrado → Run workflow**, córrelo una vez y comprueba que deja un archivo `respaldo-cifrado` y que el paso **Probar que el respaldo se restaura** quedó en verde: ese paso descifra el respaldo, lo restaura en una base vacía, compara los registros con la base y corre la verificación de integridad, todos los días.
 
 **Solo respalda cuando están los dos primeros secretos.** Sin ellos el flujo termina bien y no respalda nada: lo dice con un aviso amarillo en la corrida.
 

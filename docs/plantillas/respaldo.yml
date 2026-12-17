@@ -6,6 +6,9 @@ name: Respaldo diario cifrado
 # Secretos de este repositorio: SUPABASE_DB_URL y RESPALDO_CLAVE (obligatorios);
 # SUPABASE_URL y SUPABASE_SERVICE_KEY (para incluir los adjuntos).
 # Los programas que usa salen de la rama main de mata-2p/tesoreria-iar (protegida).
+# Cada respaldo se prueba: se descifra con la clave, se restaura en una base vacía y desechable,
+# se comparan los registros con la base y se corre la verificación de integridad. Si algo falla,
+# el respaldo se guarda igual y la corrida queda en rojo (GitHub avisa por correo).
 on:
   schedule:
     - cron: "17 7 * * *"
@@ -15,6 +18,14 @@ permissions:
 jobs:
   respaldo:
     runs-on: ubuntu-latest
+    services:
+      postgres:   # base vacía y desechable, solo para probar que el respaldo se restaura
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       CLAVE: ${{ secrets.RESPALDO_CLAVE }}
@@ -51,6 +62,10 @@ jobs:
           f="tesoreria-$(date -u +%Y-%m-%d)"
           mkdir "$f"
           /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --schema=public --no-owner --no-privileges -Fc -f "$f/base.dump"
+          # Cuántos registros tiene la base ahora: la prueba de restauración los compara (no se guardan en el respaldo).
+          for t in movimientos recibos conteos bitacora adjuntos cierres personas; do
+            printf '%s\t%s\n' "$t" "$(/usr/lib/postgresql/17/bin/psql "$DB_URL" -X -At -c "select count(*) from public.$t")"
+          done > conteos.txt
           /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --table=storage.objects --data-only --no-owner -Fc -f "$f/archivos-indice.dump" || true
           # Si fallan los adjuntos, la base se respalda igual y queda un aviso amarillo con el motivo.
           if ! node scripts/descargar-adjuntos.mjs "$f/adjuntos" 2> adjuntos.err; then
@@ -71,3 +86,49 @@ jobs:
           name: respaldo-cifrado
           path: "*.dump.gpg"
           retention-days: 90
+      - name: Probar que el respaldo se restaura
+        if: steps.cfg.outputs.listo == 'si'
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGTZ: America/Santiago
+          P: /usr/lib/postgresql/17/bin
+        run: |
+          set -euo pipefail
+          umask 077
+          f=$(ls tesoreria-*.dump.gpg | head -1); d=$(mktemp -d)
+          gpg --batch --quiet --pinentry-mode loopback --passphrase "$CLAVE" -d -o "$d/r.tar" "$f"
+          tar -xf "$d/r.tar" -C "$d"
+          base=$(ls "$d"/tesoreria-*/base.dump)
+          q() { "$P/psql" -X -q -v ON_ERROR_STOP=1 "$@"; }
+          q -d postgres -c "drop database if exists prueba_restauracion" -c "create database prueba_restauracion"
+          q -d prueba_restauracion -f tests/supabase-stub.sql >/dev/null
+          q -d prueba_restauracion -c "create extension if not exists pgcrypto with schema extensions" >/dev/null
+          "$P/pg_restore" --no-owner -d prueba_restauracion "$base" 2> "$d/restore.err" || true
+          # Se toleran: el esquema public que ya crea el stub, y el SET transaction_timeout de un pg_dump más nuevo que el servidor.
+          if grep -i 'error:' "$d/restore.err" | grep -vqE 'schema "public" already exists|transaction_timeout'; then
+            echo "::error title=El respaldo de hoy no se restaura::pg_restore dio errores al restaurar en una base vacía."; rm -rf "$d"; exit 1
+          fi
+          mal=0
+          while IFS=$'\t' read -r t n; do
+            r=$(q -At -d prueba_restauracion -c "select count(*) from public.$t")
+            if [ "$r" != "$n" ]; then echo "::error title=Faltan registros en el respaldo::La tabla $t tiene $n registros en la base y $r en el respaldo restaurado."; mal=1; fi
+          done < conteos.txt
+          [ "$mal" = 0 ] || { rm -rf "$d"; exit 1; }
+          # La verificación de integridad (bitácora encadenada, saldos desde movimientos), como lo haría un administrador o revisor.
+          quien=$(q -At -d prueba_restauracion -c "select json_build_object('sub', user_id, 'email', email) from public.personas where user_id is not null and activo and roles && array['admin','revisor','tesorero','aprobador'] limit 1")
+          if [ -z "$quien" ]; then echo "::error title=Sin usuario para verificar::No hay una persona con cuenta y rol de administrador, revisor, tesorero o aprobador."; rm -rf "$d"; exit 1; fi
+          problemas=$(q -At -d prueba_restauracion -v quien="$quien" <<'SQL' | tail -1
+          set role authenticated;
+          select set_config('request.jwt.claims', :'quien', false) is not null;
+          select count(*) from public.verificar_integridad();
+          SQL
+          )
+          if [ "$problemas" != "0" ]; then echo "::error title=El respaldo restaurado no pasa la verificación::verificar_integridad() informa $problemas problema(s)."; rm -rf "$d"; exit 1; fi
+          adj=$( (find "$d"/tesoreria-*/adjuntos -type f 2>/dev/null || true) | wc -l)
+          tablas=$(wc -l < conteos.txt)
+          rm -rf "$d"
+          q -d postgres -c "drop database prueba_restauracion"
+          echo "Prueba de restauración: se descifró, se restauró en una base vacía, $tablas tablas con los mismos registros, integridad sin problemas, $adj adjuntos."
+          { echo "### Prueba de restauración: bien"; echo; echo "El respaldo de hoy se descifró con la clave, se restauró en una base vacía, $tablas tablas tienen los mismos registros que la base y la verificación de integridad no informa problemas. Adjuntos en el respaldo: $adj."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
