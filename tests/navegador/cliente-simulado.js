@@ -50,7 +50,7 @@
     },
     auth: {
       onAuthStateChange(cb) { window.__AUTH = ev => cb(ev, sesion); setTimeout(() => cb(sesion ? 'SIGNED_IN' : 'INITIAL_SESSION', sesion), 0); return { data: { subscription: { unsubscribe() { } } } }; },
-      async signInWithPassword() { return { data: {}, error: window.__LOGIN_ERROR || { message: 'Invalid login credentials' } }; },
+      async signInWithPassword() { window.__LOGINS = (window.__LOGINS || 0) + 1; if (window.__RPC_ESPERA) await new Promise(r => setTimeout(r, window.__RPC_ESPERA)); return { data: {}, error: window.__LOGIN_ERROR || { message: 'Invalid login credentials' } }; },
       async signOut() { return { error: null }; }, async updateUser() { return ok({}); }, async resetPasswordForEmail() { return ok({}); },
       mfa: { async getAuthenticatorAssuranceLevel() { return ok({ currentLevel: 'aal1', nextLevel: 'aal1' }); }, async listFactors() { return ok({ totp: [], all: [] }); },
         async enroll() { return ok({ id: 'f1', totp: { qr_code: '', secret: 'ABCDEFGH', uri: '' } }); }, async challengeAndVerify() { return ok({}); } }

@@ -26,6 +26,8 @@ const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSessio
 /* ---------- utilidades ---------- */
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Lo que todavía se está trayendo se anuncia con un círculo que gira y una frase, no con un texto suelto que parece detenido.
+const cargandoHtml = (texto = 'Cargando…', clase = '') => `<p class="cargando ${clase}" role="status"><span class="giro" aria-hidden="true"></span><span>${esc(texto)}</span></p>`;
 const NF = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 });
 const clp = n => NF.format(Math.round(+n || 0));
 const sclp = n => (+n < 0 ? '−' : '') + NF.format(Math.abs(Math.round(+n || 0)));
@@ -276,14 +278,25 @@ async function recargar(llamadas) {
 async function run(fn, ok) {
   if (S.busy) return false; S.busy = true; document.body.style.cursor = 'progress'; document.body.classList.add('ocupado'); $('#view').setAttribute('aria-busy', 'true');
   // El botón que se tocó dice «Guardando…» mientras la base responde: en un teléfono con poca señal, es lo que avisa que el toque sí llegó.
-  const b = S.boton?.tagName === 'BUTTON' && document.contains(S.boton) ? S.boton : null, antes = b?.innerHTML;
-  if (b) { b.style.minWidth = b.getBoundingClientRect().width + 'px'; b.textContent = 'Guardando…'; b.setAttribute('aria-busy', 'true'); }
+  const b = S.boton?.tagName === 'BUTTON' && document.contains(S.boton) ? S.boton : null, soltar = ocupar(b, TEXTO_OCUPADO[b?.dataset.a || b?.form?.dataset.f] || 'Guardando…');
   S.llamadas = new Set();
   try { const r = await fn(); const ll = S.llamadas; S.llamadas = null; S.bal = null; if (ok) toast(ok); await recargar(ll); draw(); return r === undefined || r === null || r === '' || r === false ? true : r; }
   catch (e) { toast(errMsg(e), true); return false; }
   finally { S.busy = false; S.llamadas = null; document.body.style.cursor = ''; document.body.classList.remove('ocupado'); $('#view').removeAttribute('aria-busy');
-    if (b && document.contains(b)) { b.innerHTML = antes; b.style.minWidth = ''; b.removeAttribute('aria-busy'); } }
+    soltar(); }
 }
+// Un botón ocupado muestra qué está pasando («Entrando…», «Revisando el archivo…») con un círculo que gira, y no acepta un segundo toque.
+// Conserva su ancho para que nada salte. Devuelve la función que lo deja como estaba.
+function ocupar(b, texto) {
+  if (!b || b.tagName !== 'BUTTON' || b.dataset.ocupado) return () => { };
+  const antes = b.innerHTML; b.dataset.ocupado = '1'; b.style.minWidth = b.getBoundingClientRect().width + 'px';
+  b.innerHTML = `<span class="giro" aria-hidden="true"></span><span>${esc(texto)}</span>`; b.setAttribute('aria-busy', 'true');
+  return () => { if (!b.dataset.ocupado) return; delete b.dataset.ocupado; b.removeAttribute('aria-busy'); b.style.minWidth = ''; if (b.isConnected) b.innerHTML = antes; };
+}
+// Qué dice el botón mientras espera, según la acción (data-a) o el formulario (data-f). Si no está aquí: «Guardando…» o «Cargando…».
+const TEXTO_OCUPADO = { auth: 'Entrando…', reset: 'Enviando el enlace…', mfa: 'Verificando el código…', 'mfa-enroll': 'Verificando el código…', newpass: 'Guardando la contraseña…',
+  historia: 'Revisando el archivo…', 'historia-importar': 'Importando…', comprobantes: 'Revisando la carpeta…', cartola: 'Importando la cartola…', cuotas: 'Revisando la tabla…',
+  adjuntar: 'Subiendo el archivo…', 'entrega-foto': 'Subiendo la foto…', firma: 'Guardando la firma…', exportar: 'Preparando el archivo…', imprimir: 'Preparando…' };
 
 /* ---------- sin conexión: copia local de listas y cola de registros ---------- */
 const CK = 'tes-cache', QK = 'tes-cola', RK = 'tes-rechazados';
@@ -545,7 +558,7 @@ async function cargarPublica(r) {
 }
 function publicaView() {
   const { r, data, err, cargando, hecho } = S.pub;
-  if (cargando) return '<p class="mut">Cargando…</p>';
+  if (cargando) return cargandoHtml();
   if (err) return `<div class="card narrow"><p>${esc(err)}</p></div>`;
   if (r.k === 'v') return data ? `<div class="card narrow"><h2>Recibo ${fol('R', data.folio)}</h2><p class="mut">${esc(data.iglesia)}</p><dl class="dl"><dt>Estado</dt><dd>${data.estado === 'vigente' ? tag('Vigente', 't-ok') : tag('Anulado', 't-pe')}</dd><dt>Fecha</dt><dd>${fdate(data.fecha)}</dd><dt>Concepto</dt><dd>${data.clase === 'cuota' ? 'Cuota ' + esc(data.periodo ? fmes(data.periodo) : '') : 'Aporte'} al fondo del templo</dd><dt>Monto</dt><dd class="tot">${clp(data.monto)}</dd><dt>Medio</dt><dd>${esc(MEDIOS[data.medio])}</dd><dt>Registrado</dt><dd>${fts(data.registrado_at)}</dd></dl><p class="small mut">Este recibo existe en el sistema de tesorería con los datos de arriba. Por privacidad no se muestra el nombre.</p></div>` : '<div class="card narrow"><h2>Recibo no encontrado</h2><p>El código no corresponde a ningún recibo. Revisa que esté bien escrito.</p></div>';
   if (r.k === 'e') return hecho ? (hecho.ok ? `<div class="card narrow"><h2>Gracias</h2><p>Quedó registrado que recibiste ${clp(hecho.monto)} de ${esc(hecho.iglesia)} el ${fdate(hecho.fecha)}.</p></div>` : '<div class="card narrow"><h2>Enlace no válido</h2><p>Este enlace ya se usó o no corresponde a una entrega pendiente.</p></div>')
@@ -688,7 +701,7 @@ function draw() {
   if (!logged || S.recovery) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; if (!$('#view form[data-f=auth]') || S.authPintado !== (S.recovery ? 'r' : S.authMode || 'in') + (S.avisoSalida || '')) { pintar(authView()); S.authPintado = (S.recovery ? 'r' : S.authMode || 'in') + (S.avisoSalida || ''); } return; }
   S.authPintado = null;
   if (S.mfa === 'verificar') { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(mfaView()); return; }
-  if (!S.loaded) { $('#view').innerHTML = '<p class="mut" role="status">Cargando…</p>'; return; }
+  if (!S.loaded) { if (!$('#view .cargando')) $('#view').innerHTML = cargandoHtml('Cargando la tesorería…'); return; }
   if (!p) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(gateView()); return; }
   if (debeConsentir(p)) { if (recorridoActivo()) cerrarRecorrido(false); $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(consentView()); return; }
   const v = view();
@@ -1135,7 +1148,7 @@ V.bitacora = () => {
   ${intro('Todo lo que se hace en la tesorería queda aquí, con su autor y su hora.', ['Registra altas, cambios, aprobaciones, anulaciones, cierres, ingresos al sistema y cambios de permisos.', 'En un cambio se guarda el valor anterior y el nuevo.', 'Cada registro está encadenado al anterior por su huella: nadie puede editarlo ni borrarlo sin que se note.'])}<div id="integ"></div>
   <div class="lista" data-lista="bitacora" tabindex="-1">${barraLista('bitacora', { rotulo: 'Filtrar la bitácora', defs, e, opc: d => opc[d.k] })}
   <div class="lista-c"${S.logCargando ? ' aria-busy="true"' : ''}>${S.logError ? `<div class="note"><p>No se pudo cargar la bitácora. ${esc(S.logError)}</p><button type="button" class="sec" data-a="bit-recargar">Volver a intentar</button></div>`
-    : !S.logListo ? '<div class="empty">Cargando…</div>'
+    : !S.logListo ? cargandoHtml('Cargando la bitácora…', 'empty')
     : `<p class="small mut">${S.logTotal === 1 ? '1 registro' : fnum(S.logTotal) + ' registros'}${filtrando ? ' con esos filtros' : ''}, del más nuevo al más antiguo.</p>`
       + (S.log.length ? pieLista('bitacora', g, S.logTotal, 'la bitácora', 'a') + filas() + pieLista('bitacora', g, S.logTotal, 'la bitácora', 'b')
         : `<div class="empty"><p>${filtrando ? 'Ningún registro coincide con esos filtros.' : 'Aún no hay registros.'}</p>${filtrando ? '<button type="button" class="sec" data-a="lista-limpiar" data-id="bitacora">Quitar filtros</button>' : ''}</div>`)}</div></div>`;
@@ -1199,7 +1212,7 @@ V.balance = () => {
   const li = (ok, t) => `<li><span class="${ok ? 'ok' : 'no'}">${ok ? 'Bien' : 'Revisar'}</span><span>${esc(t)}</span></li>`;
   return `<div class="row sp no-print"><h2 style="margin:0">Balance anual</h2><div class="row"><label for="ba" style="margin:0">Año</label><select id="ba" data-balanio="1" style="width:auto">${opts(anios.map(a => [a, a]), y)}</select><button class="sec" data-a="imprimir">Imprimir o guardar PDF</button></div></div>
   <p class="mut no-print">Para la Comisión Revisora de Cuentas y la asamblea anual. Se calcula desde los movimientos, igual que el cierre de cada mes.</p>
-  ${!d ? `<p class="mut" role="status">${b?.err ? esc(b.err) : 'Calculando…'}</p>` : `
+  ${!d ? (b?.err ? `<p class="mut" role="status">${esc(b.err)}</p>` : cargandoHtml('Calculando el balance…')) : `
   <div class="only-print"><img src="marca/logo-horizontal-negro.png" alt="" width="180" height="58"><p class="h-imp">${esc(d.iglesia || '')}${d.rut ? ' · RUT ' + esc(d.rut) : ''} · Balance de tesorería ${d.anio}</p></div>
   <p class="small mut">Del ${fdate(d.desde)} al ${fdate(d.hasta)} · calculado el ${fts(d.generado_at)}</p>
   <div class="grid">${d.fondos.map(f => `<div class="card"><h3 style="margin-top:0">${esc(f.fondo)}</h3><dl class="dl"><dt>Saldo inicial</dt><dd>${sclp(f.inicial)}</dd><dt>Entradas</dt><dd style="color:var(--ok)">+${clp(f.entradas)}</dd><dt>Salidas</dt><dd style="color:var(--alerta)">−${clp(f.salidas)}</dd><dt>Saldo final</dt><dd class="tot">${sclp(f.final)}</dd></dl>
@@ -1241,7 +1254,7 @@ V.config.after = async () => {
 
 /* ----- mi cuenta ----- */
 V.cuenta = () => `<h2>Mi cuenta</h2><div class="grid"><div class="card"><h3 style="margin-top:0">Contraseña</h3><form data-f="newpass"><label for="np2">Contraseña nueva</label><input id="np2" name="p" type="password" minlength="10" maxlength="72" required autocomplete="new-password" aria-describedby="np2-ay"><p class="small mut" id="np2-ay">Al menos 10 caracteres. Una frase de varias palabras es más segura y más fácil de recordar.</p><button style="margin-top:12px">Cambiar contraseña</button></form></div>
-  <div class="card"><h3 style="margin-top:0">Segundo factor</h3><div id="mfa-box"><p class="mut">Cargando…</p></div></div>${tusDatos()}</div>`;
+  <div class="card"><h3 style="margin-top:0">Segundo factor</h3><div id="mfa-box">${cargandoHtml()}</div></div>${tusDatos()}</div>`;
 function tusDatos() {
   const p = me(), u = p && ultimaRespuesta(p.id);
   if (!p || p.tipo !== 'persona' || !u || u.decision !== 'acepta') return '';
@@ -1260,7 +1273,7 @@ V.cuenta.after = async () => {
 
 /* ----- aportante ----- */
 V.mios = () => {
-  const ec = S.ec; if (!ec) return '<p class="mut">Cargando…</p>';
+  const ec = S.ec; if (!ec) return cargandoHtml('Cargando tus aportes…');
   return `<h2>Mis aportes</h2><p class="mut" style="margin-top:0">${esc(ec.persona)} · solo tú y tesorería ven esta información.</p>
   ${bienvenida()}
   ${(S.entregas || []).length ? `<div class="note"><b>Tesorería registró una entrega a tu nombre.</b> Confirma solo si ya recibiste el dinero.${S.entregas.map(x => `<div class="row sp" style="margin-top:8px"><span>${fdate(x.fecha)} · ${esc(x.glosa)} · <b>${clp(x.monto)}</b></span><button data-a="entrega-usuario" data-id="${esc(x.id)}">Confirmo que lo recibí</button></div>`).join('')}</div>` : ''}
@@ -1979,12 +1992,28 @@ document.addEventListener('click', e => {
   if (e.target.id === 'ov') { pedirCierre(); return; }
   if (e.target.closest('.skip')) { e.preventDefault(); $('#view').focus(); $('#view').scrollIntoView(); return; }   // sin cambiar la dirección: el # es la pantalla
   const env = e.target.closest('[data-enviado]'); if (env && env.dataset.enviado) rpc('marcar_recibo_enviado', { p_id: env.dataset.enviado }).catch(() => { });
-  const b = e.target.closest('[data-a]'); if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return; e.preventDefault(); mientras(b, () => A[b.dataset.a]?.(b.dataset.id, b));
+  const b = e.target.closest('[data-a]'); if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return; e.preventDefault(); if (b.dataset.enviando) return;
+  mientras(b, () => A[b.dataset.a]?.(b.dataset.id, b), TEXTO_OCUPADO[b.dataset.a]);
 });
 // Mientras dura la acción se recuerda qué botón la pidió, para que run() pueda mostrar en él que se está guardando.
-function mientras(boton, accion) { S.boton = boton; let r; try { r = accion(); } finally { Promise.resolve(r).catch(() => { }).finally(() => { if (S.boton === boton) S.boton = null; }); } return r; }
-document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; if (!validarFormulario(f)) return; delete f.dataset.escrito;
-  mientras(e.submitter || f.querySelector('button.guardar, button[type=submit], button:not([type])'), () => F[f.dataset.f]?.(f, f.dataset.f === 'auth' ? f.dataset.id : e)); });
+// Si la acción tarda más de un instante, el botón se marca ocupado (ocupar) hasta que termina; mientras tanto, otro toque no la repite.
+function mientras(boton, accion, texto) {
+  S.boton = boton; let r;
+  try { r = accion(); }
+  finally {
+    let soltar = null, t = null;
+    if (r && typeof r.then === 'function' && boton) { boton.dataset.enviando = '1'; t = setTimeout(() => { soltar = ocupar(boton, texto || 'Cargando…'); }, 120); }
+    Promise.resolve(r).catch(() => { }).finally(() => { clearTimeout(t); soltar?.(); if (boton) delete boton.dataset.enviando; if (S.boton === boton) S.boton = null; });
+  }
+  return r;
+}
+document.addEventListener('submit', e => { e.preventDefault(); const f = e.target, boton = e.submitter || f.querySelector('button.guardar, button[type=submit], button:not([type])');
+  if (f.dataset.enviando || boton?.dataset.enviando) return;   // ya se está enviando: un segundo Enter o toque no lo repite
+  if (!validarFormulario(f)) return; delete f.dataset.escrito;
+  const clave = f.dataset.f === 'auth' && f.dataset.id === 'reset' ? 'reset' : f.dataset.f;
+  f.dataset.enviando = '1';
+  const r = mientras(boton, () => F[f.dataset.f]?.(f, f.dataset.f === 'auth' ? f.dataset.id : e), TEXTO_OCUPADO[clave] || 'Guardando…');
+  Promise.resolve(r).catch(() => { }).finally(() => { delete f.dataset.enviando; }); });
 // Montos con punto de miles mientras se escriben; un error marcado se borra apenas se corrige.
 document.addEventListener('input', e => {
   const t = e.target; if (!t?.dataset) return;
@@ -2110,6 +2139,7 @@ sb.auth.onAuthStateChange((ev, session) => {
   if (uid !== lastUser) Object.assign(S, { pg: {}, f: {}, pend: {}, bal: null, acomp: null, log: [], logTotal: 0, logListo: false, logCargando: false, logError: null, logDesde: null, logFoco: null, logTurno: (S.logTurno || 0) + 1 });
   lastUser = uid;
   if (!session) { Object.assign(S, { loaded: false, personas: [], mfa: null }); draw(); return; }
+  if (!S.loaded) draw();   // recién entró: «Cargando la tesorería…» en vez del formulario de entrada mientras llegan los datos
   setTimeout(async () => {
     try { const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel(); if (data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2') { S.mfa = 'verificar'; draw(); return; } } catch { }
     try { await rpc('vincular_usuario'); } catch { } actividad = Date.now(); await refresh(); revisarEsquema();
