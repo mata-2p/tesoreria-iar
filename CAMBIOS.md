@@ -1,11 +1,13 @@
 # Cambios
 
-## Diciembre de 2026 · lo escrito no se borra al volver a la pestaña
+## Diciembre de 2026 · lo escrito no se borra al volver a la pestaña, y los formularios se llenan con el teclado
 
 No cambia la base de datos.
 
 - **Un formulario de la pantalla conserva lo escrito.** Al irse a otra pestaña o ventana y volver, Supabase renueva la sesión y la app trae los datos de nuevo y repinta. Antes eso borraba lo que la persona había escrito y aún no guardaba (por ejemplo, el nombre o el RUT en Configuración). Ahora se recuerda lo de cada formulario tocado, salvo contraseñas y archivos, hasta guardarlo o irse a otra pantalla.
+- **Un diálogo con algo escrito tampoco se repinta solo.** Le pasaba, por ejemplo, al segundo contador mientras anotaba su conteo dentro del detalle de la ofrenda.
 - Prueba nueva en `interaccion.mjs`: escribe en Configuración, simula la renovación de la sesión y revisa que nombre, RUT, fecha y casilla sigan ahí.
+- Prueba nueva `formularios.mjs`, en cada rol y en todos sus formularios (pantallas, diálogos y los diálogos que se abren desde otro): llena cada campo, renueva la sesión y revisa que nada se pierda; recorre cada formulario solo con Tab, en el orden en que se ve, sin saltarse ni repetir, y también con lo opcional abierto con Enter. Corre en cada cambio.
 
 ## Diciembre de 2026 · dirección principal para cambiar de dominio sin perder nada
 

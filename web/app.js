@@ -514,7 +514,7 @@ function etiquetar(root, pre) {
   }
 }
 function renderModal(force) {
-  const m = S.modal; if (!m) return; if (m.form && !force) return;
+  const m = S.modal; if (!m) return; if ((m.form || m.sucio) && !force) return;   // un diálogo con algo escrito no se repinta solo: se perdería lo escrito
   const ae = document.activeElement; if (!force && ae && $('#md').contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
   let h = MODALS[m.k](m.id, m); if (h == null) { closeM(); return; }
   const pg = m.guia && proceso(m.guia);   // se llegó desde la guía: los pasos quedan a la vista, arriba del formulario
