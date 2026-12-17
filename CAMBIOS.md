@@ -1,5 +1,11 @@
 # Cambios
 
+## Diciembre de 2026 · el dominio propio respeta lo que pide la app sobre la caché
+
+No cambia la base de datos ni la app.
+
+- **Guía, sección 8, paso 5 nuevo:** en Cloudflare, *Browser Cache TTL* en «Respect Existing Headers». Con el valor de fábrica (4 horas), el dominio propio hacía que los navegadores guardaran los archivos de la app 4 horas aunque `web/_headers` pide revisarlos siempre; tras publicar, se podían mezclar archivos nuevos y viejos. Ya está cambiado en iar.cl. También quedó en la lista de seguridad de la sección 9.
+
 ## Diciembre de 2026 · el respaldo sale de este repositorio público
 
 No cambia la base de datos ni la app.
