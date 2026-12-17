@@ -9,6 +9,14 @@ No cambia la base de datos.
 - Prueba nueva en `interaccion.mjs`: escribe en Configuración, simula la renovación de la sesión y revisa que nombre, RUT, fecha y casilla sigan ahí.
 - Prueba nueva `formularios.mjs`, en cada rol y en todos sus formularios (pantallas, diálogos y los diálogos que se abren desde otro): llena cada campo, renueva la sesión y revisa que nada se pierda; recorre cada formulario solo con Tab, en el orden en que se ve, sin saltarse ni repetir, y también con lo opcional abierto con Enter. Corre en cada cambio.
 
+## Diciembre de 2026 · revisión de seguridad: ataques como prueba permanente
+
+No cambia la base de datos.
+
+- **`tests/ataques.sql`: 30 intentos de ataque que la base debe rechazar**, y corren en cada cambio: sin sesión, con sesión pero sin estar en Personas, un aportante que busca ver o hacer más de lo suyo, y el tesorero tocando las tablas por fuera de las funciones. Si uno pasa, la revisión falla.
+- La app dice en español qué hacer cuando Supabase pide volver a entrar para cambiar la contraseña («Secure password change»).
+- `docs/puesta-en-marcha.md`, sección 9: lista de seguridad de cuentas, Supabase, dominio y respaldos.
+
 ## Diciembre de 2026 · dirección principal para cambiar de dominio sin perder nada
 
 No cambia la base de datos.

@@ -373,7 +373,7 @@ const AUTH = {
   too_many_enrolled_mfa_factors: 'Ya tienes el máximo de segundos factores. Pide al administrador que elimine uno.',
   insufficient_aal: 'Esta acción exige segundo factor. Actívalo en Mi cuenta y vuelve a entrar.',
   otp_expired: 'El enlace o el código venció. Pide uno nuevo.', flow_state_expired: 'El enlace venció. Pide uno nuevo.',
-  reauthentication_needed: 'Por seguridad, vuelve a entrar antes de cambiar la contraseña.',
+  reauthentication_needed: 'Por seguridad, cierra la sesión, vuelve a entrar y cambia la contraseña desde Mi cuenta.',
   session_expired: 'Tu sesión venció. Vuelve a entrar.', session_not_found: 'Tu sesión venció. Vuelve a entrar.',
   refresh_token_not_found: 'Tu sesión venció. Vuelve a entrar.', refresh_token_already_used: 'Tu sesión venció. Vuelve a entrar.', bad_jwt: 'Tu sesión venció. Vuelve a entrar.',
   captcha_failed: 'No se pudo verificar que eres una persona. Recarga la página e inténtalo de nuevo.',
@@ -395,6 +395,7 @@ export function errorEnEspanol(e) {
   if (/Password should be at least (\d+)/i.test(m)) return `La contraseña debe tener al menos ${/at least (\d+)/i.exec(m)[1]} caracteres.`;
   if (/password.*(pwned|leaked|compromised|weak|known to be)/i.test(m)) return AUTH.weak_password;
   if (/New password should be different/i.test(m)) return AUTH.same_password;
+  if (/requires reauthentication|needs to reauthenticate/i.test(m)) return AUTH.reauthentication_needed;
   if (/User already registered/i.test(m)) return AUTH.user_already_exists;
   if (/rate limit|too many requests/i.test(m) || status === 429) return AUTH.over_request_rate_limit;
   if (/Invalid TOTP code|invalid.*(otp|code)/i.test(m)) return AUTH.mfa_verification_failed;
