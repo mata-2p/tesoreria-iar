@@ -72,3 +72,18 @@ export function rangoMes(mes) {
 const INSTANTE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$/;
 export const esInstante = v => typeof v === 'string' && INSTANTE.test(v);
 export const horaChile = v => { if (!esInstante(v)) return v; const t = new Date(v.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00')); return isNaN(t) ? v : enChile(t); };
+
+// Dirección principal de la app (DIRECCION_PRINCIPAL en config.js). Queda como «https://host/ruta/»; cualquier otra cosa no cuenta ('').
+export function direccionPrincipal(v) {
+  try { const u = new URL(String(v ?? '').trim()); if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) return ''; return u.origin + u.pathname.replace(/\/?$/, '/'); }
+  catch { return ''; }
+}
+// Adónde llevar a quien abrió la app en otra dirección (la antigua): a la principal, con el mismo enlace (#v=…, #e=…, #avance).
+// '' si ya está en la principal, si no hay principal, o si es una prueba (este computador o una vista previa de Cloudflare, del tipo rama.proyecto.pages.dev).
+export function destinoTraslado(principal, actual) {
+  if (!principal) return '';
+  let u; try { u = new URL(actual); } catch { return ''; }
+  if (u.origin === new URL(principal).origin) return '';
+  if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname) || /^[^.]+\.[^.]+\.pages\.dev$/.test(u.hostname)) return '';
+  return principal + u.hash;
+}

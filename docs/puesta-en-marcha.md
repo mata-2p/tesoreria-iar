@@ -25,7 +25,7 @@ Unos 30 minutos. Necesitas un computador y el correo de la iglesia (o el tuyo) p
    - Comando de compilación: `sh scripts/build-config.sh`
    - Carpeta de salida: `web`
    - Variables de entorno: `SUPABASE_URL` (la Project URL) y `SUPABASE_ANON_KEY` (la clave anon).
-   - Opcionales: `IGLESIA` (el nombre que acompaña al logo en la pantalla de ingreso), `PORTAL_URL` (dirección `https://` del sitio de la iglesia, para el enlace «Volver al sitio de la iglesia») `INACTIVIDAD_MIN` (minutos sin uso antes de cerrar la sesión; 30 si no se indica) y `SEGURIDAD_CONTACTO` (un `mailto:` o una dirección `https://` donde avisar un problema de seguridad; publica `/.well-known/security.txt`).
+   - Opcionales: `IGLESIA` (el nombre que acompaña al logo en la pantalla de ingreso), `PORTAL_URL` (dirección `https://` del sitio de la iglesia, para el enlace «Volver al sitio de la iglesia»), `DIRECCION_PRINCIPAL` (la dirección permanente de la app, con dominio propio; ver la sección 8; **solo en Production**, no en Preview) `INACTIVIDAD_MIN` (minutos sin uso antes de cerrar la sesión; 30 si no se indica) y `SEGURIDAD_CONTACTO` (un `mailto:` o una dirección `https://` donde avisar un problema de seguridad; publica `/.well-known/security.txt`).
    - El mismo comando ajusta las cabeceras de seguridad para que la app solo pueda conectarse a tu proyecto de Supabase.
 4. Publica. Cloudflare te da una dirección del tipo `https://tesoreria-xxxx.pages.dev`. Cada cambio en el repositorio se publica solo.
 5. Vuelve a Supabase y pon esa dirección como Site URL (paso 1.3).
@@ -129,3 +129,20 @@ GitHub desactiva las tareas programadas de un repositorio público después de 6
 | Cada mes | Tesorero y un aprobador | El tesorero revisa pendientes y prepara el cierre; el aprobador cierra y publica el resumen |
 | Todo el año | Comisión revisora | Revisa, deja observaciones y verifica huellas |
 | Cada año | Tesorero y comisión | Prueba de restauración del respaldo y certificado de pagos del acreedor adjunto a la hipoteca |
+
+## 8. Dominio propio y cambio de dirección
+
+La dirección de la app conviene que sea de la iglesia (por ejemplo `https://tesoreria.iglesia.cl/`) y no la del proveedor (`…pages.dev`): así se puede cambiar de proveedor sin que cambie ningún enlace.
+
+Lo que **no** depende de la dirección: los datos, los usuarios, las contraseñas, el segundo factor, las respuestas al aviso de datos y los archivos (la base guarda su ubicación interna y su huella; el enlace para verlos se crea al abrirlos). La base tampoco guarda enlaces completos: guarda el código del recibo o de la entrega, y la app arma la dirección al mostrarlo.
+
+Lo que sí depende: los mensajes ya enviados con la dirección antigua, la sesión abierta en cada teléfono, el ícono instalado y lo guardado sin señal que aún no se envía. Por eso el cambio lo hace la app:
+
+1. **Inscribe el dominio** en [NIC Chile](https://www.nic.cl) a nombre de la iglesia (su RUT), no de una persona, con renovación automática. Si el dominio vence, se caen todos los enlaces.
+2. **Conéctalo a Cloudflare.** En Cloudflare, *Add a domain* (plan gratis) y copia sus dos servidores de nombres en NIC Chile. Después, en el proyecto de Pages: *Custom domains → Set up a custom domain* con la dirección elegida.
+3. **Fija la dirección principal.** En el proyecto de Pages, *Settings → Variables and Secrets*, agrega `DIRECCION_PRINCIPAL` (por ejemplo `https://tesoreria.iglesia.cl/`) **solo en Production** y vuelve a publicar.
+4. **Supabase → Authentication → URL Configuration:** pon la dirección nueva en *Site URL* y agrégala en *Redirect URLs* (deja también la antigua un tiempo).
+
+Desde ahí, quien abra la app o un enlace antiguo en `…pages.dev` pasa sola a la dirección nueva, con el mismo código del recibo o de la meta. Si en ese teléfono quedó algo guardado sin señal, la app primero lo envía (pide entrar con la cuenta si hace falta) y recién después se cambia; mientras, lo avisa arriba. Configuración muestra la dirección fija y los enlaces nuevos ya salen con ella. Cada persona entra una vez con su correo y contraseña en la dirección nueva y vuelve a instalar el ícono.
+
+No borres el proyecto de Pages ni uses una redirección de Cloudflare (*Bulk Redirects*): la redirección dejaría atrapado lo guardado sin señal en la dirección antigua.

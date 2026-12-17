@@ -405,4 +405,35 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
   check(txt(v().querySelector('.chipr[aria-pressed="true"]')) === 'Aportante' && v().querySelectorAll('details.proc').length === 1, 'G18 la guía del aportante muestra solo lo suyo');
   check(!errores.length, 'sin errores de JavaScript ' + errores.join(' | '));
 }
+// Cambio de dirección: con DIRECCION_PRINCIPAL, quien abre la app en la dirección antigua pasa a la principal, pero solo después de enviar lo guardado sin señal.
+async function abrirEn(url, cola = [], roles = ['tesorero']) {
+  const src2 = src.replace("const CFG = { SUPABASE_URL: 'x', SUPABASE_ANON_KEY: 'y' };", "const CFG = { SUPABASE_URL: 'x', SUPABASE_ANON_KEY: 'y', DIRECCION_PRINCIPAL: 'https://tesoreria.iglesia.cl' };").replace(/location\.replace\(/g, 'window.__fueA(');
+  const fx = fixture(roles), errores = [], fueA = [], enviados = [];
+  const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual: true }), w = dom.window;
+  w.onerror = e => errores.push(String(e)); w.__fueA = u => fueA.push(u); w.confirm = () => true; w.scrollTo = () => { };
+  if (cola.length) w.localStorage.setItem('tes-cola', JSON.stringify(cola));
+  const q = (t) => { const b = new Proxy({}, { get: (_, k) => k === 'then' ? (ok) => ok({ data: t === 'config' ? fx.tables.config[0] : (fx.tables[t] || []), error: null }) : () => b }); return b; };
+  let cb;
+  w.supabase = { createClient: () => ({ auth: { onAuthStateChange: f => { cb = f; }, mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: 'aal1', nextLevel: 'aal1' } }) }, signOut: async () => { } },
+    rpc: async (fn, args) => { if (args?.p_cliente) enviados.push(args.p_cliente); return { data: fn in fx.rpcs ? fx.rpcs[fn] : null, error: null }; }, from: q, storage: { from: () => ({}) } }) };
+  w.eval(src2 + '\nwindow.__t = { S, draw, verUrl: typeof verUrl === "function" ? verUrl : null };');
+  await new Promise(r => setTimeout(r, 50));
+  return { w, t: w.__t, fueA, enviados, errores, entrar: async () => { cb('SIGNED_IN', { user: { id: uid, email: 'a@x.cl' } }); await new Promise(r => setTimeout(r, 300)); } };
+}
+{
+  const a = await abrirEn('https://tesoreria-iar.pages.dev/#v=AB12');
+  check(a.fueA.length === 1 && a.fueA[0] === 'https://tesoreria.iglesia.cl/#v=AB12', 'T1 un recibo con la dirección antigua abre en la principal, con el mismo código: ' + a.fueA.join(' '));
+  const b = await abrirEn('https://tesoreria.iglesia.cl/');
+  check(!b.fueA.length, 'T2 en la dirección principal la app no se mueve');
+  const item = { fn: 'registrar_conteo', args: { p_cliente: 'cli-1' }, etiqueta: 'Ofrenda', at: new Date().toISOString(), uid };
+  const c = await abrirEn('https://tesoreria-iar.pages.dev/', [item]);
+  const barra = () => c.w.document.querySelector('#net').textContent.replace(/\s+/g, ' ');
+  check(!c.fueA.length && /se cambió a tesoreria\.iglesia\.cl/.test(barra()) && /quedan 1 registro/.test(barra()) && /entra con tu cuenta/.test(barra()), 'T3 con algo guardado sin señal y sin sesión, la app avisa y no se va: ' + barra().slice(0, 160));
+  await c.entrar();
+  check(c.enviados.includes('cli-1') && c.fueA.length === 1 && c.fueA[0] === 'https://tesoreria.iglesia.cl/', 'T4 al entrar, envía lo pendiente y recién ahí pasa a la principal: ' + c.fueA.join(' '));
+  { const d = await abrirEn('https://tesoreria.iglesia.cl/', [], ['admin']); await d.entrar(); d.w.location.hash = 'config'; d.t.draw();
+    const v = d.w.document.querySelector('#view');
+    check(v.querySelector('input[readonly]')?.value === 'https://tesoreria.iglesia.cl/' && v.querySelector('input[type=hidden][name=url]') && !v.querySelector('[data-a="usar-url"]'), 'T5 con dirección principal, Configuración la muestra fija y no ofrece cambiarla'); }
+  check(![a, b, c].some(x => x.errores.length), 'sin errores de JavaScript en el cambio de dirección ' + [a, b, c].flatMap(x => x.errores).join(' | '));
+}
 process.exit(process.exitCode ?? 0);

@@ -11,12 +11,14 @@ import { iniciarRecorrido, cerrarRecorrido, recorridoActivo } from './recorrido.
 import { ico } from './iconos.js';
 import { iniciarControles } from './controles.js';
 import { unirComprobantes, planDeSubida, leerIndiceTalonarios, comprimir } from './comprobantes.js';
-import { coincide, porPagina, cabenEnUna, pagina, paginaDe, filtrar, mesesDe, mesesEntre, rangoMes, horaChile } from './listas.js';
+import { coincide, porPagina, cabenEnUna, pagina, paginaDe, filtrar, mesesDe, mesesEntre, rangoMes, horaChile, direccionPrincipal, destinoTraslado } from './listas.js';
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CFG;
 // Opcionales en config.js: minutos sin uso antes de cerrar la sesión y dirección del sitio de la iglesia (enlace «Sitio de la iglesia»).
 const INACTIVIDAD_MIN = Number(CFG.INACTIVIDAD_MIN) > 0 ? Number(CFG.INACTIVIDAD_MIN) : 30;
 const PORTAL_URL = /^https:\/\//.test(CFG.PORTAL_URL || '') ? CFG.PORTAL_URL : '';
 const IGLESIA = String(CFG.IGLESIA || '').slice(0, 120);
+// Dirección principal (opcional, la fija quien publica): los enlaces que se comparten la usan, y quien abra la app en otra dirección pasa a ella.
+const PRINCIPAL = direccionPrincipal(CFG.DIRECCION_PRINCIPAL);
 const ESQUEMA_MINIMO = 20261217;   // versión de supabase/schema.sql que esta app necesita (función version_esquema)
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
@@ -331,6 +333,16 @@ async function sincronizar() {
   if (n) { toast(`${n} registro(s) guardados sin señal se enviaron.`); await load().catch(() => { }); S.offline = false; }
   draw();
 }
+// Cambio de dirección. Lo guardado sin señal queda en este teléfono, atado a esta dirección: primero se envía y después se pasa a la principal.
+// Si queda algo que no se pudo enviar (o un rechazo sin resolver), la app avisa y no se va, salvo que la persona lo pida.
+let trasladoForzado = false;
+const pendientesAqui = () => leerLista(QK).length + leerLista(RK).length;   // de cualquier persona que use este teléfono
+async function trasladar() {
+  const destino = destinoTraslado(PRINCIPAL, location.href); if (!destino) return;
+  if (S.session && navigator.onLine && cola().length) await sincronizar();
+  if (pendientesAqui() && !trasladoForzado) { if (S.traslado !== pendientesAqui()) { S.traslado = pendientesAqui(); draw(); } return; }
+  location.replace(destinoTraslado(PRINCIPAL, location.href) || destino);
+}
 addEventListener('online', () => { S.offline = false; refresh(); });
 addEventListener('offline', () => { S.offline = true; draw(); });
 
@@ -631,6 +643,7 @@ addEventListener('resize', () => { clearTimeout(reajuste); reajuste = setTimeout
 function avisos() {
   const adm = has('admin');
   return (avisoInactividad ? `<div class="netbar" role="alert">La sesión se cerrará en menos de dos minutos por inactividad. <button class="lnk" data-a="seguir">Seguir conectado</button></div>` : '')
+    + (S.traslado ? `<div class="netbar err" role="status">Esta app se cambió a <strong>${esc(new URL(PRINCIPAL).host)}</strong>. En este teléfono quedan ${S.traslado} registro(s) sin enviar o por resolver: ${S.session ? 'envíalos o resuélvelos aquí antes de pasar' : 'entra con tu cuenta aquí para enviarlos antes de pasar'}. <button class="lnk" data-a="traslado-ir">Ir igual a la nueva dirección</button></div>` : '')
     + (S.esquemaAtras ? `<div class="netbar err">La base de datos está en una versión anterior a la de esta app. ${adm ? 'Vuelve a ejecutar supabase/schema.sql en el editor SQL de Supabase: no borra datos.' : 'Avisa al administrador.'}</div>` : '');
 }
 function draw() {
@@ -642,6 +655,7 @@ function draw() {
   $('#who').title = p ? p.nombre + ' · ' + p.roles.map(r => ROLES[r]).join(', ') : '';
   $('#salir').hidden = !logged;
   $('#ayuda').hidden = !logged || !p || !!S.pub || !!S.recovery || debeConsentir(p);
+  if (S.traslado && !pendientesAqui()) { S.traslado = 0; setTimeout(trasladar, 0); }
   const q = cola().length;
   const rz = rechazados().length;
   $('#net').innerHTML = avisos() + (rz ? `<div class="netbar err">${rz} registro(s) guardado(s) sin señal fueron rechazados al enviarlos y no quedaron en la tesorería. <button class="lnk" data-a="m" data-id="rechazados">Ver y resolver</button></div>` : '') + (S.offline || q ? `<div class="netbar">${S.offline ? 'Sin conexión. ' : ''}${q ? `${q} registro(s) guardado(s) en este teléfono, se enviarán al volver la señal. <button class="lnk" data-a="sync">Enviar ahora</button>` : 'Puedes registrar ofrendas y recibos; se enviarán después.'}</div>` : '');
@@ -965,7 +979,9 @@ const vivoTxt = (al, err) => err || S.offline || !navigator.onLine ? 'Sin conexi
 const metasBarra = (elegir, al, err) => `<div class="row sp metas-b">${elegir ? `<fieldset class="ver"><legend>Ver el avance en</legend><div class="segc">${[['pct', 'Porcentaje'], ['monto', 'Monto']].map(([k, n]) => `<label><input type="radio" name="mver" id="mv-${k}" value="${k}" data-metasver="1" ${metasVer === k ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></fieldset>` : '<span></span>'}<p class="vivo small mut" id="metas-vivo">${vivoTxt(al, err)}</p></div>`;
 // La dirección donde se abre la app, sin lo que va después de #: base de los enlaces que se comparten (recibos y metas).
 const urlBase = () => (location.origin + location.pathname).replace(/#.*$/, '').replace(/\/?$/, '/');
-const urlAvance = () => (S.cfg.url_publica || (location.origin + location.pathname)).replace(/#.*$/, '').replace(/\/?$/, '/') + '#avance';
+// Base de los enlaces que se comparten: la dirección principal; si no hay, la de Configuración; si tampoco, la de esta pantalla.
+const baseEnlaces = () => (PRINCIPAL || S.cfg.url_publica || (location.origin + location.pathname)).replace(/#.*$/, '').replace(/\/?$/, '/');
+const urlAvance = () => baseEnlaces() + '#avance';
 // Una meta. Quien no es de tesorería recibe solo lo que tesorería publicó: si la meta es «solo porcentaje», no llegan montos (x.total no existe).
 function metaCard(x, { tes = false } = {}) {
   const montos = x.total != null, deuda = x.tipo === 'deuda', pct = +x.pct || 0, pt = Math.min(+x.pct_tramite || 0, 100 - pct);
@@ -1131,8 +1147,9 @@ V.config = () => {
   return `<h2>Configuración</h2>
   ${has('admin') ? `<div class="card"><h3 style="margin-top:0">Datos generales</h3><form data-f="config"><div class="f2"><div><label>Nombre de la iglesia</label><input name="iglesia" value="${esc(c.iglesia)}" required></div><div><label>RUT de la iglesia</label><input name="rut" value="${esc(c.rut || '')}"></div>
   <div><label>Inicio del registro oficial</label><input type="date" name="fecha_inicio" value="${esc(c.fecha_inicio || '')}">${ayuda('Desde ese día todo se registra aquí. Lo anterior entra como carga inicial.')}</div>
-  <div style="grid-column:1/-1"><label>Dirección web de la app</label><input name="url" type="url" pattern="https://.+" title="La dirección debe empezar con https://" inputmode="url" autocapitalize="none" spellcheck="false" value="${esc(c.url_publica || '')}" placeholder="${esc(urlBase())}">${ayuda(`Es la dirección donde se abre esta app. Va en los enlaces que se comparten (el recibo que se verifica y la página pública de metas), para que abran desde cualquier teléfono. Si queda vacía, se usa ${urlBase()}`)}
-  ${(c.url_publica || '') !== urlBase() ? `<button type="button" class="lnk" data-a="usar-url">Usar la dirección de esta pantalla</button>` : ''}</div></div>
+  ${PRINCIPAL ? `<div style="grid-column:1/-1"><label>Dirección web de la app</label><input value="${esc(PRINCIPAL)}" readonly aria-readonly="true"><input type="hidden" name="url" value="${esc(c.url_publica || '')}">${ayuda('La fija quien publica la app. Va en los enlaces que se comparten (el recibo que se verifica y la página pública de metas), y quien abra la app en otra dirección pasa a esta.')}</div></div>`
+  : `<div style="grid-column:1/-1"><label>Dirección web de la app</label><input name="url" type="url" pattern="https://.+" title="La dirección debe empezar con https://" inputmode="url" autocapitalize="none" spellcheck="false" value="${esc(c.url_publica || '')}" placeholder="${esc(urlBase())}">${ayuda(`Es la dirección donde se abre esta app. Va en los enlaces que se comparten (el recibo que se verifica y la página pública de metas), para que abran desde cualquier teléfono. Si queda vacía, se usa ${urlBase()}`)}
+  ${(c.url_publica || '') !== urlBase() ? `<button type="button" class="lnk" data-a="usar-url">Usar la dirección de esta pantalla</button>` : ''}</div></div>`}
   <fieldset class="grupo"><legend>Reglas de control</legend><p class="small mut" style="margin:0">Estos valores los decide el directorio.</p>
   <div class="f2"><div><label>Egresos sin aprobación hasta</label><input name="tope" inputmode="numeric" value="${esc(c.tope_sin_aprobacion)}">${ayuda('Con 0, todo egreso lo aprueba otra persona. El tope de cada aprobador se fija en su ficha.')}</div>
   <div><label>Días para registrar sin marca de tardío</label><input name="plazo" type="number" min="0" max="90" step="1" required inputmode="numeric" value="${esc(c.plazo_registro_dias)}">${ayuda('Lo que se registre después de ese plazo queda marcado como tardío.')}</div>
@@ -1366,7 +1383,7 @@ MODALS['recibo'] = (id, m) => {
   ${r.id && r.estado === 'vigente' && has('receptor', 'tesorero') ? `<button class="sec" data-a="m" data-id="adjuntar:recibo:${esc(r.id)}">Adjuntar comprobante</button>${!anP && !cerrado(r.fecha) ? `<button class="warn" data-a="m" data-id="anular:recibo:${esc(r.id)}">Pedir anulación</button>` : ''}` : ''}</div>
   ${r.enviado_at ? `<p class="small mut">Enviado ${fts(r.enviado_at)}</p>` : ''}`;
 };
-const verUrl = cod => (S.cfg.url_publica || (location.origin + location.pathname)).replace(/#.*$/, '').replace(/\/?$/, '/') + '#v=' + cod;
+const verUrl = cod => baseEnlaces() + '#v=' + cod;
 
 MODALS['anular'] = (arg, m) => { const [ent, id] = arg.split(':'); m.form = true; return `<h2>Pedir anulación</h2><p>La anulación la aprueba otra persona (un aprobador). El registro queda visible, marcado como anulado.</p><form data-f="anular" data-id="${esc(arg)}"><label>Motivo</label><textarea name="motivo" required minlength="5"></textarea><button class="warn" style="margin-top:10px">Enviar solicitud</button></form>`; };
 MODALS['anul-no'] = (id, m) => { m.form = true; return `<h2>Rechazar anulación</h2><form data-f="anul-no" data-id="${esc(id)}"><label>Motivo del rechazo</label><textarea name="nota" required minlength="5"></textarea><button class="guardar">Rechazar anulación</button></form>`; };
@@ -1619,6 +1636,7 @@ function rehacerModal(cambios) {
 
 /* =========================== acciones =========================== */
 const A = {};
+A['traslado-ir'] = () => { const n = pendientesAqui(); if (n && !confirm(`¿Ir a la nueva dirección? ${n} registro(s) quedarán solo en este teléfono, en la dirección antigua, y no llegarán a la tesorería.`)) return; trasladoForzado = true; trasladar(); };
 async function responderAviso(acepta) {
   const bs = [...document.querySelectorAll('#aviso-bot button')]; bs.forEach(b => (b.disabled = true));
   try {
@@ -1697,7 +1715,7 @@ A['entrega-usuario'] = id => run(() => rpc('confirmar_entrega', { p_mov: id, p_v
 A['entrega-enlace'] = async id => {
   const mv = S.movs.find(x => x.id === id), p = S.personas.find(x => x.id === mv.persona_id);
   const tok = await run(() => rpc('generar_enlace_entrega', { p_mov: id })); if (!tok || tok === true) return;
-  const url = (S.cfg.url_publica || location.origin + location.pathname).replace(/#.*$/, '').replace(/\/?$/, '/') + '#e=' + tok;
+  const url = baseEnlaces() + '#e=' + tok;
   const txt = `${S.cfg.iglesia}: por favor confirma que recibiste ${clp(mv.monto)} (${mv.glosa}): ${url}`, tel = (p?.telefono || '').replace(/\D/g, '');
   open(tel ? `https://wa.me/${tel.length === 9 ? '56' + tel : tel}?text=${encodeURIComponent(txt)}` : `https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank', 'noopener');
   try { await navigator.clipboard.writeText(url); toast('Enlace copiado. Envíalo a quien recibe.'); } catch { }
@@ -1815,7 +1833,7 @@ const F = {};
 const fv = f => Object.fromEntries(new FormData(f));
 F.auth = async (f, mode) => {
   const v = fv(f);
-  if (mode === 'reset') { const { error } = await sb.auth.resetPasswordForEmail(emailNormalizar(v.e), { redirectTo: location.origin + location.pathname }); toast(error ? errMsg(error) : 'Si el correo existe, te llegará un enlace.', !!error); return; }
+  if (mode === 'reset') { const { error } = await sb.auth.resetPasswordForEmail(emailNormalizar(v.e), { redirectTo: PRINCIPAL || location.origin + location.pathname }); toast(error ? errMsg(error) : 'Si el correo existe, te llegará un enlace.', !!error); return; }
   const { error } = await sb.auth.signInWithPassword({ email: emailNormalizar(v.e), password: v.p }); if (error) { toast(errMsg(error), true); f.elements.p?.select?.(); return; }
   S.avisoSalida = null; await revisarMfa();
 };
@@ -2073,6 +2091,7 @@ sb.auth.onAuthStateChange((ev, session) => {
     try { await rpc('vincular_usuario'); } catch { } actividad = Date.now(); await refresh(); revisarEsquema();
   }, 0);
 });
+trasladar();
 const rp = rutaPublica(); if (rp) cargarPublica(rp);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 iniciarControles({ ico, hoy: hoyCL });   // fechas en español y listas con buscador (web/controles.js)

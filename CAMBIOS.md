@@ -1,5 +1,14 @@
 # Cambios
 
+## Diciembre de 2026 · dirección principal para cambiar de dominio sin perder nada
+
+No cambia la base de datos.
+
+- **`DIRECCION_PRINCIPAL`** (opcional, al publicar): la dirección permanente de la app. Los enlaces que se comparten (recibo verificable, metas, entregas) y el correo para recuperar la contraseña la usan, y Configuración la muestra fija.
+- **Cambio de dirección sin pérdidas:** quien abra la app en otra dirección (la antigua `…pages.dev`) pasa sola a la principal con el mismo código. Si en ese teléfono quedó algo guardado sin señal o un rechazo sin resolver, primero se envía (o se avisa arriba y se pide entrar) y recién después se cambia. «Ir igual a la nueva dirección» pide confirmar. No se mueve en este computador ni en las vistas previas de Cloudflare.
+- **Guía paso a paso** en `docs/puesta-en-marcha.md`, sección 8: dominio en NIC Chile a nombre de la iglesia, Cloudflare, variable y Supabase.
+- Pruebas nuevas: la dirección se valida al publicar; el traslado conserva el código y espera lo pendiente (T1–T5); la base no guarda direcciones completas.
+
 ## Diciembre de 2026 · el aviso de datos cita la ley
 
 No cambia la base de datos.

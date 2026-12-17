@@ -41,6 +41,7 @@ Este repositorio es **público** y la app maneja dinero y datos personales de un
 - Un texto que escribe una persona puede traer una palabra larguísima o un monto enorme: no debe salirse del ancho (`tests/navegador/capturar.mjs --datos=extremos`).
 - Los textos de la guía son para quien no sabe de tesorería: pocos pasos, frases cortas, cada paso parte por lo que la persona hace, y toda palabra del oficio está en el glosario.
 - Colores, medidas y fuente salen de las variables de `web/styles.css` (`docs/identidad.md`).
+- Un enlace que se comparte se arma con `baseEnlaces()` + código (`#v=`, `#e=`, `#avance`). La base guarda el código, nunca la dirección completa (`tests/listas.test.mjs`): así cambiar de dominio no rompe nada.
 
 ## Antes de dar algo por terminado
 

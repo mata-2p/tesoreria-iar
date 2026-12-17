@@ -5,6 +5,8 @@
 # Obligatorias:  SUPABASE_URL, SUPABASE_ANON_KEY
 # Opcionales:    IGLESIA          nombre que acompaña al logo en la pantalla de ingreso
 #                PORTAL_URL       dirección https del sitio de la iglesia (muestra «Volver al sitio de la iglesia»)
+#                DIRECCION_PRINCIPAL  dirección https donde vive la app (ej. https://tesoreria.iglesia.cl/). Los enlaces que se comparten la usan,
+#                                 y quien abra la app en otra dirección (la antigua) envía lo pendiente y pasa a esta. Solo en producción.
 #                INACTIVIDAD_MIN  minutos sin uso antes de cerrar la sesión (5 a 240; por defecto 30)
 #                SEGURIDAD_CONTACTO  a dónde avisar un problema de seguridad (mailto:... o https://...). Publica /.well-known/security.txt (RFC 9116)
 set -eu
@@ -26,6 +28,11 @@ case "$SUPABASE_ANON_KEY" in *[!A-Za-z0-9._-]*) echo "SUPABASE_ANON_KEY tiene ca
     case "$PORTAL_URL" in https://*) ;; *) echo "PORTAL_URL debe empezar con https://" >&2; exit 1;; esac
     case "$PORTAL_URL" in *[!A-Za-z0-9:/._~%-]*) echo "PORTAL_URL tiene caracteres no permitidos" >&2; exit 1;; esac
     printf "export const PORTAL_URL = '%s';\n" "$PORTAL_URL"
+  fi
+  if [ -n "${DIRECCION_PRINCIPAL:-}" ]; then
+    case "$DIRECCION_PRINCIPAL" in https://?*) ;; *) echo "DIRECCION_PRINCIPAL debe empezar con https://" >&2; exit 1;; esac
+    case "$DIRECCION_PRINCIPAL" in *[!A-Za-z0-9:/._~-]*) echo "DIRECCION_PRINCIPAL tiene caracteres no permitidos (sin ?, # ni @)" >&2; exit 1;; esac
+    printf "export const DIRECCION_PRINCIPAL = '%s';\n" "$DIRECCION_PRINCIPAL"
   fi
   if [ -n "${INACTIVIDAD_MIN:-}" ]; then
     case "$INACTIVIDAD_MIN" in *[!0-9]*) echo "INACTIVIDAD_MIN debe ser un número de minutos" >&2; exit 1;; esac

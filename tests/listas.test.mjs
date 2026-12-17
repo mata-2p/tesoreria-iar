@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { plano, coincide, porPagina, cabenEnUna, pagina, paginaDe, filtrar, mesesDe, mesesEntre, medianocheChile, rangoMes } from '../web/listas.js';
+import { plano, coincide, porPagina, cabenEnUna, pagina, paginaDe, filtrar, mesesDe, mesesEntre, medianocheChile, rangoMes, direccionPrincipal, destinoTraslado } from '../web/listas.js';
 
 const WEB = new URL('../web/', import.meta.url).pathname;
 
@@ -129,4 +129,28 @@ test('las horas de la base se escriben en hora de Chile, en verano y en invierno
   assert.equal(horaChile('2027-01-01T02:30:00+00:00'), '2026-12-31 23:30:00', 'pasada la medianoche UTC sigue siendo el 31 en Chile');
   for (const v of ['2026-12-15', 'Ofrenda', 1500, null, '']) assert.equal(horaChile(v), v, `${v} no es una hora y no se toca`);
   assert.equal(esInstante('2026-12-15'), false);
+});
+
+test('la dirección principal se escribe siempre igual y solo vale si es https', () => {
+  assert.equal(direccionPrincipal('https://tesoreria.iglesia.cl'), 'https://tesoreria.iglesia.cl/');
+  assert.equal(direccionPrincipal(' https://Tesoreria.Iglesia.cl/app '), 'https://tesoreria.iglesia.cl/app/');
+  for (const malo of ['', null, undefined, 'tesoreria.iglesia.cl', 'http://tesoreria.iglesia.cl', 'https://u:c@tesoreria.iglesia.cl', 'https://tesoreria.iglesia.cl/?x=1', 'https://tesoreria.iglesia.cl/#v=1', 'javascript:alert(1)'])
+    assert.equal(direccionPrincipal(malo), '', `«${malo}» no debería contar como dirección`);
+});
+
+test('quien abre la app en la dirección antigua pasa a la principal con el mismo enlace', () => {
+  const p = 'https://tesoreria.iglesia.cl/';
+  assert.equal(destinoTraslado(p, 'https://tesoreria-iar.pages.dev/#v=AB12'), p + '#v=AB12', 'el recibo verificable sigue abriendo');
+  assert.equal(destinoTraslado(p, 'https://tesoreria-iar.pages.dev/'), p);
+  assert.equal(destinoTraslado(p, 'https://tesoreria-iar.pages.dev/index.html#avance'), p + '#avance');
+  assert.equal(destinoTraslado(p, 'https://tesoreria.iglesia.cl/#inicio'), '', 'en la principal no se mueve');
+  assert.equal(destinoTraslado('', 'https://tesoreria-iar.pages.dev/'), '', 'sin principal no se mueve');
+  for (const prueba of ['http://localhost:8080/', 'http://127.0.0.1/', 'https://353b2252.tesoreria-iar.pages.dev/', 'https://aviso-con-ley.tesoreria-iar.pages.dev/#v=1'])
+    assert.equal(destinoTraslado(p, prueba), '', `${prueba} es una prueba: no se mueve`);
+});
+
+test('la base guarda solo códigos: ninguna tabla guarda una dirección completa salvo la de Configuración', () => {
+  const sql = fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
+  const cols = [...sql.matchAll(/^\s+(\w*(?:url|enlace|link|href)\w*)\s+text\b/gim)].map(m => m[1]);
+  assert.deepEqual([...new Set(cols)], ['url_publica'], 'una columna nueva guarda direcciones: guarda el código y arma el enlace al mostrarlo');
 });
