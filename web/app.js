@@ -628,8 +628,31 @@ function pintar(html) {
   let h = html.replace(/<h2(\s[^>]*)?>([\s\S]*?)<\/h2>/, '<h1$1>$2</h1>');
   h3Suben = h !== html && !/<h2[\s>]/.test(h);
   if (h3Suben) h = subirH3(h);
-  const v = $('#view'); v.innerHTML = h; etiquetar(v, 'vc'); prepararFormularios(v); marcarDesplazables();
+  const v = $('#view'), escrito = guardarEscrito(v); v.innerHTML = h; devolverEscrito(v, escrito); etiquetar(v, 'vc'); prepararFormularios(v); marcarDesplazables();
 }
+// Lo que la persona escribió en un formulario de la pantalla y aún no guarda no se pierde cuando la pantalla se repinta.
+// Pasa, por ejemplo, al volver a la pestaña: Supabase renueva la sesión y la app trae los datos de nuevo.
+// Solo se recuerda un formulario tocado (data-escrito) y nunca una contraseña ni un archivo.
+const recordable = el => el.name && !['hidden', 'file', 'password', 'submit', 'button'].includes(el.type) && !/^(BUTTON|FIELDSET|OUTPUT)$/.test(el.tagName);
+const claveForm = f => f.dataset.f + '|' + (f.dataset.id || '');
+function guardarEscrito(v) {
+  return [...v.querySelectorAll('form[data-f][data-escrito]')].map(f => ({ k: claveForm(f),
+    vals: [...f.elements].filter(recordable).map(el => [el.name, el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value]) }));
+}
+function devolverEscrito(v, escrito) {
+  const usados = new Set();
+  for (const { k, vals } of escrito) {
+    const f = [...v.querySelectorAll('form[data-f]')].find(x => !usados.has(x) && claveForm(x) === k); if (!f) continue;
+    usados.add(f); f.dataset.escrito = '1';
+    const els = [...f.elements].filter(recordable), vistos = new Map();
+    for (const [n, val] of vals) {
+      const i = vistos.get(n) || 0; vistos.set(n, i + 1);
+      const el = els.filter(e => e.name === n)[i]; if (!el) continue;
+      if (el.type === 'checkbox' || el.type === 'radio') el.checked = val; else el.value = val;
+    }
+  }
+}
+const marcarEscrito = t => { const f = t?.closest?.('#view form[data-f]'); if (f) f.dataset.escrito = '1'; };
 // Una tabla que no cabe se desliza hacia el lado. Para que también se pueda con el teclado, la zona que se desliza recibe el foco
 // (solo cuando de verdad hay algo que deslizar: así no se agrega una parada de teclado en cada tabla).
 function marcarDesplazables() {
@@ -1960,12 +1983,13 @@ document.addEventListener('click', e => {
 });
 // Mientras dura la acción se recuerda qué botón la pidió, para que run() pueda mostrar en él que se está guardando.
 function mientras(boton, accion) { S.boton = boton; let r; try { r = accion(); } finally { Promise.resolve(r).catch(() => { }).finally(() => { if (S.boton === boton) S.boton = null; }); } return r; }
-document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; if (!validarFormulario(f)) return;
+document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; if (!validarFormulario(f)) return; delete f.dataset.escrito;
   mientras(e.submitter || f.querySelector('button.guardar, button[type=submit], button:not([type])'), () => F[f.dataset.f]?.(f, f.dataset.f === 'auth' ? f.dataset.id : e)); });
 // Montos con punto de miles mientras se escriben; un error marcado se borra apenas se corrige.
 document.addEventListener('input', e => {
   const t = e.target; if (!t?.dataset) return;
   if (S.modal && $('#md').contains(t)) S.modal.sucio = true;
+  marcarEscrito(t);
   if (t.dataset.v?.startsWith('monto')) {
     // Una coma es un decimal: no se reordena nada, para que la persona vea exactamente lo que escribió y lo corrija.
     // (Antes los dígitos de después de la coma se pegaban al monto: «1250000,50» pasaba a ser 125 millones.)
@@ -2004,7 +2028,7 @@ document.addEventListener('toggle', e => { const k = e.target.dataset?.lfa; if (
 addEventListener('beforeprint', () => { imprimiendo = true; if (S.loaded && S.session) draw(); });
 addEventListener('afterprint', () => { imprimiendo = false; if (S.loaded && S.session) draw(); });
 document.addEventListener('change', e => {
-  const t = e.target;
+  const t = e.target; marcarEscrito(t);
   if (t.dataset.flt && t.tagName === 'SELECT') { S.f[t.dataset.flt] = t.value; draw(); }
   if (t.dataset.lf) { const i = t.dataset.lf.lastIndexOf(':'), k = t.dataset.lf.slice(0, i), e2 = S.pg[k]; if (e2) { e2.f[t.dataset.lf.slice(i + 1)] = t.value; e2.p = 0; if (k === 'bitacora') cargarBitacora(); else if ($('#md').contains(t)) repintarLista(k); else draw(); } }
   if (t.dataset.saldof) { S.saldoF = t.value || hoy(); draw(); }

@@ -1,5 +1,12 @@
 # Cambios
 
+## Diciembre de 2026 · lo escrito no se borra al volver a la pestaña
+
+No cambia la base de datos.
+
+- **Un formulario de la pantalla conserva lo escrito.** Al irse a otra pestaña o ventana y volver, Supabase renueva la sesión y la app trae los datos de nuevo y repinta. Antes eso borraba lo que la persona había escrito y aún no guardaba (por ejemplo, el nombre o el RUT en Configuración). Ahora se recuerda lo de cada formulario tocado, salvo contraseñas y archivos, hasta guardarlo o irse a otra pantalla.
+- Prueba nueva en `interaccion.mjs`: escribe en Configuración, simula la renovación de la sesión y revisa que nombre, RUT, fecha y casilla sigan ahí.
+
 ## Diciembre de 2026 · dirección principal para cambiar de dominio sin perder nada
 
 No cambia la base de datos.
