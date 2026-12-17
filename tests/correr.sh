@@ -47,6 +47,13 @@ if grep -qE '^(FAIL|psql:.*ERROR)' "$OUT/consentimiento.txt"; then echo "Una reg
 k=$(grep -c '^ok' "$OUT/consentimiento.txt"); echo "Reglas del consentimiento verificadas: $k"
 test "$k" -ge 17
 
+echo "== Intentos de ataque: sin sesión, sin estar en Personas, aportante y tesorero fuera de sus funciones"
+psql -X -q -d "$BD" -f tests/ataques.sql > "$OUT/ataques.txt" 2>&1 || true
+grep -E '^(ok|FAIL|psql)' "$OUT/ataques.txt" | cut -c1-160
+if grep -qE '^(FAIL|psql:.*ERROR)' "$OUT/ataques.txt"; then echo "Un ataque pasó"; exit 1; fi
+a=$(grep -c '^ok' "$OUT/ataques.txt"); echo "Ataques rechazados: $a"
+test "$a" -ge 30
+
 COMO_REVISORA="set role authenticated; select set_config('request.jwt.claims', '{\"sub\":\"77777777-7777-7777-7777-777777777777\",\"email\":\"revisora@ejemplo.cl\"}', false);"
 
 echo "== Prueba 9: sumar en una planilla la exportación de un fondo"
