@@ -253,3 +253,8 @@ test('Errores de la base sobre nombres y metas llegan en español', () => {
   assert.match(ck('ck_metas_monto_tope'), /demasiado grande/);
   assert.match(V.errorEnEspanol({ code: '23505', message: 'duplicate key value violates unique constraint "uq_metas_obligacion_activa"' }), /ya tiene una meta activa/);
 });
+
+test('si Supabase pide volver a entrar para cambiar la contraseña, la app lo dice en español', () => {
+  assert.match(V.errorEnEspanol({ code: 'reauthentication_needed', message: 'Password update requires reauthentication' }), /cierra la sesión, vuelve a entrar/);
+  assert.match(V.errorEnEspanol({ message: 'Password update requires reauthentication' }), /cierra la sesión, vuelve a entrar/);
+});

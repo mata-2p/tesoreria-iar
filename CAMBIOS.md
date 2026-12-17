@@ -8,6 +8,14 @@ No cambia la base de datos ni la app.
 - El flujo queda como plantilla en `docs/plantillas/respaldo.yml`; la guía (`docs/puesta-en-marcha.md`, sección 6) explica cómo montarlo en el repositorio privado.
 - Regla nueva con su prueba: ningún flujo de este repositorio usa secretos.
 
+## Diciembre de 2026 · revisión de seguridad: ataques como prueba permanente
+
+No cambia la base de datos.
+
+- **`tests/ataques.sql`: 30 intentos de ataque que la base debe rechazar**, y corren en cada cambio: sin sesión, con sesión pero sin estar en Personas, un aportante que busca ver o hacer más de lo suyo, y el tesorero tocando las tablas por fuera de las funciones. Si uno pasa, la revisión falla.
+- La app dice en español qué hacer cuando Supabase pide volver a entrar para cambiar la contraseña («Secure password change»).
+- `docs/puesta-en-marcha.md`, sección 9: lista de seguridad de cuentas, Supabase, dominio y respaldos.
+
 ## Diciembre de 2026 · dirección principal para cambiar de dominio sin perder nada
 
 No cambia la base de datos.

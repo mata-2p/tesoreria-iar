@@ -155,3 +155,31 @@ Lo que sí depende: los mensajes ya enviados con la dirección antigua, la sesi�
 Desde ahí, quien abra la app o un enlace antiguo en `…pages.dev` pasa sola a la dirección nueva, con el mismo código del recibo o de la meta. Si en ese teléfono quedó algo guardado sin señal, la app primero lo envía (pide entrar con la cuenta si hace falta) y recién después se cambia; mientras, lo avisa arriba. Configuración muestra la dirección fija y los enlaces nuevos ya salen con ella. Cada persona entra una vez con su correo y contraseña en la dirección nueva y vuelve a instalar el ícono.
 
 No borres el proyecto de Pages ni uses una redirección de Cloudflare (*Bulk Redirects*): la redirección dejaría atrapado lo guardado sin señal en la dirección antigua.
+
+## 9. Seguridad de las cuentas y del dominio
+
+La app rechaza a quien no corresponde (lo prueban `tests/ataques.sql` y `tests/endurecimiento.sql`), pero quien entre a la cuenta de Supabase, Cloudflare o GitHub del responsable pasa por encima de la app. Esta lista cierra ese camino. Revísala al instalar y cada vez que cambie el directorio.
+
+**Cuentas del responsable** (correo, GitHub, Cloudflare, Supabase y NIC Chile)
+
+- Segundo factor en las cinco, con app de autenticación o llave de acceso; el SMS solo como respaldo.
+- Códigos de recuperación impresos y guardados en la iglesia.
+- Un segundo dueño o administrador en Supabase, Cloudflare y GitHub (por ejemplo, el presidente), para no depender de una sola persona.
+
+**En la app**
+
+- Configuración → **Exigir segundo factor**: activado antes de dar roles a otras personas.
+
+**En Supabase → Authentication**
+
+- *Sign In / Providers*: «Allow new users to sign up» y «Allow anonymous sign-ins» desactivados; «Confirm email» activado.
+- *Email*: «Secure password change» activado (para cambiar la contraseña hay que haber entrado en las últimas 24 horas) y largo mínimo de 10.
+
+**En el dominio** (Cloudflare → DNS)
+
+- Si el dominio no envía correo, registros que lo digan (SPF `v=spf1 -all`, DMARC `p=reject` y MX nulo), para que nadie pueda enviar correos a nombre de la iglesia. Cloudflare los crea en *DNS → Settings → Email Security*.
+- DNSSEC activado en Cloudflare y su registro DS cargado en NIC Chile.
+
+**Respaldos**
+
+- En un repositorio privado (sección 6). Cada mes, una copia fuera de GitHub. Cada año, una restauración de prueba.
