@@ -60,6 +60,8 @@ jobs:
         run: node tests/navegador/capturar.mjs web /tmp/capturas/csp tesorero,aportante --csp
       - name: Interacción con teclado y con toque
         run: node tests/navegador/interaccion.mjs web
+      - name: Todos los formularios de cada rol, lo escrito no se pierde y se llenan solo con el teclado
+        run: node tests/navegador/formularios.mjs web
       - name: Experiencia de cada rol y del primer día, de principio a fin
         run: node tests/navegador/experiencia.mjs web /tmp/capturas/experiencia.md
       - name: Fecha en español, calendario y listas con buscador, con el navegador en inglés

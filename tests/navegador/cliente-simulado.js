@@ -49,7 +49,7 @@
       const v = Object.values(r); return ok(clave ? r[clave] : v.length ? v[0] : null);
     },
     auth: {
-      onAuthStateChange(cb) { setTimeout(() => cb(sesion ? 'SIGNED_IN' : 'INITIAL_SESSION', sesion), 0); return { data: { subscription: { unsubscribe() { } } } }; },
+      onAuthStateChange(cb) { window.__AUTH = ev => cb(ev, sesion); setTimeout(() => cb(sesion ? 'SIGNED_IN' : 'INITIAL_SESSION', sesion), 0); return { data: { subscription: { unsubscribe() { } } } }; },
       async signInWithPassword() { return { data: {}, error: window.__LOGIN_ERROR || { message: 'Invalid login credentials' } }; },
       async signOut() { return { error: null }; }, async updateUser() { return ok({}); }, async resetPasswordForEmail() { return ok({}); },
       mfa: { async getAuthenticatorAssuranceLevel() { return ok({ currentLevel: 'aal1', nextLevel: 'aal1' }); }, async listFactors() { return ok({ totp: [], all: [] }); },
