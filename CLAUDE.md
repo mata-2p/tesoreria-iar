@@ -27,6 +27,7 @@ Este repositorio es **público** y la app maneja dinero y datos personales de un
 - Todo lo que venga de la base pasa por `esc()` antes de entrar al HTML.
 - Las validaciones van en `web/validar.js`, sin tocar la página, con su prueba en `tests/validar.test.mjs` y con las mismas reglas que la base.
 - Textos en español de Chile, cortos y sin culpar: dicen qué pasó y cómo seguir. Cada botón dice lo que hace.
+- Una acción que espera a la red muestra que está en curso: el botón dice qué hace («Entrando…») con su círculo (`ocupar`, `TEXTO_OCUPADO` en `web/app.js`), y lo que se está trayendo usa `cargandoHtml()`. Nunca un texto suelto ni un botón que no cambia.
 - Un formulario largo va en grupos; la ayuda va debajo de su campo; lo opcional se pliega.
 - Accesibilidad WCAG 2.2 AA: nombre en cada campo, foco visible, nada depende solo del color, 44 px en lo que se toca.
 - Un archivo nuevo de la app entra en `ARCHIVOS` de `web/sw.js` y en `web/_headers`. La versión de la copia sin señal la pone el script de publicación desde el contenido.

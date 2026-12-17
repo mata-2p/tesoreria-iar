@@ -2,7 +2,7 @@
 // ficha de persona (nombres, correo, teléfono con país), metas (porcentaje o monto, actualización en vivo, página pública)
 // y listas largas (páginas, buscador que no pierde el teclado, filtros, bitácora por páginas desde el servidor, pendientes del cierre).
 // Uso: node tests/navegador/interaccion.mjs <carpeta web>   (antes: los mismos pasos que capturar.mjs, ver LEEME.md)
-import { createRequire } from 'module'; import fs from 'fs'; import path from 'path';
+import { createRequire } from 'module'; import fs from 'fs'; import path from 'path'; import os from 'os';
 import { extremar } from './extremos.mjs';
 const require = createRequire(import.meta.url); const { chromium } = require('playwright');
 if (!process.argv[2]) { console.error('Uso: node tests/navegador/interaccion.mjs <carpeta web>'); process.exit(2); }
@@ -364,5 +364,41 @@ async function abrir(sesion, extra = '', antes = '', datos = null) {
   await page.evaluate(() => { location.hash = 'config'; }); await page.waitForTimeout(300);
   ok((await leer()).iglesia !== 'Iglesia de Prueba Resurrección', 'al irse a otra pantalla y volver, el formulario muestra lo guardado: lo no guardado no queda pegado');
   ok(!errores.length, 'sin errores de JavaScript al repintar con un formulario a medio llenar ' + errores.join('|')); await ctx.close();
+}
+{ // mientras algo tarda, el botón dice qué está pasando, muestra que trabaja y no acepta un segundo toque
+  const { ctx, page, errores } = await abrir(false);
+  ok(await page.evaluate(() => !!document.querySelector('#view .cargando .giro') || !!document.querySelector('form[data-f=auth]')), 'al abrir, la app muestra «Cargando la tesorería…» con su círculo o ya el ingreso');
+  await page.evaluate(() => { window.__RPC_ESPERA = 900; window.__LOGINS = 0; });
+  await page.fill('#ae', 'persona@ejemplo.cl'); await page.fill('#ap', 'una-clave-larga-1');
+  const boton = 'form[data-f=auth] button:not([type=button])', antes = (await page.textContent(boton)).trim();
+  await page.press('#ap', 'Enter'); await page.waitForTimeout(300);
+  const durante = await page.evaluate(b => { const x = document.querySelector(b); return { t: x.textContent.trim(), busy: x.getAttribute('aria-busy'), giro: !!x.querySelector('.giro'), ancho: x.style.minWidth }; }, boton);
+  await page.press('#ap', 'Enter'); await page.click(boton, { force: true, timeout: 800 }).catch(() => { }); await page.waitForTimeout(100);
+  ok(durante.t === 'Entrando…' && durante.busy === 'true' && durante.giro && !!durante.ancho, `al entrar, el botón dice «Entrando…» con un círculo que gira y conserva su ancho (antes «${antes}») → ${JSON.stringify(durante)}`);
+  ok(await page.evaluate(() => window.__LOGINS) === 1, 'un segundo Enter o toque mientras entra no vuelve a enviar');
+  await page.waitForTimeout(900);
+  const tras = await page.evaluate(b => { const x = document.querySelector(b); return { t: x.textContent.trim(), busy: x.getAttribute('aria-busy') }; }, boton);
+  ok(tras.t === antes && tras.busy === null && /correo o la contraseña|Correo o contraseña|no coinciden/i.test(await page.textContent('#toast')), `si falla, el botón vuelve a decir «${antes}» y el aviso dice qué pasó`);
+  const giraConMovimiento = await page.evaluate(() => { const s = document.createElement('span'); s.className = 'giro'; document.body.append(s); const a = getComputedStyle(s).animationName; s.remove(); return a; });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const giraSinMovimiento = await page.evaluate(() => { const s = document.createElement('span'); s.className = 'giro'; document.body.append(s); const a = getComputedStyle(s).animationName; s.remove(); return a; });
+  ok(giraConMovimiento === 'giro' && giraSinMovimiento === 'none', 'el círculo gira, salvo cuando la persona pidió menos movimiento');
+  ok(!errores.length, 'sin errores de JavaScript al esperar ' + errores.join('|')); await ctx.close();
+}
+{ // revisar una planilla que tarda: el botón dice «Revisando el archivo…»
+  const abierta = JSON.parse(JSON.stringify(fx)); [].concat(abierta.tables.config).forEach(c => { c.historia_cerrada = false; });
+  const { ctx, page, errores } = await abrir(true, '', '', abierta);
+  await page.evaluate(() => { location.hash = 'config'; }); await page.waitForTimeout(400);
+  const hi = await page.$('#view [data-a="m"][data-id="historia"]');
+  if (hi) {
+    await hi.click(); await page.waitForTimeout(300);
+    const csv = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hist-')), 'historia.csv'); fs.writeFileSync(csv, 'fecha;fondo;tipo;categoria;monto;glosa\n2024-01-05;General;ingreso;Ofrenda del culto;1000;Prueba\n');
+    await page.setInputFiles('#hi-f', csv); await page.evaluate(() => { window.__RPC_ESPERA = 900; });
+    await page.click('#md form[data-f=historia] button:not([type=button])'); await page.waitForTimeout(300);
+    const t = await page.evaluate(() => { const b = document.querySelector('#md form[data-f=historia] button:not([type=button])'); return b ? { t: b.textContent.trim(), giro: !!b.querySelector('.giro') } : null; });
+    ok(t?.t === 'Revisando el archivo…' && t.giro, 'al revisar una planilla, el botón dice «Revisando el archivo…» mientras espera → ' + JSON.stringify(t));
+    await page.waitForTimeout(1000); await page.evaluate(() => { window.__RPC_ESPERA = 0; });
+  } else ok(false, 'con la carga histórica abierta, Configuración ofrece «Importar historia»');
+  ok(!errores.length, 'sin errores de JavaScript al revisar una planilla ' + errores.join('|')); await ctx.close();
 }
 await browser.close(); console.log(fallas ? `FALLARON ${fallas}` : 'Interacción: todo bien'); process.exit(fallas ? 1 : 0);

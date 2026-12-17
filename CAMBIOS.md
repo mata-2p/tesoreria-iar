@@ -8,6 +8,15 @@ No cambia la base de datos ni la app.
 - El flujo queda como plantilla en `docs/plantillas/respaldo.yml`; la guía (`docs/puesta-en-marcha.md`, sección 6) explica cómo montarlo en el repositorio privado.
 - Regla nueva con su prueba: ningún flujo de este repositorio usa secretos.
 
+## Diciembre de 2026 · la app dice qué está haciendo mientras espera
+
+No cambia la base de datos.
+
+- **Cada botón que espera a la red lo muestra:** un círculo que gira y una frase que dice qué pasa («Entrando…», «Verificando el código…», «Revisando el archivo…», «Revisando la carpeta…», «Subiendo el archivo…», «Importando…», «Guardando…»). Conserva su ancho para que nada salte y no acepta un segundo toque ni un segundo Enter.
+- **Al entrar** ya no vuelve el formulario mientras llegan los datos: aparece «Cargando la tesorería…» con su círculo. Lo mismo en el balance, la bitácora, Mis aportes y la página pública.
+- Con «reducir movimiento» activado en el teléfono o el computador, el círculo queda quieto y la frase sigue diciendo qué pasa.
+- Pruebas nuevas en `interaccion.mjs`: el botón de entrar dice «Entrando…», no envía dos veces y vuelve a «Entrar» si falla; revisar una planilla dice «Revisando el archivo…»; el círculo respeta «reducir movimiento».
+
 ## Diciembre de 2026 · lo escrito no se borra al volver a la pestaña, y los formularios se llenan con el teclado
 
 No cambia la base de datos.
