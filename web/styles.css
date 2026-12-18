@@ -200,6 +200,7 @@ search{display:block}
 .palabras{margin:4px 0 0;font-size:13px;color:var(--tinta-2);min-height:1.2em}
 .palabras:empty{display:none}
 .f2{display:grid;gap:0 14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.f2>*{min-width:0}   /* una lista con una opción muy larga no ensancha la columna (Safari mide el botón por su texto completo) */
 .seg{display:flex;flex-wrap:wrap;gap:4px 18px}
 .fs{border:1.5px solid var(--linea);border-radius:12px;margin:14px 0 4px;padding:6px 14px 12px}.fs legend{font-size:14px;color:var(--tinta-2);padding:0 6px}
 .fs0{border:0;padding:0;margin:8px 0}.fs0 legend{font-size:14px;font-weight:600;padding:0;margin-bottom:4px}
