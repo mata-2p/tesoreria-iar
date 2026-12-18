@@ -1588,7 +1588,7 @@ MODALS['bien'] = id => { const b = (S.bienes || []).find(x => x.id === id); if (
     <dt>Estado</dt><dd>${enUso(b) ? tag(...BIEN_EST[b.estado]) : tag('Dado de baja', 't-gr')}</dd>
     <dt>Llegó</dt><dd>${b.fecha_adquisicion ? fdate(b.fecha_adquisicion) : 'Sin fecha'} · ${esc(BIEN_ORIGEN[b.origen] || b.origen)}</dd>
     <dt>Valor</dt><dd>${b.valor == null ? 'Sin anotar' : clp(b.valor)}</dd>
-    ${pago ? `<dt>Pagado con</dt><dd><button class="lnk" data-a="m" data-id="mov:${esc(pago.id)}">${fol('M', pago.folio)} · ${esc(pago.glosa)}</button></dd>` : ''}
+    ${pago ? `<dt>Pagado con</dt><dd><button class="lnk" data-a="m" data-id="mov:${esc(pago.id)}">${fol('M', pago.folio)}</button> · ${esc(pago.glosa)}</dd>` : ''}
     ${b.notas ? `<dt>Notas</dt><dd>${esc(b.notas)}</dd>` : ''}
     ${b.baja_fecha ? `<dt>Baja</dt><dd>${fdate(b.baja_fecha)}: ${esc(b.baja_motivo)} (${esc(pname(b.baja_por))})</dd>` : ''}</dl>
   ${enUso(b) && has('tesorero') ? `<div class="row acc"><button data-a="m" data-id="bien-editar:${esc(b.id)}">Editar</button><button class="sec" data-a="m" data-id="bien-baja:${esc(b.id)}">Dar de baja</button></div>` : ''}`; };
