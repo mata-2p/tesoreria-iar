@@ -105,7 +105,11 @@ for (const rol of [...ROLES, RECIEN]) {
       ancho: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       // si algo se sale, cuál: el elemento más profundo cuyo borde derecho pasa del ancho de la pantalla
       culpable: (() => { const fuera = [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && e.getClientRects().length);
-        const e = fuera.find(x => !fuera.some(y => y !== x && x.contains(y))); return e ? `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}${e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : ''} «${(e.textContent || '').trim().slice(0, 60)}»` : ''; })() }));
+        const e = fuera.find(x => !fuera.some(y => y !== x && x.contains(y))); if (e) return `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}${e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : ''} «${(e.textContent || '').trim().slice(0, 60)}»`;
+        // un texto que no se corta se sale de su caja sin que la caja se salga: se busca el texto mismo
+        const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); const r = document.createRange();
+        for (let n; (n = w.nextNode());) { r.selectNodeContents(n); if (r.getBoundingClientRect().right > innerWidth + 1) return `texto en ${n.parentElement.tagName.toLowerCase()}.${n.parentElement.className} «${n.textContent.trim().slice(0, 60)}»`; }
+        return ''; })() }));
     if (m.solos) iconos.push(`${v}: ${m.solos} ícono(s) sin palabra`); if (m.sinIcono.length) iconos.push(`${v}: sin ícono en el menú → ${m.sinIcono.join(', ')}`);
     if (m.raro) rotas.push(`${v}: se ve «${m.raro}»`); if (m.texto < 40) rotas.push(`${v}: pantalla casi en blanco`); if (m.ancho > 1) rotas.push(`${v}: se sale del ancho por ${m.ancho} px (${m.culpable || 'sin elemento visible'})`);
     await page.tap('#ayuda'); await page.waitForTimeout(250);
