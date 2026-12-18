@@ -108,8 +108,10 @@ for (const rol of [...ROLES, RECIEN]) {
         const e = fuera.find(x => !fuera.some(y => y !== x && x.contains(y))); if (e) return `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}${e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : ''} «${(e.textContent || '').trim().slice(0, 60)}»`;
         // un texto que no se corta se sale de su caja sin que la caja se salga: se busca el texto mismo
         const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); const r = document.createRange();
-        for (let n; (n = w.nextNode());) { r.selectNodeContents(n); if (r.getBoundingClientRect().right > innerWidth + 1) return `texto en ${n.parentElement.tagName.toLowerCase()}.${n.parentElement.className} «${n.textContent.trim().slice(0, 60)}»`; }
-        return ''; })() }));
+        const anchas = [...document.querySelectorAll('body *')].filter(x => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflowX === 'visible' && x.clientWidth > 0);
+        const a = anchas.find(x => !anchas.some(y => y !== x && x.contains(y)));
+        for (let n; (n = w.nextNode());) { r.selectNodeContents(n); if (r.getBoundingClientRect().right > innerWidth + 1 && n.parentElement.closest('[style*=overflow],.ctl-v') === null) return `texto en ${n.parentElement.tagName.toLowerCase()}.${n.parentElement.className} «${n.textContent.trim().slice(0, 60)}»`; }
+        return a ? `contenido más ancho que ${a.tagName.toLowerCase()}.${typeof a.className === 'string' ? a.className : ''} (${a.scrollWidth} de ${a.clientWidth} px)` : ''; })() }));
     if (m.solos) iconos.push(`${v}: ${m.solos} ícono(s) sin palabra`); if (m.sinIcono.length) iconos.push(`${v}: sin ícono en el menú → ${m.sinIcono.join(', ')}`);
     if (m.raro) rotas.push(`${v}: se ve «${m.raro}»`); if (m.texto < 40) rotas.push(`${v}: pantalla casi en blanco`); if (m.ancho > 1) rotas.push(`${v}: se sale del ancho por ${m.ancho} px (${m.culpable || 'sin elemento visible'})`);
     await page.tap('#ayuda'); await page.waitForTimeout(250);

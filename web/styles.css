@@ -424,6 +424,7 @@ details.pasos-f{background:var(--superficie);border-radius:12px;padding:4px 14px
 .ctl-abrir .ico{width:22px;height:22px}
 .ctl-btn{width:100%;display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 10px 8px 12px;font:16px/1.25 var(--fuente);text-align:left;background:var(--papel);color:var(--tinta);border:1.5px solid var(--borde-campo);border-radius:var(--radio-campo)}
 .ctl-btn .ctl-v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctl-btn{overflow:hidden;max-width:100%}   /* la opción elegida se corta con «…» dentro del botón, también en Safari */
 .ctl-btn .ico{color:var(--tinta-2)}
 .ctl-btn[aria-expanded=true]{border-color:var(--enlace)}
 .ctl-btn[aria-expanded=true] .ico{transform:rotate(180deg)}
