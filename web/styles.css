@@ -415,7 +415,7 @@ details.pasos-f{background:var(--superficie);border-radius:12px;padding:4px 14px
 /* ---------- controles propios: fecha y lista de opciones (web/controles.js) ----------
    Se ven y miden igual que un campo de texto: mismo alto, borde, radio y letra. */
 .ctl{position:relative;width:100%;min-width:0}
-.ctl-nativo{position:absolute!important;left:0;bottom:0;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;opacity:0;pointer-events:none;overflow:hidden}
+.ctl-nativo{position:absolute!important;left:0;bottom:0;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;opacity:0;pointer-events:none;overflow:hidden;contain:strict}   /* Safari dibuja el texto de un <select> aunque mida 1 px: contain lo encierra y no ensancha la página */
 .ctl[style]{display:inline-block;width:auto;vertical-align:middle}
 .ctl-fecha .ctl-txt{padding-right:52px}
 .ctl-fecha[style] .ctl-txt{width:11em}
