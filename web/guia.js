@@ -17,7 +17,7 @@ export const ROLES_GUIA = {
     ritmo: [['Cada semana', 'Recibir los conteos, registrar los gastos y adjuntar los comprobantes.'],
       ['Cada mes', 'Contar la caja, comparar con la cartola del banco y preparar el cierre.'],
       ['Cada año', 'Presentar el balance anual a la asamblea.']],
-    procesos: ['recibir-conteo', 'registrar-gasto', 'pagar-cuota', 'arqueo', 'conciliar', 'cerrar-mes', 'corregir', 'registrar-acuerdo', 'metas', 'balance-anual', 'emitir-recibo', 'agregar-persona', 'comprobantes-carga']
+    procesos: ['recibir-conteo', 'registrar-gasto', 'pagar-cuota', 'agregar-deuda', 'arqueo', 'conciliar', 'cerrar-mes', 'corregir', 'registrar-acuerdo', 'metas', 'balance-anual', 'emitir-recibo', 'agregar-persona', 'comprobantes-carga']
   },
   contador: {
     titulo: 'Contador de ofrenda',
@@ -77,7 +77,7 @@ export const ROLES_GUIA = {
     regla: 'Administrar el sistema no es manejar el dinero. Por eso este rol no registra movimientos.',
     ritmo: [['Al comenzar', 'Completar los pasos para dejar lista la tesorería.'], ['Cuando cambia el equipo', 'Dar o quitar roles el mismo día.'],
       ['Cada mes', 'Mirar la revisión de seguridad en Configuración.']],
-    procesos: ['puesta-en-marcha', 'agregar-persona', 'dar-rol']
+    procesos: ['puesta-en-marcha', 'agregar-persona', 'dar-rol', 'indicar-presidente']
   },
   aportante: {
     titulo: 'Aportante',
@@ -125,6 +125,11 @@ export const PROCESOS = [
       'Guarda y adjunta el comprobante del pago.'],
     porque: 'El avance de la deuda y de su meta se calcula solo desde estos pagos.',
     accion: ['v', 'obligaciones', 'Ir a Deudas'] },
+  { id: 'agregar-deuda', titulo: 'Registrar un préstamo o una hipoteca', roles: ['tesorero'], cuando: 'Cuando la iglesia pide dinero prestado o hipoteca un bien.',
+    pasos: ['Revisa que el acuerdo de la asamblea esté en Acuerdos. Si no, regístralo primero.', 'En Deudas, toca «Agregar deuda» y anota el monto, el acreedor y desde cuándo.',
+      'Elige el acuerdo de la asamblea que la autorizó y guarda.', 'Si tiene cuotas, carga su calendario.'],
+    porque: 'El estatuto pide que la asamblea apruebe un préstamo o una hipoteca. Sin su acuerdo, la deuda queda en los pendientes del mes.',
+    accion: ['m', 'oblig-nueva', 'Agregar deuda'] },
   { id: 'arqueo', titulo: 'Contar la caja (arqueo)', roles: ['tesorero', 'secretario', 'aprobador'], cuando: 'Una vez al mes, y cada vez que cambie quien guarda la caja.',
     pasos: ['Cuenta el dinero de la caja con otra persona presente.', 'En Saldos y arqueo, toca «Registrar arqueo», elige la caja y anota lo contado.',
       'El sistema lo compara con lo que debería haber y muestra la diferencia.', 'La otra persona entra con su usuario y toca «Confirmar como segunda persona».'],
@@ -144,6 +149,7 @@ export const PROCESOS = [
     pasos: ['Abre Por aprobar y revisa cada movimiento: el monto, el comprobante y el acuerdo.', 'Aprueba si está respaldado. Si no, rechaza y escribe qué falta.',
       'Las anulaciones se resuelven igual: aprobar o rechazar, con una nota.'],
     porque: 'Así lo importante no depende de una sola persona.',
+    nota: 'Lo que sale de la cuenta de la iglesia lo aprueba el presidente. Si es para él o su familia, lo aprueba otro aprobador.',
     accion: ['v', 'aprobar', 'Ir a Por aprobar'] },
   { id: 'corregir', titulo: 'Corregir un error', roles: ['tesorero', 'secretario', 'receptor', 'contador'], cuando: 'Apenas notes el error.',
     pasos: ['Abre el registro equivocado, toca «Pedir anulación» y escribe el motivo.', 'Un aprobador revisa la solicitud y la resuelve.',
@@ -183,6 +189,11 @@ export const PROCESOS = [
     pasos: ['En Configuración, escribe los datos de la iglesia y la fecha desde la que se registra.', 'Agrega al menos una custodia: la caja o la cuenta del banco.',
       'Da los roles: un tesorero, un aprobador distinto y dos contadores.', 'Tesorería carga el saldo de apertura y un aprobador cierra esa carga.'],
     porque: 'Con esto el sistema parte con los saldos reales y con los controles funcionando.',
+    accion: ['v', 'config', 'Ir a Configuración'] },
+  { id: 'indicar-presidente', titulo: 'Indicar quién es el presidente', roles: ['admin'], cuando: 'Al comenzar y cada vez que la asamblea elige presidente.',
+    pasos: ['Revisa que su ficha diga que integra el directorio, que tenga el rol de aprobador y que haya entrado una vez.', 'Revisa que el acuerdo de la asamblea que lo eligió esté en Acuerdos.',
+      'En Configuración, en Presidente, elige a la persona y el acuerdo, y toca «Guardar presidente».'],
+    porque: 'El estatuto pide que el presidente apruebe lo que sale de la cuenta de la iglesia. Sin él indicado, esos pagos esperan.',
     accion: ['v', 'config', 'Ir a Configuración'] },
   { id: 'comprobantes-carga', titulo: 'Subir los comprobantes de la carga inicial', roles: ['tesorero'], cuando: 'Una sola vez, después de importar la historia.',
     pasos: ['En un computador, abre Configuración y toca «Subir comprobantes de la carga».', 'Elige la carpeta completa que entregó la tesorería anterior y toca «Revisar carpeta».',
@@ -238,14 +249,14 @@ export const GUIA_VISTA = {
   aprobar: { procesos: ['aprobar'], palabras: ['aprobar', 'tope', 'anular', 'acuerdo'] },
   cierre: { procesos: ['cerrar-mes'], palabras: ['cierre', 'comprobante', 'arqueo', 'conciliar'] },
   balance: { procesos: ['balance-anual'], palabras: ['saldo', 'fondo', 'cierre'] },
-  obligaciones: { procesos: ['pagar-cuota'], palabras: ['deuda', 'meta', 'comprobante'] },
+  obligaciones: { procesos: ['pagar-cuota', 'agregar-deuda'], palabras: ['deuda', 'meta', 'comprobante', 'acuerdo'] },
   metas: { procesos: ['metas'], palabras: ['meta', 'deuda', 'fondo'] },
   personas: { procesos: ['agregar-persona', 'dar-rol'], palabras: ['consentimiento', 'compromiso'] },
   acuerdos: { procesos: ['registrar-acuerdo'], palabras: ['acuerdo'] },
   revision: { procesos: ['revisar'], palabras: ['observacion', 'bitacora', 'comprobante'] },
   cartola: { procesos: ['conciliar'], palabras: ['cartola', 'conciliar', 'custodia'] },
   bitacora: { procesos: ['revisar'], palabras: ['bitacora'] },
-  config: { procesos: ['puesta-en-marcha', 'comprobantes-carga'], palabras: ['custodia', 'fondo', 'apertura', 'tope', 'segundofactor'] },
+  config: { procesos: ['puesta-en-marcha', 'indicar-presidente', 'comprobantes-carga'], palabras: ['custodia', 'fondo', 'apertura', 'tope', 'segundofactor'] },
   mios: { procesos: ['mis-aportes'], palabras: ['recibo', 'compromiso'] },
   cuenta: { procesos: [], palabras: ['segundofactor'] },
   guia: { procesos: [], palabras: [] }

@@ -39,6 +39,7 @@ Unos 30 minutos. Necesitas un computador y el correo de la iglesia (o el tuyo) p
    - **Inicio del registro oficial** (decisión 8). Antes de esa fecha solo se carga historia; después, todo se registra en el sistema.
    - **Egresos sin aprobación hasta**: con 0, todo egreso lo aprueba otra persona (decisión 2).
    - **Custodias**: una por cada lugar donde hay dinero (caja de tesorería, cada cuenta personal que se usa, y la cuenta de la iglesia cuando exista).
+   - **Presidente** (Configuración → Presidente): quién es, con el acuerdo de la asamblea que lo eligió. Hace falta antes de usar una custodia «cuenta de la iglesia»: todo lo que sale de ella lo aprueba él (estatuto, art. 26 b).
 4. **Carga inicial** (la hace el tesorero, en Configuración):
    - Primero la historia de la planilla «Detalle auditoría tesorería IAR» como CSV o Excel con columnas `fecha, fondo, tipo, categoria, monto, glosa, medio, custodia, folio_original`. La app revisa el archivo completo antes de guardar nada: muestra las filas con error y el total por fondo. Si hay errores no importa nada; si está limpio, importa todo de una vez. Volver a subir el mismo archivo no duplica filas.
    - Después los saldos de apertura del acta de traspaso por fondo y custodia, con fecha anterior a la primera fila de la historia (la app propone el día anterior).

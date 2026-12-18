@@ -11,7 +11,7 @@ export const LARGOS_BD = {
   'personas.nombre': 120, 'personas.email': 254, 'personas.telefono': 20, 'personas.cargo': 80, 'personas.consentimiento_medio': 120, 'consentimientos.version': 20,
   'personas.nombres': 60, 'personas.apellido_paterno': 40, 'personas.apellido_materno': 40, 'metas.nombre': 120, 'metas.notas': 500,
   'custodias.nombre': 80, 'custodias.notas': 500, 'acuerdos.numero': 40, 'acuerdos.materia': 500,
-  'obligaciones.nombre': 120, 'obligaciones.acreedor': 120, 'obligaciones.documento': 120, 'obligaciones.notas': 1000,
+  'obligaciones.nombre': 120, 'obligaciones.acreedor': 120, 'obligaciones.documento': 120, 'obligaciones.notas': 1000, 'obligaciones.justificacion_acuerdo': 500,
   'anulaciones.motivo': 500, 'anulaciones.nota': 500, 'conteos.reunion': 80, 'conteos.observaciones': 500, 'recibos.glosa': 300,
   'movimientos.glosa': 300, 'movimientos.folio_original': 40, 'movimientos.nota_aprobacion': 500, 'movimientos.entrega_nota': 500,
   'movimientos.justificacion': 500, 'movimientos.conciliado_nota': 500, 'arqueos.nota': 500,
@@ -345,7 +345,7 @@ const CAMPO = { glosa: 'la glosa', nombre: 'el nombre', motivo: 'el motivo', not
   observaciones: 'las observaciones', reunion: 'la reunión', descripcion: 'la descripción', documento: 'el documento', acreedor: 'el acreedor', cargo: 'el cargo',
   justificacion: 'la justificación', email: 'el correo', telefono: 'el teléfono', iglesia: 'el nombre de la iglesia', url_publica: 'la dirección web de la app', referencia: 'la referencia',
   folio_original: 'el folio original', emisor: 'el emisor', consentimiento_medio: 'el medio del consentimiento', nota_aprobacion: 'la nota', entrega_nota: 'la nota', conciliado_nota: 'la nota',
-  nombres: 'los nombres', apellido_paterno: 'el apellido paterno', apellido_materno: 'el apellido materno' };
+  nombres: 'los nombres', apellido_paterno: 'el apellido paterno', apellido_materno: 'el apellido materno', justificacion_acuerdo: 'la justificación' };
 function reglaCk(nombre) {
   const m = /^ck_(.+)_(largo|tope|rango)$/.exec(nombre || ''); if (!m) return null;
   const clave = Object.keys(LARGOS_BD).find(k => k.replace('.', '_') === m[1]);

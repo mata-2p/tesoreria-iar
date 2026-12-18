@@ -1,5 +1,14 @@
 # Cambios
 
+## Diciembre de 2026 · el estatuto: deudas con acuerdo de asamblea y giros con el presidente
+
+La base cambia: versión `20261218`. **Aplica la base antes de publicar la app**: la app nueva la necesita. Una base con datos se actualiza sin pasos a mano.
+
+- **Art. 22 d) y e), préstamos e hipotecas:** cada deuda de tipo préstamo o hipoteca se enlaza a su acuerdo de asamblea, al crearla o después en Deudas («Enlazar acuerdo de asamblea»). Un acuerdo de directorio no sirve y, una vez enlazado, no se cambia. Mientras falte, la deuda queda en los pendientes de cada mes («Deuda sin acuerdo de asamblea»), que se resuelven enlazándolo o justificándolo. El balance anual muestra el acuerdo de cada deuda. Funciones nuevas: `enlazar_acuerdo_obligacion`; `guardar_obligacion` recibe `p_acuerdo` y `justificar` acepta una deuda.
+- **Art. 26 b), giros de la cuenta de la iglesia:** en Configuración → Presidente, el administrador indica quién es, con el acuerdo de asamblea que lo eligió (`designar_presidente`). Todo egreso o retiro desde una custodia «cuenta de la iglesia» espera aprobación, sin importar el monto, y solo lo aprueba el presidente; un pago para él o su familia lo aprueba otro aprobador, con el acuerdo. Las entregas de ofrenda con acuerdo no cuentan. Una custodia con movimientos no cambia de tipo hacia o desde «cuenta de la iglesia».
+- **Pruebas:** `tests/estatuto.sql` (40 reglas) y 11 revisiones nuevas en `tests/pantallas.mjs`. La hipoteca de `tests/aceptacion.sql` ahora tiene su acuerdo de asamblea.
+- **Guía:** tareas nuevas «Registrar un préstamo o una hipoteca» (tesorero) e «Indicar quién es el presidente» (administrador). `docs/estatuto.md` pasa estos dos puntos, y el balance anual, a «Lo que ya se cumple».
+
 ## Diciembre de 2026 · el dominio propio respeta lo que pide la app sobre la caché
 
 No cambia la base de datos ni la app.

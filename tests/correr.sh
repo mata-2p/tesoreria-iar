@@ -54,6 +54,13 @@ if grep -qE '^(FAIL|psql:.*ERROR)' "$OUT/ataques.txt"; then echo "Un ataque pas�
 a=$(grep -c '^ok' "$OUT/ataques.txt"); echo "Ataques rechazados: $a"
 test "$a" -ge 30
 
+echo "== Estatuto: deudas con acuerdo de asamblea y giros de la cuenta de la iglesia con el presidente"
+psql -X -q -d "$BD" -f tests/estatuto.sql > "$OUT/estatuto.txt" 2>&1 || true
+grep -E '^(ok|FAIL|psql)' "$OUT/estatuto.txt" | cut -c1-160
+if grep -qE '^(FAIL|psql:.*ERROR)' "$OUT/estatuto.txt"; then echo "Una regla del estatuto dejó de cumplirse"; exit 1; fi
+g=$(grep -c '^ok' "$OUT/estatuto.txt"); echo "Reglas del estatuto verificadas: $g"
+test "$g" -ge 40
+
 COMO_REVISORA="set role authenticated; select set_config('request.jwt.claims', '{\"sub\":\"77777777-7777-7777-7777-777777777777\",\"email\":\"revisora@ejemplo.cl\"}', false);"
 
 echo "== Prueba 9: sumar en una planilla la exportación de un fondo"

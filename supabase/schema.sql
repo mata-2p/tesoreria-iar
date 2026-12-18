@@ -102,6 +102,10 @@ create table if not exists public.config (
   updated_at timestamptz not null default now()
 );
 insert into public.config (id) values (1) on conflict do nothing;
+-- Estatuto, art. 26 b): el tesorero gira de la cuenta de la iglesia junto con el presidente. La base guarda quién es
+-- y el acuerdo de asamblea que lo eligió. Las referencias a personas y acuerdos se agregan más abajo, cuando esas tablas existen.
+alter table public.config add column if not exists presidente_id uuid;
+alter table public.config add column if not exists presidente_acuerdo_id uuid;
 
 -- A4: correlativos sin huecos, uno por tipo de documento
 create table if not exists public.folios (
@@ -250,6 +254,19 @@ create table if not exists public.obligaciones (
   created_by uuid not null references public.personas(id),
   created_at timestamptz not null default now()
 );
+-- Estatuto, art. 22 d) y e): pedir un préstamo o constituir una hipoteca necesita acuerdo de la asamblea.
+-- La deuda se enlaza al acuerdo; mientras no lo tenga aparece en los pendientes de cada mes (o con su justificación).
+alter table public.obligaciones add column if not exists acuerdo_id uuid references public.acuerdos(id);
+alter table public.obligaciones add column if not exists justificacion_acuerdo text;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'fk_config_presidente' and conrelid = 'public.config'::regclass) then
+    alter table public.config add constraint fk_config_presidente foreign key (presidente_id) references public.personas(id);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_config_presidente_acuerdo' and conrelid = 'public.config'::regclass) then
+    alter table public.config add constraint fk_config_presidente_acuerdo foreign key (presidente_acuerdo_id) references public.acuerdos(id);
+  end if;
+end $$;
 
 create table if not exists public.cuotas_obligacion (
   id uuid primary key default gen_random_uuid(),
@@ -576,7 +593,7 @@ begin
     ('metas','nombre','largo','120'), ('metas','notas','largo','500'),
     ('custodias','nombre','largo','80'), ('custodias','notas','largo','500'),
     ('acuerdos','numero','largo','40'), ('acuerdos','materia','largo','500'),
-    ('obligaciones','nombre','largo','120'), ('obligaciones','acreedor','largo','120'), ('obligaciones','documento','largo','120'), ('obligaciones','notas','largo','1000'),
+    ('obligaciones','nombre','largo','120'), ('obligaciones','acreedor','largo','120'), ('obligaciones','documento','largo','120'), ('obligaciones','notas','largo','1000'), ('obligaciones','justificacion_acuerdo','largo','500'),
     ('anulaciones','motivo','largo','500'), ('anulaciones','nota','largo','500'),
     ('conteos','reunion','largo','80'), ('conteos','observaciones','largo','500'),
     ('recibos','glosa','largo','300'),
@@ -1036,6 +1053,10 @@ begin
   if p_id is null then
     insert into custodias (nombre, tipo, responsable_id, notas) values (trim(p_nombre), p_tipo, p_responsable, p_notas) returning id into r;
   else
+    -- Art. 26 b): una cuenta de la iglesia con movimientos no deja de serlo (ni otra pasa a serlo), para que nadie esquive el visto bueno del presidente.
+    perform _exigir(not exists (select 1 from custodias where id = p_id and tipo is distinct from p_tipo and 'cuenta_iglesia' in (tipo, p_tipo))
+                    or not exists (select 1 from movimientos where p_id in (custodia_id, custodia_destino_id)),
+                    'Esta custodia ya tiene movimientos: no puede dejar de ser cuenta de la iglesia ni pasar a serlo. Crea otra custodia con el tipo correcto.');
     update custodias set nombre = trim(p_nombre), tipo = p_tipo, responsable_id = p_responsable, notas = p_notas, activo = coalesce(p_activo, true)
      where id = p_id returning id into r;
   end if;
@@ -1159,6 +1180,40 @@ begin
 end $$;
 
 -- ---------- acuerdos, compromisos y obligaciones ----------
+create or replace function public._acuerdo_asamblea(p uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from acuerdos where id = p and organo = 'asamblea')
+$$;
+create or replace function public._msg_acuerdo_asamblea() returns text
+language sql immutable set search_path = public as $$
+  select 'Elige un acuerdo de la asamblea. Según el estatuto (art. 22), un préstamo o una hipoteca los aprueba la asamblea, no el directorio.'::text
+$$;
+
+-- Art. 26 b): ¿este movimiento gira dinero de una cuenta de la iglesia? Las entregas de ofrenda con su acuerdo no cuentan:
+-- son dinero que solo pasa (la confirma quien la recibe), igual que no cuentan para el tope sin aprobación.
+create or replace function public._gira_cuenta_iglesia(p_tipo text, p_custodia int, p_categoria int, p_acuerdo uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p_tipo in ('egreso','traspaso')
+     and exists (select 1 from custodias where id = p_custodia and tipo = 'cuenta_iglesia')
+     and not (p_acuerdo is not null and coalesce((select entrega from categorias where id = p_categoria), false))
+$$;
+
+-- Art. 26 b): el administrador indica quién es el presidente, con el acuerdo de asamblea que lo eligió.
+-- Debe tener usuario, el rol de aprobador e integrar el directorio. El cambio queda en la bitácora (tabla config).
+create or replace function public.designar_presidente(p_persona uuid, p_acuerdo uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare p personas;
+begin
+  perform _actor(array['admin']);
+  select * into p from personas where id = p_persona and activo and not anonimizado and tipo = 'persona';
+  perform _exigir(found, 'Elige a una persona activa.');
+  perform _exigir(p.user_id is not null, 'El presidente necesita su usuario en la app para aprobar los giros. Que entre una vez y vuelve a intentarlo.');
+  perform _exigir('aprobador' = any(p.roles), 'Dale primero el rol de aprobador: el presidente aprueba los giros de la cuenta de la iglesia.');
+  perform _exigir(p.directorio, 'Marca en su ficha que integra el directorio.');
+  perform _exigir(exists (select 1 from acuerdos where id = p_acuerdo and organo = 'asamblea' and fecha <= _hoy()),
+                  'Elige el acuerdo de la asamblea que lo eligió presidente.');
+  update config set presidente_id = p_persona, presidente_acuerdo_id = p_acuerdo, updated_at = now() where id = 1;
+end $$;
 create or replace function public.registrar_acuerdo(p_fecha date, p_organo text, p_numero text, p_materia text, p_vigente_hasta date default null) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare me uuid; r uuid;
@@ -1189,15 +1244,28 @@ begin
   return r;
 end $$;
 
+drop function if exists public.guardar_obligacion(text, text, text, uuid, text, int, bigint, date, int, text);
 create or replace function public.guardar_obligacion(p_tipo text, p_nombre text, p_acreedor text, p_persona uuid, p_documento text,
-  p_fondo int, p_monto bigint, p_inicio date, p_dia_pago int, p_notas text default null) returns uuid
+  p_fondo int, p_monto bigint, p_inicio date, p_dia_pago int, p_notas text default null, p_acuerdo uuid default null) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare me uuid; r uuid;
 begin
   me := _actor(array['tesorero']);
-  insert into obligaciones (tipo, nombre, acreedor, persona_id, documento, fondo_id, monto, inicio, dia_pago, notas, created_by)
-  values (p_tipo, trim(p_nombre), trim(p_acreedor), p_persona, p_documento, p_fondo, p_monto, p_inicio, p_dia_pago, p_notas, me) returning id into r;
+  if p_acuerdo is not null then perform _exigir(_acuerdo_asamblea(p_acuerdo), _msg_acuerdo_asamblea()); end if;
+  insert into obligaciones (tipo, nombre, acreedor, persona_id, documento, fondo_id, monto, inicio, dia_pago, notas, acuerdo_id, created_by)
+  values (p_tipo, trim(p_nombre), trim(p_acreedor), p_persona, p_documento, p_fondo, p_monto, p_inicio, p_dia_pago, p_notas, p_acuerdo, me) returning id into r;
   return r;
+end $$;
+
+-- Art. 22 d) y e): enlaza una deuda a su acuerdo de asamblea. Una vez enlazado no se cambia: si hubo error, se anota en la bitácora con una observación.
+create or replace function public.enlazar_acuerdo_obligacion(p_obligacion uuid, p_acuerdo uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _actor(array['tesorero','secretario']);
+  perform _exigir(exists (select 1 from obligaciones where id = p_obligacion), 'Deuda no encontrada.');
+  perform _exigir(_acuerdo_asamblea(p_acuerdo), _msg_acuerdo_asamblea());
+  update obligaciones set acuerdo_id = p_acuerdo where id = p_obligacion and acuerdo_id is null;
+  perform _exigir(found, 'Esta deuda ya tiene su acuerdo enlazado.');
 end $$;
 
 -- p_cuotas: [{"numero":1,"vencimiento":"2027-01-05","monto":350000,"capital":200000}, ...]  (solo se agregan)
@@ -1417,7 +1485,8 @@ begin
       or (p_tipo = 'traspaso' and fd <> p_fondo)
       or (p_tipo = 'egreso' and not (coalesce(cat.entrega, false) and p_acuerdo is not null)
           and (p_monto > c.tope_sin_aprobacion or vinc or _familia(me, p_persona)))
-      or (p_tipo = 'egreso' and _familia(me, p_persona));
+      or (p_tipo = 'egreso' and _familia(me, p_persona))
+      or _gira_cuenta_iglesia(p_tipo, p_custodia, p_categoria, p_acuerdo);
   insert into movimientos (folio, fondo_id, fondo_destino_id, tipo, signo, categoria_id, monto, fecha, tardio, medio, custodia_id,
     custodia_destino_id, persona_id, glosa, origen, conteo_id, obligacion_id, cuota_id, acuerdo_id, corrige_id, estado,
     requiere_aprobacion, entrega_estado, created_by, cliente_id)
@@ -1431,7 +1500,7 @@ end $$;
 
 create or replace function public.aprobar_movimiento(p_mov uuid, p_aprobar boolean, p_nota text default null) returns void
 language plpgsql security definer set search_path = public as $$
-declare me uuid; m movimientos; tope bigint;
+declare me uuid; m movimientos; tope bigint; pres uuid;
 begin
   me := _actor(array['aprobador']);
   select * into m from movimientos where id = p_mov for update;
@@ -1442,6 +1511,13 @@ begin
   end if;
   if p_aprobar then
     perform _exigir(not _vinculado(m.persona_id) or m.acuerdo_id is not null, 'Falta el acuerdo que respalda este pago a un integrante del directorio o familiar.');
+    -- Art. 26 b): lo que sale de la cuenta de la iglesia lo aprueba el presidente. Si el pago es para él o su familia,
+    -- no puede aprobarlo él (regla anterior): lo aprueba otro aprobador, con el acuerdo adjunto.
+    if _gira_cuenta_iglesia(m.tipo, m.custodia_id, m.categoria_id, m.acuerdo_id) then
+      select presidente_id into pres from config;
+      perform _exigir(pres is not null, 'Este pago sale de la cuenta de la iglesia y lo aprueba el presidente, pero falta indicar quién es. El administrador lo indica en Ajustes.');
+      perform _exigir(me = pres or _familia(pres, m.persona_id), 'Este pago sale de la cuenta de la iglesia: según el estatuto (art. 26 b) lo aprueba el presidente.');
+    end if;
     select tope_aprobacion into tope from personas where id = me;
     perform _exigir(tope is null or m.monto <= tope, 'El monto supera tu tope de aprobación. Debe aprobarlo otro aprobador.');
     update movimientos set estado = 'vigente', aprobado_por = me, aprobado_at = now(), nota_aprobacion = nullif(trim(p_nota), '') where id = p_mov;
@@ -1470,6 +1546,12 @@ declare me uuid;
 begin
   me := _actor(array['tesorero']);
   perform _exigir(length(trim(coalesce(p_texto, ''))) >= 10, 'Explica la justificación (al menos 10 caracteres).');
+  -- Una deuda sin su acuerdo de asamblea también se justifica (art. 22): la justificación sale en cada cierre hasta enlazar el acuerdo.
+  if exists (select 1 from obligaciones where id = p_mov) then
+    update obligaciones set justificacion_acuerdo = trim(p_texto) where id = p_mov and acuerdo_id is null;
+    perform _exigir(found, 'Esta deuda ya tiene su acuerdo de asamblea.');
+    return;
+  end if;
   perform _exigir(not _mes_cerrado((select fecha from movimientos where id = p_mov)), 'El mes está cerrado.');
   update movimientos set justificacion = trim(p_texto), justificado_por = me, justificado_at = now() where id = p_mov and estado <> 'anulado';
   perform _exigir(found, 'Movimiento no encontrado.');
@@ -1857,7 +1939,12 @@ begin
         (select x.fecha from conteos x where x.id = a.registro), (select x.fecha from arqueos x where x.id = a.registro)), 'YYYY-MM') = p_periodo
     union all
     select 'arqueo_sin_segunda_firma', 'arqueo', q.id, q.folio, q.fecha, 'Arqueo', q.contado, null
-      from arqueos q where to_char(q.fecha, 'YYYY-MM') = p_periodo and q.estado = 'por_confirmar';
+      from arqueos q where to_char(q.fecha, 'YYYY-MM') = p_periodo and q.estado = 'por_confirmar'
+    union all
+    -- Art. 22 d) y e): un préstamo o una hipoteca vigentes sin su acuerdo de asamblea, cada mes hasta que se enlace.
+    select 'deuda_sin_acuerdo', 'obligacion', o.id, null::int, o.inicio, o.nombre, o.monto, o.justificacion_acuerdo
+      from obligaciones o where o.activa and o.tipo in ('prestamo','hipoteca') and o.acuerdo_id is null
+       and o.inicio < case when p_periodo ~ '^\d{4}-(0[1-9]|1[0-2])$' then (p_periodo || '-01')::date + interval '1 month' end;
 end $$;
 
 create or replace function public._sello(p_periodo text) returns text
@@ -2273,6 +2360,7 @@ begin
     'custodias', (select coalesce(jsonb_agg(jsonb_build_object('custodia', cu.nombre, 'tipo', cu.tipo,
         'final', (select coalesce(sum(importe), 0) from a where a.custodia_id = cu.id and a.fecha < d2)) order by cu.id), '[]') from custodias cu),
     'obligaciones', (select coalesce(jsonb_agg(jsonb_build_object('nombre', o.nombre, 'tipo', o.tipo, 'monto', o.monto, 'saldo', _saldo_obligacion(o.id),
+        'acuerdo', (select concat_ws(' · ', a.numero, to_char(a.fecha, 'DD-MM-YYYY')) from acuerdos a where a.id = o.acuerdo_id),
         'pagado_en_el_anio', (select coalesce(sum(m.monto), 0) from movimientos m where m.obligacion_id = o.id and m.estado in ('vigente','por_aprobar') and m.fecha >= d1 and m.fecha < d2)) order by o.created_at), '[]')
         from obligaciones o where o.activa),
     'control', jsonb_build_object(
@@ -2290,7 +2378,7 @@ end $$;
 -- La app compara este número con el que necesita (ESQUEMA_MINIMO en web/app.js) y avisa al administrador si la base quedó atrás.
 -- Súbelo cada vez que un cambio de este archivo sea necesario para la app publicada.
 create or replace function public.version_esquema() returns int
-language sql immutable set search_path = public as $$ select 20261217 $$;
+language sql immutable set search_path = public as $$ select 20261218 $$;
 
 -- ---------- permisos de ejecución ----------
 revoke execute on all functions in schema public from public, anon;
@@ -2302,5 +2390,5 @@ revoke execute on function public._bitacora(), public._inmutable(), public._prot
 -- Quedan disponibles _conteo_oculto y _tiene_respaldo porque una política y una vista las evalúan con los permisos de quien consulta.
 revoke execute on function public._actor(text[], boolean), public._exigir(boolean, text), public._exigir_periodo(date), public._hoy(),
   public._familia(uuid, uuid), public._vinculado(uuid), public._mes_cerrado(date), public._saldo_obligacion(uuid),
-  public._avance_meta(public.metas, boolean, boolean) from authenticated;
+  public._avance_meta(public.metas, boolean, boolean), public._acuerdo_asamblea(uuid), public._msg_acuerdo_asamblea(), public._gira_cuenta_iglesia(text, int, int, uuid) from authenticated;
 grant execute on function public.resumen_publico(), public.verificar_recibo(text), public.confirmar_entrega_enlace(text), public.metas_publicas() to anon;

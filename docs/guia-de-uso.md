@@ -51,16 +51,17 @@ Tareas, en el orden en que conviene aprenderlas:
 1. [Recibir una ofrenda ya contada](#recibir-una-ofrenda-ya-contada)
 2. [Registrar un gasto](#registrar-un-gasto)
 3. [Pagar una cuota de una deuda](#pagar-una-cuota-de-una-deuda)
-4. [Contar la caja (arqueo)](#contar-la-caja-arqueo)
-5. [Comparar con el banco](#comparar-con-el-banco)
-6. [Cerrar el mes](#cerrar-el-mes)
-7. [Corregir un error](#corregir-un-error)
-8. [Registrar un acuerdo](#registrar-un-acuerdo)
-9. [Mostrar el avance de una meta](#mostrar-el-avance-de-una-meta)
-10. [Presentar el balance anual](#presentar-el-balance-anual)
-11. [Emitir un recibo por un aporte](#emitir-un-recibo-por-un-aporte)
-12. [Agregar a una persona](#agregar-a-una-persona)
-13. [Subir los comprobantes de la carga inicial](#subir-los-comprobantes-de-la-carga-inicial)
+4. [Registrar un préstamo o una hipoteca](#registrar-un-prestamo-o-una-hipoteca)
+5. [Contar la caja (arqueo)](#contar-la-caja-arqueo)
+6. [Comparar con el banco](#comparar-con-el-banco)
+7. [Cerrar el mes](#cerrar-el-mes)
+8. [Corregir un error](#corregir-un-error)
+9. [Registrar un acuerdo](#registrar-un-acuerdo)
+10. [Mostrar el avance de una meta](#mostrar-el-avance-de-una-meta)
+11. [Presentar el balance anual](#presentar-el-balance-anual)
+12. [Emitir un recibo por un aporte](#emitir-un-recibo-por-un-aporte)
+13. [Agregar a una persona](#agregar-a-una-persona)
+14. [Subir los comprobantes de la carga inicial](#subir-los-comprobantes-de-la-carga-inicial)
 
 ### Contador de ofrenda
 
@@ -188,6 +189,7 @@ Tareas, en el orden en que conviene aprenderlas:
 1. [Dejar lista la tesorería](#dejar-lista-la-tesoreria)
 2. [Agregar a una persona](#agregar-a-una-persona)
 3. [Dar acceso y un rol](#dar-acceso-y-un-rol)
+4. [Indicar quién es el presidente](#indicar-quien-es-el-presidente)
 
 ### Aportante
 
@@ -278,6 +280,18 @@ Si el monto supera el tope fijado por el directorio, el gasto queda esperando a 
 
 **Por qué importa:** El avance de la deuda y de su meta se calcula solo desde estos pagos.
 
+### Registrar un préstamo o una hipoteca
+
+**Quién:** Tesorero.  
+**Cuándo:** Cuando la iglesia pide dinero prestado o hipoteca un bien.
+
+1. Revisa que el acuerdo de la asamblea esté en Acuerdos. Si no, regístralo primero.
+2. En Deudas, toca «Agregar deuda» y anota el monto, el acreedor y desde cuándo.
+3. Elige el acuerdo de la asamblea que la autorizó y guarda.
+4. Si tiene cuotas, carga su calendario.
+
+**Por qué importa:** El estatuto pide que la asamblea apruebe un préstamo o una hipoteca. Sin su acuerdo, la deuda queda en los pendientes del mes.
+
 ### Contar la caja (arqueo)
 
 **Quién:** Tesorero, Secretario, Aprobador (directorio).  
@@ -322,6 +336,8 @@ Si el monto supera el tope fijado por el directorio, el gasto queda esperando a 
 1. Abre Por aprobar y revisa cada movimiento: el monto, el comprobante y el acuerdo.
 2. Aprueba si está respaldado. Si no, rechaza y escribe qué falta.
 3. Las anulaciones se resuelven igual: aprobar o rechazar, con una nota.
+
+Lo que sale de la cuenta de la iglesia lo aprueba el presidente. Si es para él o su familia, lo aprueba otro aprobador.
 
 **Por qué importa:** Así lo importante no depende de una sola persona.
 
@@ -415,6 +431,17 @@ Si el monto supera el tope fijado por el directorio, el gasto queda esperando a 
 4. Tesorería carga el saldo de apertura y un aprobador cierra esa carga.
 
 **Por qué importa:** Con esto el sistema parte con los saldos reales y con los controles funcionando.
+
+### Indicar quién es el presidente
+
+**Quién:** Administrador técnico.  
+**Cuándo:** Al comenzar y cada vez que la asamblea elige presidente.
+
+1. Revisa que su ficha diga que integra el directorio, que tenga el rol de aprobador y que haya entrado una vez.
+2. Revisa que el acuerdo de la asamblea que lo eligió esté en Acuerdos.
+3. En Configuración, en Presidente, elige a la persona y el acuerdo, y toca «Guardar presidente».
+
+**Por qué importa:** El estatuto pide que el presidente apruebe lo que sale de la cuenta de la iglesia. Sin él indicado, esos pagos esperan.
 
 ### Subir los comprobantes de la carga inicial
 
