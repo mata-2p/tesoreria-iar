@@ -293,7 +293,9 @@ select t_fail($q$select registrar_movimiento('ingreso', 1, 1000, current_date, 1
 
 -- ===== Obligaciones =====
 select t_as(:T);
-insert into t_ids select 'hip', guardar_obligacion('hipoteca', 'Hipoteca del templo', 'Banco Ejemplo', null, 'Escritura 2025', 2, 1000000, '2026-10-01', 5);
+-- Estatuto, art. 22: la hipoteca la autorizó la asamblea (tests/estatuto.sql prueba las deudas sin ese acuerdo).
+insert into t_ids select 'asa', registrar_acuerdo('2026-09-27', 'asamblea', 'Asamblea 2/2026', 'Autoriza constituir hipoteca sobre el templo');
+insert into t_ids select 'hip', guardar_obligacion('hipoteca', 'Hipoteca del templo', 'Banco Ejemplo', null, 'Escritura 2025', 2, 1000000, '2026-10-01', 5, p_acuerdo => t_id('asa'));
 select t_ok(cargar_cuotas(t_id('hip'), '[{"numero":1,"vencimiento":"2026-12-05","monto":120000,"capital":100000},{"numero":2,"vencimiento":"2027-01-05","monto":120000,"capital":101000}]') = 2, 'calendario de cuotas cargado');
 insert into t_ids select 'pc1', registrar_movimiento('egreso', 2, 120000, current_date, 2, 'Cuota 1 hipoteca', (select id from categorias where clave='cuota_hipoteca'), 'transferencia', t_id('E'), null, null, null, null, null, (select id from cuotas_obligacion where numero=1));
 select t_as(:A); select aprobar_movimiento(t_id('pc1'), true); select t_as(:T);

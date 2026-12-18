@@ -37,7 +37,7 @@ function fixture(roles, conMetas = false) {
   const tes = roles.some(r => ['admin', 'tesorero', 'receptor', 'secretario', 'aprobador', 'revisor'].includes(r));   // quien no es de tesorería recibe solo lo publicado
   const rpcs = { avance_metas: conMetas ? { al: new Date().toISOString(), metas: tes ? [metaT] : [metaP] } : null, metas_publicas: { iglesia: 'IAR', al: new Date().toISOString(), metas: [metaP] }, conteos_por_confirmar: [{ id: 'c-otro', folio: 3, fecha: hoy, reunion: 'Culto jueves', hubo_ofrenda: true, destino: 'general', contador1_id: 'p-otro', contador1_at: hoy, fondo_id: 1 }],
     arqueos_por_confirmar: [{ id: 'a1', folio: 1, fecha: hoy, custodia_id: 1, contado: 9000, persona1_id: 'p-otro', estado: 'por_confirmar' }], equipo: [{ id: 'p-otro', nombre: 'Beto Otro' }],
-    version_esquema: 20261217,
+    version_esquema: 20261218,
     balance_anual: { anio: 2026, iglesia: 'IAR', desde: '2026-01-01', hasta: hoy, generado_at: hoy, fondos: [{ fondo: 'General', inicial: 1000, entradas: 5000, salidas: 2000, final: 4000, conceptos: [{ concepto: 'Ofrenda del culto', total: 5000, registros: 3 }], meses: [] }],
       custodias: [{ custodia: 'Caja', tipo: 'caja', final: 4000 }], obligaciones: [], control: { meses_cerrados: 0, movimientos: 3, sin_comprobante: 1, por_aprobar: 0, anulados: 0, observaciones_abiertas: 0 } },
     estado_cuenta: { persona: 'Ana Prueba', compromisos: [{ fondo: 'Templo', cuota: 10000, periodicidad: 'mensual', inicio: '2026-01-01', esperado: 120000, pagado: 50000 }], recibos: [] }, mis_entregas: [],
@@ -297,6 +297,47 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
   f.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await espera(80);
   const rm = llamadas.find(x => x.fn === 'registrar_movimiento')?.args;
   check(rm && rm.p_obligacion === 'ob-2' && rm.p_cuota === null && rm.p_monto === 50000 && rm.p_tipo === 'egreso', 'el abono se registra contra la deuda: ' + JSON.stringify(rm && [rm.p_obligacion, rm.p_monto]));
+  // Estatuto, art. 22: un préstamo o una hipoteca necesitan su acuerdo de asamblea
+  t.closeM(); w.location.hash = 'obligaciones'; t.draw();
+  check(d.querySelectorAll('#view [data-id^="oblig-acuerdo:"]').length === 2 && d.querySelector('#view').textContent.includes('Falta el acuerdo de la asamblea'),
+    'E1 un préstamo o una hipoteca sin acuerdo de asamblea lo dicen en su tarjeta y ofrecen enlazarlo');
+  const ponAcuerdos = () => { t.S.acuerdos = [{ id: 'ac-1', fecha: '2026-09-27', organo: 'asamblea', numero: 'Asamblea 2/2026', materia: 'Autoriza la hipoteca' },
+                  { id: 'ac-2', fecha: '2026-11-02', organo: 'directorio', numero: null, materia: 'Reembolsos a directores' }]; };
+  ponAcuerdos();
+  t.openM({ k: 'oblig-acuerdo', id: 'ob-1' }); let sa = d.querySelector('#md form[data-f="oblig-acuerdo"] select[name=acuerdo]');
+  check(sa && [...sa.options].some(o => o.value === 'ac-1') && ![...sa.options].some(o => o.value === 'ac-2'), 'E2 para enlazar se ofrecen solo acuerdos de la asamblea');
+  sa.value = 'ac-1'; llamadas.length = 0; d.querySelector('#md form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await espera(80);
+  check(llamadas.some(x => x.fn === 'enlazar_acuerdo_obligacion' && x.args.p_obligacion === 'ob-1' && x.args.p_acuerdo === 'ac-1'), 'E2 enlazar llama a la base con la deuda y el acuerdo');
+  t.closeM(); ponAcuerdos(); t.S.obligs.find(o => o.id === 'ob-1').acuerdo_id = 'ac-1'; t.draw();   // tras guardar, la app recarga desde la base simulada
+  check(!d.querySelector('#view [data-id="oblig-acuerdo:ob-1"]') && !!d.querySelector('#view [data-id="oblig-acuerdo:ob-2"]') && d.querySelector('#view').textContent.includes('Asamblea 27-09-2026'),
+    'E3 con su acuerdo, la deuda deja de pedirlo y muestra cuál es');
+  t.openM({ k: 'oblig-nueva' }); sa = d.querySelector('#md form[data-f=oblig] select[name=acuerdo]');
+  check(sa && [...sa.options].map(o => o.value).join() === ',ac-1', 'E3 al agregar una deuda se elige el acuerdo de la asamblea, o se deja para después');
+  t.closeM();
+  // Estatuto, art. 26 b): lo que sale de la cuenta de la iglesia lo aprueba el presidente
+  t.S.custodias.push({ id: 2, nombre: 'Cuenta de la iglesia', tipo: 'cuenta_iglesia', activo: true });
+  t.S.movs.push({ id: 'm-cc', folio: 9, fecha: hoy, tipo: 'egreso', monto: 10000, fondo_id: 1, fondo: 'General', custodia_id: 2, custodia: 'Cuenta de la iglesia', estado: 'por_aprobar',
+    origen: 'manual', created_by: 'p-otro', con_respaldo: true, glosa: 'Pago desde la cuenta', medio: 'transferencia', registrado_at: hoy + 'T12:00:00-03:00', registrado_por: 'Beto Otro' });
+  t.S.cfg.presidente_id = null; t.openM({ k: 'mov', id: 'm-cc' });
+  check(!d.querySelector('#md [data-a="aprobar"]') && d.querySelector('#md').textContent.includes('aún falta indicar quién es'), 'E4 sin presidente indicado, el giro dice que espera y nadie ve «Aprobar»');
+  t.S.cfg.presidente_id = 'p-otro'; t.renderModal(true);
+  check(!d.querySelector('#md [data-a="aprobar"]') && d.querySelector('#md').textContent.includes('el presidente, Beto Otro'), 'E4 otro aprobador no ve «Aprobar» y sabe quién lo aprueba');
+  t.S.cfg.presidente_id = 'p-yo'; t.renderModal(true);
+  check(!!d.querySelector('#md [data-a="aprobar"]'), 'E5 el presidente ve «Aprobar»');
+  t.S.cfg.presidente_id = 'p-otro'; t.S.movs.find(m => m.id === 'm-cc').persona_id = 'p-otro'; t.renderModal(true);
+  check(!!d.querySelector('#md [data-a="aprobar"]') && !d.querySelector('#md').textContent.includes('lo aprueba el presidente'), 'E6 un pago al presidente lo aprueba otro aprobador');
+  t.closeM(); t.S.cfg.presidente_id = null;
+  // Configuración: indicar quién es el presidente
+  w.location.hash = 'config'; t.draw();
+  check(d.querySelector('#view').textContent.includes('Aún no se indica quién es el presidente') && !d.querySelector('#view form[data-f=presidente]'),
+    'E7 sin nadie que pueda serlo, Configuración explica qué falta en vez de mostrar el formulario');
+  Object.assign(t.S.personas.find(p => p.id === 'p-yo'), { directorio: true }); t.draw();
+  const fp = d.querySelector('#view form[data-f=presidente]');
+  check(fp && [...fp.elements.persona.options].map(o => o.value).join() === ',p-yo' && [...fp.elements.acuerdo.options].map(o => o.value).join() === ',ac-1',
+    'E7 se elige entre quienes integran el directorio y aprueban, con un acuerdo de la asamblea');
+  fp.elements.persona.value = 'p-yo'; fp.elements.acuerdo.value = 'ac-1'; llamadas.length = 0; fp.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await espera(80);
+  check(llamadas.some(x => x.fn === 'designar_presidente' && x.args.p_persona === 'p-yo' && x.args.p_acuerdo === 'ac-1'), 'E7 guardar llama a la base con la persona y el acuerdo');
+  Object.assign(t.S.personas.find(p => p.id === 'p-yo'), { directorio: false }); t.S.acuerdos = []; t.S.custodias.pop(); t.S.movs.pop(); t.draw();
   // metas: tarjeta, porcentaje o monto, y lo que espera aprobación aparte
   w.location.hash = 'metas'; t.draw(); let m = d.querySelector('#view');
   const pr = m.querySelector('article.meta progress');
@@ -362,7 +403,7 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
   const chips = [...v().querySelectorAll('.chipr')];
   check(txt(v().querySelector('h1')) === 'Guía' && chips.length === 8 && chips.filter(c => c.getAttribute('aria-pressed') === 'true').map(txt).join() === 'Tesorero', 'G7 la guía parte por el rol propio y ofrece los ocho roles');
   const procs = [...v().querySelectorAll('details.proc')];
-  check(procs.length === 13 && procs[0].open && procs.filter(p => p.open).length === 1 && txt(procs[0].querySelector('summary')) === 'Recibir una ofrenda ya contada' && procs[0].querySelector('[data-a="hacer"][data-id="recibir-conteo"]'),
+  check(procs.length === 14 && procs[0].open && procs.filter(p => p.open).length === 1 && txt(procs[0].querySelector('summary')) === 'Recibir una ofrenda ya contada' && procs[0].querySelector('[data-a="hacer"][data-id="recibir-conteo"]'),
     'G8 las tareas del rol van en orden, con la primera abierta y su botón para hacerla');
   check(v().querySelectorAll('dl.glos dt').length >= 25 && txt(v().querySelector('dl.glos dt')) === 'Acuerdo', 'G9 el glosario va completo y en orden alfabético');
   v().querySelector('.chipr[data-id="contador"]').click();
