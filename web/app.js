@@ -19,7 +19,7 @@ const PORTAL_URL = /^https:\/\//.test(CFG.PORTAL_URL || '') ? CFG.PORTAL_URL : '
 const IGLESIA = String(CFG.IGLESIA || '').slice(0, 120);
 // Dirección principal (opcional, la fija quien publica): los enlaces que se comparten la usan, y quien abra la app en otra dirección pasa a ella.
 const PRINCIPAL = direccionPrincipal(CFG.DIRECCION_PRINCIPAL);
-const ESQUEMA_MINIMO = 20261218;   // versión de supabase/schema.sql que esta app necesita (función version_esquema)
+const ESQUEMA_MINIMO = 20261219;   // versión de supabase/schema.sql que esta app necesita (función version_esquema)
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
@@ -168,12 +168,12 @@ const VIEWS = () => {
   if (!staff()) return [['mios', 'Mis aportes'], ...metas, ['guia', 'Guía'], ['cuenta', 'Mi cuenta']];
   if (soloConteo()) return [['inicio', 'Inicio'], ['ofrendas', 'Ofrendas'], ...metas, ['guia', 'Guía'], ['cuenta', 'Mi cuenta']];
   return [['inicio', 'Inicio'], ['ofrendas', 'Ofrendas'], ...(veAportes() ? [['recibos', 'Recibos del templo']] : []), ['libro', 'Libro'], ['saldos', 'Saldos y arqueo'],
-    ...(has('aprobador') ? [['aprobar', 'Por aprobar']] : []), ['cierre', 'Cierre mensual'], ['balance', 'Balance anual'], ['obligaciones', 'Deudas'], ['metas', 'Metas'], ['personas', 'Personas'], ['acuerdos', 'Acuerdos'],
+    ...(has('aprobador') ? [['aprobar', 'Por aprobar']] : []), ['cierre', 'Cierre mensual'], ['balance', 'Balance anual'], ['obligaciones', 'Deudas'], ['metas', 'Metas'], ['inventario', 'Inventario'], ['personas', 'Personas'], ['acuerdos', 'Acuerdos'],
     ['revision', 'Revisión'], ...(has('tesorero') ? [['cartola', 'Cartola']] : []), ...(has('admin', 'tesorero', 'aprobador', 'revisor') ? [['bitacora', 'Bitácora']] : []),
     ...(has('admin', 'tesorero') ? [['config', 'Configuración']] : []), ['guia', 'Guía'], ['cuenta', 'Mi cuenta']];
 };
 // D2: cinco grupos en la fila principal; las pestañas del grupo van en una segunda fila
-const GRUPOS = [['inicio', 'Inicio', ['inicio', 'guia']], ['registrar', 'Registrar', ['ofrendas', 'recibos']], ['libro', 'Libro', ['libro', 'saldos', 'obligaciones', 'metas', 'acuerdos']],
+const GRUPOS = [['inicio', 'Inicio', ['inicio', 'guia']], ['registrar', 'Registrar', ['ofrendas', 'recibos']], ['libro', 'Libro', ['libro', 'saldos', 'obligaciones', 'metas', 'inventario', 'acuerdos']],
   ['control', 'Control', ['aprobar', 'cierre', 'balance', 'revision', 'cartola', 'bitacora']], ['ajustes', 'Ajustes', ['personas', 'config', 'cuenta']]];
 function navHtml(v) {
   const vs = VIEWS(), nombre = Object.fromEntries(vs), cnt = k => k === 'aprobar' && nAprobar() ? ` <span class="cnt">${nAprobar()}</span>` : '';
@@ -202,6 +202,11 @@ async function cargarMetas() {
   try { const { data, error } = await sb.rpc('avance_metas', {}); if (error) throw error; return { metas: data?.metas || [], metasAl: data?.al || null, metasErr: false }; }
   catch (e) { if (!esRed(e)) console.warn('[tesorería] metas:', e.code || '', e.message || e); return { metas: S.metas || [], metasAl: S.metasAl || null, metasErr: true }; }
 }
+// Inventario (estatuto, art. 26 e). Si la base aún no tiene la tabla, la pantalla queda vacía y el resto de la app sigue.
+async function cargarBienes() {
+  try { const { data, error } = await sb.from('bienes').select('*').order('folio'); if (error) throw error; return data || []; }
+  catch (e) { if (!esRed(e)) console.warn('[tesorería] inventario:', e.code || '', e.message || e); return S.bienes || []; }
+}
 async function load() {
   const [cfg, personas, consents] = await Promise.all([sb.from('config').select('*').maybeSingle().then(r => r.data || {}), all('personas', 'nombre'), cargarConsents()]);
   Object.assign(S, { cfg, personas, consents });
@@ -212,7 +217,7 @@ async function load() {
   if (soloConteo()) {
     const [fondos, custodias, cats, conteos, anuls, adj, ciegos, arqueos, eq] = await Promise.all([all('fondos'), all('custodias'), all('categorias', 'nombre'),
       all('conteos', 'folio', false), all('anulaciones', 'solicitado_at', false), all('adjuntos', 'subido_at'), pc, rpc('arqueos_por_confirmar', {}), rpc('equipo', {})]);
-    Object.assign(S, { fondos, custodias, cats, conteos: unirCiegos(conteos, ciegos), anuls, adj, arqueos: arqueos || [], acuerdos: [], movs: [], recibos: [], compromisos: [], obligs: [], cuotas: [],
+    Object.assign(S, { fondos, custodias, cats, conteos: unirCiegos(conteos, ciegos), anuls, adj, arqueos: arqueos || [], acuerdos: [], movs: [], recibos: [], compromisos: [], obligs: [], cuotas: [], bienes: [],
       cierres: [], obs: [], resp: [], cartola: [], personas: [...personas, ...(eq || []).filter(x => !personas.some(p => p.id === x.id)).map(x => ({ ...x, roles: [], activo: true }))], ...await pm, loaded: true });
     guardarCache(); return;
   }
@@ -221,7 +226,8 @@ async function load() {
     all('recibos', 'folio', false), all('compromisos', 'inicio'), all('obligaciones', 'created_at'), all('v_cuotas', 'vencimiento'), all('anulaciones', 'solicitado_at', false),
     all('arqueos', 'folio', false), all('cierres', 'periodo', false), all('observaciones', 'created_at', false), all('observacion_respuestas', 'created_at'), all('adjuntos', 'subido_at'),
     has('tesorero') ? all('cartola_lineas', 'fecha', false) : [], pc]);
-  Object.assign(S, { fondos, custodias, cats, acuerdos, movs, conteos: unirCiegos(conteos, ciegos), recibos, compromisos, obligs, cuotas, anuls, arqueos, cierres, obs, resp, adj, cartola, ...await pm, loaded: true });
+  const bienes = await cargarBienes();
+  Object.assign(S, { fondos, custodias, cats, acuerdos, movs, conteos: unirCiegos(conteos, ciegos), recibos, compromisos, obligs, cuotas, anuls, arqueos, cierres, obs, resp, adj, cartola, bienes, ...await pm, loaded: true });
   guardarCache();
 }
 // S8: los conteos por confirmar de otra persona llegan sin montos (la base no los entrega)
@@ -258,12 +264,12 @@ async function rpc(fn, args) { S.llamadas?.add(fn); const { data, error } = awai
 const FLUJO = ['movs', 'conteos', 'recibos', 'cuotas', 'obligs', 'anuls', 'arqueos', 'metas'];
 const CAMBIA = Object.assign(Object.fromEntries(['crear_conteo', 'confirmar_conteo', 'recibir_conteo', 'registrar_recibo', 'registrar_movimiento', 'aprobar_movimiento', 'justificar',
   'confirmar_entrega', 'solicitar_anulacion', 'registrar_arqueo', 'confirmar_arqueo'].map(f => [f, FLUJO])),
-  { justificar: [...FLUJO, 'obligs'], adjuntar: [...FLUJO, 'adj'], asignar_roles: ['personas'], crear_observacion: ['obs', 'resp'], responder_observacion: ['obs', 'resp'], guardar_meta: ['metas'] });
+  { guardar_bien: ['bienes'], dar_baja_bien: ['bienes'], justificar: [...FLUJO, 'obligs'], adjuntar: [...FLUJO, 'adj'], asignar_roles: ['personas'], crear_observacion: ['obs', 'resp'], responder_observacion: ['obs', 'resp'], guardar_meta: ['metas'] });
 const CARGAS = {
   metas: cargarMetas,
   conteos: async () => ({ conteos: unirCiegos(await all('conteos', 'folio', false), await rpc('conteos_por_confirmar', {})) }),
   movs: async () => ({ movs: soloConteo() ? [] : await all('v_movimientos', 'folio', false) }), recibos: async () => ({ recibos: soloConteo() ? [] : await all('recibos', 'folio', false) }),
-  cuotas: async () => ({ cuotas: soloConteo() ? [] : await all('v_cuotas', 'vencimiento') }), obligs: async () => ({ obligs: soloConteo() ? [] : await all('obligaciones', 'created_at') }),
+  cuotas: async () => ({ cuotas: soloConteo() ? [] : await all('v_cuotas', 'vencimiento') }), obligs: async () => ({ obligs: soloConteo() ? [] : await all('obligaciones', 'created_at') }), bienes: async () => ({ bienes: soloConteo() ? [] : await cargarBienes() }),
   anuls: async () => ({ anuls: await all('anulaciones', 'solicitado_at', false) }), adj: async () => ({ adj: await all('adjuntos', 'subido_at') }),
   arqueos: async () => ({ arqueos: soloConteo() ? (await rpc('arqueos_por_confirmar', {})) || [] : await all('arqueos', 'folio', false) }),
   personas: async () => { const personas = await all('personas', 'nombre'); if (!soloConteo()) return { personas }; const eq = await rpc('equipo', {}) || []; return { personas: [...personas, ...eq.filter(x => !personas.some(p => p.id === x.id)).map(x => ({ ...x, roles: [], activo: true }))] }; },
@@ -1109,6 +1115,30 @@ V.acuerdos = () => `<div class="row sp"><h2>Acuerdos</h2>${has('secretario', 'te
   ${lista('acuerdos', S.acuerdos, { que: 'acuerdos', buscar: 'Acta o materia', texto: a => [a.numero, a.materia, a.organo, fdate(a.fecha)].join(' '),
     pinta: fs => tbl(['Fecha', 'Órgano', 'Acta', 'Materia', 'Vigencia', 'Movimientos', 'Acta adjunta'], fs.map(a => ({ cells: [fdate(a.fecha), a.organo === 'asamblea' ? 'Asamblea' : 'Directorio', esc(a.numero || ''), esc(a.materia), a.vigente_hasta ? 'Hasta ' + fdate(a.vigente_hasta) : 'Indefinida', S.movs.filter(m => m.acuerdo_id === a.id).length, (adjDe('acuerdo', a.id).length ? tag('Sí', 't-ok') : tag('Falta', 't-pe')) + (has('secretario', 'tesorero') ? ` <button class="lnk" data-a="m" data-id="adjuntar:acuerdo:${esc(a.id)}">Adjuntar</button>` : '')] })), 'Aún no hay acuerdos.') })}`;
 
+/* ----- inventario (estatuto, art. 26 e) ----- */
+const BIEN_CAT = { mobiliario: 'Mobiliario', sonido: 'Sonido e iluminación', instrumento: 'Instrumento musical', computacion: 'Computación y proyección', cocina: 'Cocina', vehiculo: 'Vehículo', inmueble: 'Inmueble', otro: 'Otro' };
+const BIEN_EST = { bueno: ['Bueno', 't-ok'], regular: ['Regular', 't-pe'], malo: ['Malo', 't-pe'] };
+const BIEN_ORIGEN = { compra: 'Comprado', donacion: 'Donado', otro: 'Otro' };
+const folB = b => fol('B', b.folio);
+const enUso = b => !b.baja_fecha;
+// Los gastos del libro que pueden haber pagado un bien: egresos vigentes o por aprobar, los más nuevos primero.
+const pagosOpts = (actual = null) => S.movs.filter(m => m.tipo === 'egreso' && (['vigente', 'por_aprobar'].includes(m.estado) || m.id === actual))
+  .map(m => [m.id, `${fol('M', m.folio)} · ${fdate(m.fecha)} · ${clp(m.monto)} · ${String(m.glosa || '').slice(0, 50)}`]);
+V.inventario = () => {
+  const bs = S.bienes || [], uso = bs.filter(enUso), valor = uso.reduce((t, b) => t + (+b.valor || 0), 0), sinValor = uso.filter(b => b.valor == null).length;
+  return `<div class="row sp"><h2>Inventario</h2><div class="row no-print">${has('tesorero') ? '<button data-a="m" data-id="bien-nuevo">Agregar bien</button>' : ''}${bs.length ? '<button class="sec" data-a="imprimir">Imprimir o guardar PDF</button>' : ''}</div></div>
+  ${intro('Los bienes de la iglesia: qué son, dónde están, quién los tiene y en qué estado.', ['El estatuto (art. 26) pide al tesorero llevar este inventario. Entra al balance anual que revisa la comisión revisora.',
+    'Cada bien lleva un número (B-00001) para etiquetarlo. Si se compró con un gasto del libro, se enlaza a ese pago.', 'Nada se borra: un bien que se vende, se pierde o ya no sirve se da de baja con su fecha y su motivo.'])}
+  ${bs.length ? `<div class="card"><dl class="dl"><dt>Bienes en uso</dt><dd>${fnum(uso.length)}</dd><dt>Valor anotado</dt><dd>${clp(valor)}</dd>${sinValor ? `<dt>Sin valor anotado</dt><dd>${fnum(sinValor)} ${sinValor === 1 ? 'bien' : 'bienes'}</dd>` : ''}${bs.length > uso.length ? `<dt>Dados de baja</dt><dd>${fnum(bs.length - uso.length)}</dd>` : ''}</dl></div>` : ''}
+  ${bs.length ? lista('bienes', bs, { que: 'bienes', buscar: 'Bien, lugar o responsable', texto: b => [folB(b), b.nombre, b.ubicacion, BIEN_CAT[b.categoria], b.responsable_id ? pname(b.responsable_id) : '', b.notas].join(' '),
+    filtros: [fSel('uso', 'Mostrar', [['uso', 'En uso'], ['baja', 'Dados de baja']], (b, v) => v === 'uso' ? enUso(b) : !enUso(b), { todos: 'Todos', inicial: 'uso' }),
+              fSel('cat', 'Categoría', filas => Object.entries(BIEN_CAT).filter(([k]) => filas.some(b => b.categoria === k)), (b, v) => b.categoria === v, { todos: 'Todas' })],
+    pinta: fs => tbl(['N°', 'Bien', 'Cantidad', 'Dónde está', 'Responsable', 'Estado', '$Valor'], fs.map(b => ({ attrs: `class="clk" data-a="m" data-id="bien:${esc(b.id)}"`,
+      cells: [folB(b), `${esc(b.nombre)}<div class="small mut">${esc(BIEN_CAT[b.categoria] || b.categoria)}</div>`, fnum(b.cantidad), esc(b.ubicacion || '—'), esc(b.responsable_id ? pname(b.responsable_id) : '—'),
+              enUso(b) ? tag(...BIEN_EST[b.estado]) : tag('De baja', 't-gr'), b.valor == null ? '—' : clp(b.valor)] }))) })
+  : `<div class="empty"><p>Aún no hay bienes en el inventario.</p>${has('tesorero') ? '<p class="small">Parte por lo más valioso: equipos de sonido, instrumentos, proyector, sillas.</p>' : ''}</div>`}`;
+};
+
 /* ----- revisión ----- */
 V.revision = () => {
   const ob = S.obs;
@@ -1233,6 +1263,9 @@ V.balance = () => {
     ${f.conceptos.length ? tbl(['Concepto', '$Registros', '$Total'], f.conceptos.map(x => ({ cells: [esc(x.concepto), x.registros, `<span style="color:${x.total < 0 ? 'var(--alerta)' : 'var(--ok)'}">${sclp(x.total)}</span>`] }))) : '<p class="small mut">Sin movimientos en el año.</p>'}</div>`).join('')}</div>
   <h3>Dónde está el dinero al cierre</h3>${tbl(['Custodia', 'Tipo', '$Saldo'], d.custodias.map(x => ({ cells: [esc(x.custodia), esc(CUSTODIA_T[x.tipo] || x.tipo), sclp(x.final)] })), 'No hay custodias registradas.')}
   ${d.obligaciones.length ? `<h3>Deudas</h3>${tbl(['Obligación', 'Acuerdo de asamblea', '$Monto original', '$Pagado en el año', '$Saldo actual'], d.obligaciones.map(o => ({ cells: [esc(o.nombre), o.acuerdo ? esc(o.acuerdo) : ['prestamo', 'hipoteca'].includes(o.tipo) ? tag('Falta', 't-pe') : 'No lo necesita', clp(o.monto), clp(o.pagado_en_el_anio), clp(o.saldo)] })))}` : ''}
+  ${d.inventario && (d.inventario.bienes || d.inventario.bajas?.length) ? `<h3>Inventario</h3><dl class="dl"><dt>Bienes en uso al cierre</dt><dd>${fnum(d.inventario.bienes)}</dd><dt>Valor anotado</dt><dd>${clp(d.inventario.valor)}${d.inventario.sin_valor ? ` (${fnum(d.inventario.sin_valor)} sin valor anotado)` : ''}</dd><dt>Llegaron en el año</dt><dd>${fnum(d.inventario.altas)}</dd></dl>
+   ${d.inventario.bajas.length ? tbl(['N°', 'Dado de baja', 'Fecha', 'Motivo', '$Valor'], d.inventario.bajas.map(b => ({ cells: [fol('B', b.folio), esc(b.nombre), fdate(b.fecha), esc(b.motivo), b.valor == null ? '—' : clp(b.valor)] }))) : '<p class="small mut">No hubo bajas en el año.</p>'}
+   <p class="small mut no-print">El detalle de cada bien está en <a href="#inventario">Inventario</a>.</p>` : ''}
   <h3>Control del año</h3><ul class="pasos estado">${li(c.meses_cerrados >= terminados, `${c.meses_cerrados} de ${terminados} meses terminados están cerrados`)}${li(!c.sin_comprobante, `${c.sin_comprobante} movimiento(s) sin comprobante, de ${c.movimientos}`)}${li(!c.por_aprobar, `${c.por_aprobar} movimiento(s) por aprobar`)}${li(!c.observaciones_abiertas, `${c.observaciones_abiertas} observación(es) de la comisión sin aclarar`)}<li><span class="mut">Dato</span><span>${c.anulados} movimiento(s) anulados en el año (no suman)</span></li></ul>
   <div class="only-print firmas"><div>Tesorero</div><div>Comisión Revisora de Cuentas</div><div>Comisión Revisora de Cuentas</div></div>`}`;
 };
@@ -1547,6 +1580,44 @@ MODALS['oblig-nueva'] = (_, m) => { m.form = true; return `<h2>Agregar deuda</h2
   <fieldset class="grupo"><legend>Pagos</legend>
   <div class="f2"><div><label>Desde</label><input type="date" name="inicio" required></div><div><label>Día de pago de cada mes</label><input name="dia" type="number" min="1" max="28" step="1" inputmode="numeric" value="5">${ayuda('Entre 1 y 28. Déjalo vacío si no tiene día fijo.')}</div></div></fieldset>
   <button class="guardar">Guardar deuda</button></form>`; };
+MODALS['bien'] = id => { const b = (S.bienes || []).find(x => x.id === id); if (!b) return '<h2>Bien</h2><p>No se encontró.</p>';
+  const pago = b.movimiento_id && S.movs.find(m => m.id === b.movimiento_id);
+  return `<h2>${esc(folB(b))} · ${esc(b.nombre)}</h2><dl class="dl">
+    <dt>Categoría</dt><dd>${esc(BIEN_CAT[b.categoria] || b.categoria)}</dd><dt>Cantidad</dt><dd>${fnum(b.cantidad)}</dd>
+    <dt>Dónde está</dt><dd>${esc(b.ubicacion || 'Sin indicar')}</dd><dt>Responsable</dt><dd>${esc(b.responsable_id ? pname(b.responsable_id) : 'Sin indicar')}</dd>
+    <dt>Estado</dt><dd>${enUso(b) ? tag(...BIEN_EST[b.estado]) : tag('Dado de baja', 't-gr')}</dd>
+    <dt>Llegó</dt><dd>${b.fecha_adquisicion ? fdate(b.fecha_adquisicion) : 'Sin fecha'} · ${esc(BIEN_ORIGEN[b.origen] || b.origen)}</dd>
+    <dt>Valor</dt><dd>${b.valor == null ? 'Sin anotar' : clp(b.valor)}</dd>
+    ${pago ? `<dt>Pagado con</dt><dd><button class="lnk" data-a="m" data-id="mov:${esc(pago.id)}">${fol('M', pago.folio)}</button> · ${esc(pago.glosa)}</dd>` : ''}
+    ${b.notas ? `<dt>Notas</dt><dd>${esc(b.notas)}</dd>` : ''}
+    ${b.baja_fecha ? `<dt>Baja</dt><dd>${fdate(b.baja_fecha)}: ${esc(b.baja_motivo)} (${esc(pname(b.baja_por))})</dd>` : ''}</dl>
+  ${enUso(b) && has('tesorero') ? `<div class="row acc"><button data-a="m" data-id="bien-editar:${esc(b.id)}">Editar</button><button class="sec" data-a="m" data-id="bien-baja:${esc(b.id)}">Dar de baja</button></div>` : ''}`; };
+function formBien(b) {
+  const v = b || { categoria: 'otro', cantidad: 1, origen: 'compra', estado: 'bueno' };
+  return `<form data-f="bien"${b ? ` data-id="${esc(b.id)}"` : ''}>
+  <fieldset class="grupo"><legend>Qué es</legend>
+  <div class="f2"><div><label>Nombre</label><input name="nombre" required minlength="3" value="${esc(v.nombre || '')}" placeholder="Mesa de sonido de 16 canales">${ayuda('Dilo como lo reconocería cualquiera, con marca o modelo si sirve.')}</div>
+   <div><label>Categoría</label>${sel('categoria', Object.entries(BIEN_CAT), v.categoria)}</div></div>
+  <div class="f2"><div><label>Cantidad</label><input name="cantidad" type="number" inputmode="numeric" min="1" max="100000" required value="${esc(v.cantidad)}">${ayuda('Por ejemplo, 40 sillas iguales van en una sola línea.')}</div>
+   <div><label>Estado</label>${sel('estado', Object.entries(BIEN_EST).map(([k, [t]]) => [k, t]), v.estado)}</div></div></fieldset>
+  <fieldset class="grupo"><legend>Dónde está</legend>
+  <div class="f2"><div><label>Lugar</label><input name="ubicacion" value="${esc(v.ubicacion || '')}" placeholder="Templo, bodega, salón…"></div>
+   <div><label>Responsable</label>${sel('responsable', personasOpts(), v.responsable_id || '', 'Nadie en particular')}${ayuda('Quien lo tiene o lo cuida, si es alguien en particular.')}</div></div></fieldset>
+  <fieldset class="grupo"><legend>Cómo llegó</legend>
+  <div class="f2"><div><label>Origen</label>${sel('origen', Object.entries(BIEN_ORIGEN), v.origen)}</div>
+   <div><label>Fecha de llegada</label><input name="fecha" type="date" max="${hoy()}" value="${esc(v.fecha_adquisicion || '')}">${ayuda('Si se enlaza al pago y la dejas vacía, se usa la fecha del pago.')}</div></div>
+  <div class="f2"><div><label>Valor (pesos)</label><input name="valor" inputmode="numeric" value="${v.valor == null ? '' : esc(v.valor)}" placeholder="Opcional">${ayuda('Lo que costó o lo que vale hoy, por el total de la cantidad. Si no se sabe, déjalo vacío.')}</div>
+   <div><label>Pagado con</label>${sel('movimiento', pagosOpts(v.movimiento_id), v.movimiento_id || '', 'No está en el libro')}${ayuda('El gasto del libro con que se compró. Solo para bienes comprados.')}</div></div></fieldset>
+  <details class="mas"${v.notas ? ' open' : ''}><summary>Notas (opcional)</summary><textarea name="notas" rows="2" placeholder="Número de serie, garantía, quién lo donó…">${esc(v.notas || '')}</textarea></details>
+  <button class="guardar">${b ? 'Guardar cambios' : 'Agregar al inventario'}</button></form>`;
+}
+MODALS['bien-nuevo'] = (_, m) => { m.form = true; return `<h2>Agregar bien</h2>${formBien(null)}`; };
+MODALS['bien-editar'] = (id, m) => { m.form = true; const b = (S.bienes || []).find(x => x.id === id); return `<h2>Editar ${esc(b ? folB(b) : 'bien')}</h2>${formBien(b)}`; };
+MODALS['bien-baja'] = (id, m) => { m.form = true; const b = (S.bienes || []).find(x => x.id === id);
+  return `<h2>Dar de baja</h2><p>${esc(b ? folB(b) + ' · ' + b.nombre : '')}</p><p class="small mut">El bien sale del inventario en uso y queda en la lista de bajas con su fecha y su motivo. No se deshace.</p>
+  <form data-f="bien-baja" data-id="${esc(id)}"><label>Fecha</label><input name="fecha" type="date" required max="${hoy()}" value="${hoy()}">
+  <label>Motivo</label><textarea name="motivo" required minlength="5" rows="2" placeholder="Se vendió, se perdió, se rompió y no tiene arreglo…"></textarea>
+  <button class="guardar">Dar de baja</button></form>`; };
 MODALS['oblig-acuerdo'] = (id, m) => { const o = S.obligs.find(x => x.id === id); m.form = true; const l = acuAsamblea();
   return `<h2>Enlazar acuerdo de asamblea</h2><p class="small mut">${esc(o?.nombre || '')}. Una vez enlazado, el acuerdo no se cambia.</p>${l.length
     ? `<form data-f="oblig-acuerdo" data-id="${esc(id)}"><label>Acuerdo de la asamblea</label>${sel('acuerdo', l, '', 'Elige…', true)}<button class="guardar">Enlazar acuerdo</button></form>`
@@ -1834,7 +1905,7 @@ A.exportar = async () => {
   toast('Preparando la exportación…');
   try {
     await cargarXLSX();
-    const tablas = ['v_movimientos', 'v_asientos', 'conteos', 'recibos', 'compromisos', 'personas', 'acuerdos', 'obligaciones', 'v_cuotas', 'anulaciones', 'arqueos', 'cierres', 'observaciones', 'observacion_respuestas', 'adjuntos', 'cartola_lineas', 'fondos', 'custodias', 'categorias', 'config'];
+    const tablas = ['v_movimientos', 'v_asientos', 'conteos', 'recibos', 'compromisos', 'personas', 'acuerdos', 'obligaciones', 'v_cuotas', 'bienes', 'anulaciones', 'arqueos', 'cierres', 'observaciones', 'observacion_respuestas', 'adjuntos', 'cartola_lineas', 'fondos', 'custodias', 'categorias', 'config'];
     const wb = XLSX.utils.book_new();
     // Las horas van en hora de Chile, como en la app: un culto de las 13:00 no aparece a las 16:00 (hora UTC).
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Exportación de la tesorería'], [`Generada el ${fts(new Date().toISOString())} (hora de Chile).`],
@@ -1968,6 +2039,12 @@ F.roles = async f => { const roles = new FormData(f).getAll('r'), t = fv(f).tope
 F.anonimizar = async f => { const ok = await run(() => rpc('anonimizar_persona', { p_id: f.dataset.id, p_motivo: fv(f).motivo }), 'Datos retirados.'); if (ok) closeM(); };
 F.compromiso = async f => { const v = fv(f); const ok = await run(() => rpc('guardar_compromiso', { p_id: null, p_persona: f.dataset.id, p_fondo: S.fondos.find(x => x.clave === 'templo')?.id, p_cuota: num(v.cuota), p_periodicidad: v.periodicidad, p_inicio: v.inicio, p_fin: v.fin || null, p_activo: true }), 'Compromiso guardado.'); if (ok) openM({ k: 'persona', id: f.dataset.id }); };
 F.acuerdo = async f => { const v = fv(f); const ok = await run(async () => { const id = await rpc('registrar_acuerdo', { p_fecha: v.fecha, p_organo: v.organo, p_numero: v.numero || null, p_materia: v.materia, p_vigente_hasta: v.hasta || null }); await subir(f, 'acuerdo', id); }, 'Acuerdo registrado.'); if (ok) closeM(); };
+F.bien = async f => { const v = fv(f), id = f.dataset.id || null;
+  const ok = await run(() => rpc('guardar_bien', { p_id: id, p_nombre: v.nombre, p_categoria: v.categoria, p_cantidad: num(v.cantidad) || 1, p_ubicacion: v.ubicacion || null,
+    p_responsable: v.responsable || null, p_fecha: v.fecha || null, p_valor: v.valor === '' ? null : num(v.valor), p_origen: v.origen, p_movimiento: v.movimiento || null,
+    p_estado: v.estado, p_notas: v.notas || null }), id ? 'Cambios guardados.' : 'Bien agregado al inventario.');
+  if (ok) closeM(); };
+F['bien-baja'] = async f => { const v = fv(f); const ok = await run(() => rpc('dar_baja_bien', { p_id: f.dataset.id, p_fecha: v.fecha, p_motivo: v.motivo }), 'Bien dado de baja.'); if (ok) closeM(); };
 F['oblig-acuerdo'] = async f => { const ok = await run(() => rpc('enlazar_acuerdo_obligacion', { p_obligacion: f.dataset.id, p_acuerdo: fv(f).acuerdo }), 'Acuerdo enlazado.'); if (ok) closeM(); };
 F.oblig = async f => { const v = fv(f); const ok = await run(() => rpc('guardar_obligacion', { p_tipo: v.tipo, p_nombre: v.nombre, p_acreedor: v.acreedor, p_persona: v.persona || null, p_documento: v.documento || null, p_fondo: +v.fondo, p_monto: num(v.monto), p_inicio: v.inicio, p_dia_pago: num(v.dia) || null, p_notas: null, p_acuerdo: v.acuerdo || null }), 'Deuda guardada. Si tiene cuotas, carga su calendario.'); if (ok) closeM(); };
 F.cuotas = async f => {

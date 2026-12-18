@@ -7,7 +7,7 @@ name: Respaldo diario cifrado
 # SUPABASE_URL y SUPABASE_SERVICE_KEY (para incluir los adjuntos).
 # Los programas que usa salen de la rama main de mata-2p/tesoreria-iar (protegida).
 # Cada respaldo se prueba: se descifra con la clave, se restaura en una base vacía y desechable,
-# se comparan los registros con la base y se corre la verificación de integridad. Si algo falla,
+# se compara cada tabla con la base (registros y contenido) y se corre la verificación de integridad. Si algo falla,
 # el respaldo se guarda igual y la corrida queda en rojo (GitHub avisa por correo).
 on:
   schedule:
@@ -62,10 +62,18 @@ jobs:
           f="tesoreria-$(date -u +%Y-%m-%d)"
           mkdir "$f"
           /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --schema=public --no-owner --no-privileges -Fc -f "$f/base.dump"
-          # Cuántos registros tiene la base ahora: la prueba de restauración los compara (no se guardan en el respaldo).
-          for t in movimientos recibos conteos bitacora adjuntos cierres personas; do
-            printf '%s\t%s\n' "$t" "$(/usr/lib/postgresql/17/bin/psql "$DB_URL" -X -At -c "select count(*) from public.$t")"
-          done > conteos.txt
+          # Cada tabla de la base, sin lista fija (así entran solas las tablas y columnas nuevas): cuántos registros tiene
+          # y una huella de su contenido, con todas sus columnas. La prueba de restauración compara las dos (no se guardan en el respaldo).
+          # Las fechas van en UTC y las filas se ordenan por su propia huella: el resultado no depende de la zona ni del idioma del servidor.
+          cat > huellas.sql <<'SQL'
+          set timezone to 'UTC'; set datestyle to 'ISO, YMD'; set intervalstyle to 'postgres'; set extra_float_digits to 1;
+          select c.relname,
+            (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from public.%I', c.relname), false, true, '')))[1]::text,
+            (xpath('/row/h/text()', query_to_xml(format('select md5(coalesce(string_agg(md5(t::text), '''' order by md5(t::text) collate "C"), '''')) as h from public.%I t', c.relname), false, true, '')))[1]::text
+          from pg_class c join pg_namespace n on n.oid = c.relnamespace
+          where n.nspname = 'public' and c.relkind in ('r', 'p') order by c.relname collate "C";
+          SQL
+          /usr/lib/postgresql/17/bin/psql "$DB_URL" -X -q -At -F $'\t' -v ON_ERROR_STOP=1 -f huellas.sql > conteos.txt
           /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --table=storage.objects --data-only --no-owner -Fc -f "$f/archivos-indice.dump" || true
           # Si fallan los adjuntos, la base se respalda igual y queda un aviso amarillo con el motivo.
           if ! node scripts/descargar-adjuntos.mjs "$f/adjuntos" 2> adjuntos.err; then
@@ -110,10 +118,15 @@ jobs:
           if grep -i 'error:' "$d/restore.err" | grep -vqE 'schema "public" already exists|transaction_timeout'; then
             echo "::error title=El respaldo de hoy no se restaura::pg_restore dio errores al restaurar en una base vacía."; rm -rf "$d"; exit 1
           fi
+          # Cada tabla de la base debe estar en el respaldo restaurado con los mismos registros y el mismo contenido.
+          q -At -F $'\t' -d prueba_restauracion -f huellas.sql > "$d/restaurado.txt"
           mal=0
-          while IFS=$'\t' read -r t n; do
-            r=$(q -At -d prueba_restauracion -c "select count(*) from public.$t")
-            if [ "$r" != "$n" ]; then echo "::error title=Faltan registros en el respaldo::La tabla $t tiene $n registros en la base y $r en el respaldo restaurado."; mal=1; fi
+          while IFS=$'\t' read -r t n h; do
+            r=$(awk -F'\t' -v t="$t" '$1 == t { print $2 "\t" $3 }' "$d/restaurado.txt")
+            if [ -z "$r" ]; then echo "::error title=Falta una tabla en el respaldo::La tabla $t no quedó en el respaldo restaurado."; mal=1; continue; fi
+            rn=${r%%$'\t'*}; rh=${r#*$'\t'}
+            if [ "$rn" != "$n" ]; then echo "::error title=Faltan registros en el respaldo::La tabla $t tiene $n registros en la base y $rn en el respaldo restaurado."; mal=1
+            elif [ "$rh" != "$h" ]; then echo "::error title=El respaldo no coincide con la base::La tabla $t tiene los mismos $n registros, pero su contenido no es igual al de la base."; mal=1; fi
           done < conteos.txt
           [ "$mal" = 0 ] || { rm -rf "$d"; exit 1; }
           # La verificación de integridad (bitácora encadenada, saldos desde movimientos), como lo haría un administrador o revisor.
@@ -130,5 +143,5 @@ jobs:
           tablas=$(wc -l < conteos.txt)
           rm -rf "$d"
           q -d postgres -c "drop database prueba_restauracion"
-          echo "Prueba de restauración: se descifró, se restauró en una base vacía, $tablas tablas con los mismos registros, integridad sin problemas, $adj adjuntos."
-          { echo "### Prueba de restauración: bien"; echo; echo "El respaldo de hoy se descifró con la clave, se restauró en una base vacía, $tablas tablas tienen los mismos registros que la base y la verificación de integridad no informa problemas. Adjuntos en el respaldo: $adj."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          echo "Prueba de restauración: se descifró, se restauró en una base vacía, $tablas tablas con los mismos registros y el mismo contenido, integridad sin problemas, $adj adjuntos."
+          { echo "### Prueba de restauración: bien"; echo; echo "El respaldo de hoy se descifró con la clave, se restauró en una base vacía, $tablas tablas (todas las de la base) tienen los mismos registros y el mismo contenido que la base, y la verificación de integridad no informa problemas. Adjuntos en el respaldo: $adj."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

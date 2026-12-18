@@ -52,16 +52,17 @@ Tareas, en el orden en que conviene aprenderlas:
 2. [Registrar un gasto](#registrar-un-gasto)
 3. [Pagar una cuota de una deuda](#pagar-una-cuota-de-una-deuda)
 4. [Registrar un préstamo o una hipoteca](#registrar-un-prestamo-o-una-hipoteca)
-5. [Contar la caja (arqueo)](#contar-la-caja-arqueo)
-6. [Comparar con el banco](#comparar-con-el-banco)
-7. [Cerrar el mes](#cerrar-el-mes)
-8. [Corregir un error](#corregir-un-error)
-9. [Registrar un acuerdo](#registrar-un-acuerdo)
-10. [Mostrar el avance de una meta](#mostrar-el-avance-de-una-meta)
-11. [Presentar el balance anual](#presentar-el-balance-anual)
-12. [Emitir un recibo por un aporte](#emitir-un-recibo-por-un-aporte)
-13. [Agregar a una persona](#agregar-a-una-persona)
-14. [Subir los comprobantes de la carga inicial](#subir-los-comprobantes-de-la-carga-inicial)
+5. [Anotar un bien en el inventario](#anotar-un-bien-en-el-inventario)
+6. [Contar la caja (arqueo)](#contar-la-caja-arqueo)
+7. [Comparar con el banco](#comparar-con-el-banco)
+8. [Cerrar el mes](#cerrar-el-mes)
+9. [Corregir un error](#corregir-un-error)
+10. [Registrar un acuerdo](#registrar-un-acuerdo)
+11. [Mostrar el avance de una meta](#mostrar-el-avance-de-una-meta)
+12. [Presentar el balance anual](#presentar-el-balance-anual)
+13. [Emitir un recibo por un aporte](#emitir-un-recibo-por-un-aporte)
+14. [Agregar a una persona](#agregar-a-una-persona)
+15. [Subir los comprobantes de la carga inicial](#subir-los-comprobantes-de-la-carga-inicial)
 
 ### Contador de ofrenda
 
@@ -292,6 +293,18 @@ Si el monto supera el tope fijado por el directorio, el gasto queda esperando a 
 
 **Por qué importa:** El estatuto pide que la asamblea apruebe un préstamo o una hipoteca. Sin su acuerdo, la deuda queda en los pendientes del mes.
 
+### Anotar un bien en el inventario
+
+**Quién:** Tesorero.  
+**Cuándo:** Cuando la iglesia compra o recibe algo que dura: equipos, instrumentos, muebles.
+
+1. En Inventario, toca «Agregar bien».
+2. Escribe qué es, cuántos hay, dónde está y quién lo tiene.
+3. Si se compró con un gasto del libro, elígelo en «Pagado con».
+4. Si se vende, se pierde o ya no sirve, ábrelo y toca «Dar de baja», con el motivo.
+
+**Por qué importa:** El estatuto pide al tesorero llevar el inventario de los bienes. Entra al balance anual.
+
 ### Contar la caja (arqueo)
 
 **Quién:** Tesorero, Secretario, Aprobador (directorio).  
@@ -483,11 +496,13 @@ Lo que sale de la cuenta de la iglesia lo aprueba el presidente. Si es para él 
 | Consentimiento | El permiso que da una persona para que la iglesia guarde sus datos. |
 | Conteo | El registro de la ofrenda de una reunión, contada por dos personas. |
 | Custodia | Dónde está el dinero: una caja o una cuenta del banco, y quién responde por ella. |
+| Dar de baja | Sacar un bien del inventario en uso porque se vendió, se perdió o ya no sirve. Queda anotado con su fecha y su motivo; no se borra. |
 | Deuda | Lo que la iglesia debe y cómo lo va pagando, cuota a cuota. |
 | Egreso | Dinero que sale: un gasto o un pago. |
 | Folio | El número correlativo que el sistema pone a cada registro. No se salta ni se repite. |
 | Fondo | Para qué es el dinero. Por ejemplo, el fondo general o el fondo del templo. Cada peso pertenece a un solo fondo. |
 | Ingreso | Dinero que entra. |
+| Inventario | La lista de los bienes de la iglesia: qué son, cuántos hay, dónde están y quién los tiene. |
 | Libro | La lista de todos los movimientos. |
 | Meta | Cuánto se quiere pagar o reunir, y cuánto se lleva. |
 | Movimiento | Cada entrada o salida de dinero que se anota. |
