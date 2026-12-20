@@ -1,5 +1,13 @@
 # Cambios
 
+## Diciembre de 2026 · el consentimiento se da al entrar
+
+- Agregar a una persona ya no exige marcar su consentimiento. Si tendrá usuario, lo acepta ella misma en el aviso de datos al entrar por primera vez; si no, tesorería lo marca en su ficha cuando la persona lo autoriza. Mientras esté pendiente, no se le emiten recibos ni se le agregan compromisos, y su ficha dice «Pendiente».
+- Si la persona lo aceptó en la app, nadie se lo quita editando su ficha: solo ella lo retira, desde Mi cuenta.
+- La regla de la base pasa a llamarse `ck_personas_consentimiento`: un consentimiento marcado necesita su fecha.
+- Pruebas K18 a K23 en `tests/consentimiento.sql`; la prueba antigua «persona sin consentimiento» se reemplazó por ellas.
+- Requiere actualizar la base (`version_esquema` 20261220).
+
 ## Diciembre de 2026 · el estatuto: deudas con acuerdo de asamblea y giros con el presidente
 
 La base cambia: versión `20261218`. **Aplica la base antes de publicar la app**: la app nueva la necesita. Una base con datos se actualiza sin pasos a mano.

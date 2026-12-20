@@ -88,7 +88,7 @@ Tareas, en el orden en que conviene aprenderlas:
 Recibes los aportes al fondo del templo y entregas un recibo por cada uno.
 
 - Emites un recibo cada vez que alguien aporta. El número lo pone el sistema.
-- Agregas a la persona si es su primer aporte, con su consentimiento.
+- Agregas a la persona si es su primer aporte y marcas su consentimiento.
 - Anotas el compromiso de quien quiere aportar todos los meses.
 
 **La regla de oro.** Todo aporte lleva su recibo en el momento. Un aporte sin recibo no existe para la tesorería.
@@ -404,7 +404,7 @@ Lo que sale de la cuenta de la iglesia lo aprueba el presidente. Si es para él 
 
 1. Toca «Agregar persona».
 2. Escribe sus nombres y apellidos. El teléfono y el correo son opcionales.
-3. Marca el consentimiento solo si la persona sabe que guardas sus datos.
+3. Si tendrá usuario, deja el consentimiento sin marcar: lo acepta ella al entrar. Si no, márcalo solo cuando te autorice.
 
 **Por qué importa:** La ley pide el permiso de la persona para guardar sus datos.
 

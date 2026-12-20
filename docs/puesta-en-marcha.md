@@ -54,7 +54,7 @@ Las librerías de la app (Supabase, lectura de Excel y compresión) vienen dentr
 
 Para cada persona:
 
-1. En la app, **Personas → Agregar persona**, con nombre, correo, teléfono y su consentimiento. Marca si integra el directorio o es familiar directo de alguien del directorio, y su grupo familiar.
+1. En la app, **Personas → Agregar persona**, con nombre, correo y teléfono. El consentimiento queda pendiente: la persona acepta el aviso de datos al entrar por primera vez. La app no envía ningún correo al agregarla. Marca si integra el directorio o es familiar directo de alguien del directorio, y su grupo familiar.
 2. Con el rol de administrador, abre su ficha → **Roles y acceso** y asigna los roles: contador de ofrenda, receptor de aportes, tesorero, secretario, aprobador (con su tope), comisión revisora o aportante. Quien solo es contador de ofrenda ve tres pantallas (Inicio, Ofrendas y Mi cuenta): cuenta, confirma el conteo de otro sin ver su monto y firma arqueos como segunda persona, sin acceso al libro ni a los datos de las personas.
 3. En Supabase, **Authentication → Users → Add user**, con el mismo correo, una contraseña temporal y **Auto Confirm User**.
 4. Entrégale la dirección y la contraseña en persona. Al entrar por primera vez lee el **aviso de datos** y lo acepta con un botón (o no lo acepta, y entonces no puede usar su cuenta). Después, en **Mi cuenta**, cambia su contraseña y activa el segundo factor.
