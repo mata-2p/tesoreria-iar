@@ -1,5 +1,10 @@
 # Cambios
 
+## Diciembre de 2026 · comprobantes de la carga: templo y radio
+
+- «Subir comprobantes de la carga» ahora reconoce también: las fotos de la **segunda serie** de talonarios del templo («Recibos_templo_91_serie2_folios_346-349…»), que antes no calzaban; los **gastos de la compra del templo** de la carpeta «GASTOS CASA - IGLESIA», por su número en la planilla del templo (un número con dos movimientos va a los dos); la **venta de enseres** y la **declaración del préstamo interno**; y los **informes de aportes** de los programas radiales («3.APORTES MARZO 2024»).
+- Con la carpeta real de la tesorería anterior, la simulación pasa de 738 a 796 de los 803 movimientos de la carga con su comprobante. Los 7 restantes no tienen archivo (3 cuotas anotadas sin recibo, una diferencia entre informes, la ofrenda del 24-11-2024, el pago radial de mayo de 2024 y el abono del 06-12-2026).
+- Pruebas nuevas en `tests/comprobantes.test.mjs`.
 ## Diciembre de 2026 · el estatuto: inventario de bienes, y el respaldo compara todo
 
 La base cambia: versión `20261219`. **Aplica la base antes de publicar la app.**
