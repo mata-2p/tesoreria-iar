@@ -39,7 +39,7 @@ function fixture(roles, conMetas = false) {
   const tes = roles.some(r => ['admin', 'tesorero', 'receptor', 'secretario', 'aprobador', 'revisor'].includes(r));   // quien no es de tesorería recibe solo lo publicado
   const rpcs = { avance_metas: conMetas ? { al: new Date().toISOString(), metas: tes ? [metaT] : [metaP] } : null, metas_publicas: { iglesia: 'IAR', al: new Date().toISOString(), metas: [metaP] }, conteos_por_confirmar: [{ id: 'c-otro', folio: 3, fecha: hoy, reunion: 'Culto jueves', hubo_ofrenda: true, destino: 'general', contador1_id: 'p-otro', contador1_at: hoy, fondo_id: 1 }],
     arqueos_por_confirmar: [{ id: 'a1', folio: 1, fecha: hoy, custodia_id: 1, contado: 9000, persona1_id: 'p-otro', estado: 'por_confirmar' }], equipo: [{ id: 'p-otro', nombre: 'Beto Otro' }],
-    version_esquema: 20261219,
+    version_esquema: 20261220,
     balance_anual: { anio: 2026, iglesia: 'IAR', desde: '2026-01-01', hasta: hoy, generado_at: hoy, fondos: [{ fondo: 'General', inicial: 1000, entradas: 5000, salidas: 2000, final: 4000, conceptos: [{ concepto: 'Ofrenda del culto', total: 5000, registros: 3 }], meses: [] }],
       custodias: [{ custodia: 'Caja', tipo: 'caja', final: 4000 }], obligaciones: [],
       inventario: { bienes: 1, valor: 450000, sin_valor: 0, altas: 2, bajas: [{ folio: 2, nombre: 'Sillas plásticas', fecha: '2026-12-10', motivo: 'Se rompieron con el uso', valor: null }] }, control: { meses_cerrados: 0, movimientos: 3, sin_comprobante: 1, por_aprobar: 0, anulados: 0, observaciones_abiertas: 0 } },
