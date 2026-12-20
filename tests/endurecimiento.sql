@@ -47,7 +47,7 @@ select t_fail($q$select _hoy()$q$, 'E5 _hoy no se puede llamar desde la app');
 select t_fail($q$select _mes_cerrado(current_date)$q$, 'E5 _mes_cerrado no se puede llamar desde la app');
 select t_fail($q$select _familia(t_id('T'), t_id('A'))$q$, 'E5 _familia no se puede llamar desde la app');
 select t_fail($q$select _vinculado(t_id('A'))$q$, 'E5 _vinculado no se puede llamar desde la app');
-select t_ok(version_esquema() >= 20261218, 'E6 la app puede leer la versión del esquema');
+select t_ok(version_esquema() >= 20261219, 'E6 la app puede leer la versión del esquema');
 
 -- ===== validaciones de formato =====
 select t_ok(validar_email('nombre.apellido@iglesia.cl') and not validar_email('sin-arroba.cl') and not validar_email('a@b') and not validar_email('a b@c.cl')

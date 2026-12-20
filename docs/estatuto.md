@@ -18,12 +18,12 @@ No reemplaza la lectura del estatuto ni es asesoría legal.
 | Art. 26 f) y art. 30 | Balance general del año a la Comisión Revisora; la comisión informa a la asamblea | **Balance anual** imprimible (Control → Balance anual): por fondo, saldo inicial, entradas, salidas y saldo final; custodias; deudas con su acuerdo de asamblea; y los controles del año (meses cerrados, sin comprobante, por aprobar, observaciones abiertas) |
 | Art. 26 b) | Girar de la cuenta corriente junto con el presidente | El administrador indica en **Configuración → Presidente** quién es, con el acuerdo de asamblea que lo eligió (debe integrar el directorio, ser aprobador y tener usuario). Todo egreso o retiro desde una custodia de tipo **cuenta de la iglesia** espera aprobación, sin importar el monto, y solo lo aprueba el presidente. Si el pago es para él o su familia, lo aprueba otro aprobador con el acuerdo. Las entregas de ofrenda con su acuerdo no cuentan: es dinero que pasa y lo confirma quien lo recibe. Una custodia con movimientos no cambia de tipo hacia o desde «cuenta de la iglesia» |
 | Art. 22 d) y e) | Tomar dinero en préstamo o hipotecar exige acuerdo de la asamblea | Un **préstamo** o una **hipoteca** se enlazan a su acuerdo de asamblea (al crearlos o después, en Deudas). Uno de directorio no sirve. Mientras no lo tengan, quedan en los **pendientes** de cada mes y el cierre no avanza sin enlazarlo o justificarlo. Una vez enlazado, el acuerdo no se cambia. El balance anual muestra el acuerdo de cada deuda |
+| Art. 26 e) | Mantener un **inventario** de todos los bienes | Pantalla **Inventario** (en Libro): cada bien con su número (B-00001), categoría, cantidad, lugar, responsable, estado, fecha y forma de llegada, valor y el gasto del libro con que se pagó. Lo lleva el tesorero; lo ven tesorería y la comisión revisora. Un bien no se borra: se da de baja con fecha y motivo. El **balance anual** trae el inventario al cierre del año, lo que llegó y las bajas con su motivo |
 
 ## Lo que falta
 
 | Estatuto | Qué pide | Situación | Propuesta |
 |---|---|---|---|
-| Art. 26 e) | Mantener un **inventario** de todos los bienes | El sistema no tiene inventario | Módulo «Inventario»: bien, fecha y valor de adquisición, ubicación, responsable, estado, movimiento con que se compró y baja con motivo. Entra al balance anual |
 | Art. 29 | Al tesorero lo reemplaza el **tercer director** | No hay reemplazo formal | Registrar el período de reemplazo: quién, desde y hasta cuándo, con el acuerdo que lo respalda. Hasta entonces, el administrador asigna y quita el rol de tesorero y queda en la bitácora |
 
 ## Dos fechas que no calzan en el estatuto

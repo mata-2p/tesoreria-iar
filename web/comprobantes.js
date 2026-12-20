@@ -5,8 +5,13 @@
 //  · Fondo general: una carpeta por mes («8_JUNIO_2025_Rev…») y cada archivo empieza con su número del mes
 //    («13) Egreso – Boleto…», «12_Ingreso_Ofrenda…», «9 y 10) Informe…»).            → GEN-2025-06-13
 //  · Programas radiales: «RADIO/…/3-MARZO 2024.png», el comprobante del pago del mes.   → RAD-2024-03-P
-//  · Recibos del templo: las fotos de los talonarios («Recibos_templo_07_folios_025-028_…jpg»), con su índice
+//    y los informes de aportes de cada mes («…/9.APORTES SEPTIEMBRE 2024.pdf»).          → RAD-2024-09-A
+//  · Recibos del templo: las fotos de los talonarios («Recibos_templo_07_folios_025-028_…jpg», y las de la
+//    segunda serie «Recibos_templo_91_serie2_folios_346-349_…jpg»), con su índice
 //    INDICE_FOTOS_RECIBOS_TEMPLO.csv, que dice la serie y los folios de cada foto.       → TPL-R1-0025 … TPL-R1-0028
+//  · Gastos de la compra del templo: «GASTOS CASA - IGLESIA/16) PIE POR COMPRA….pdf»,
+//    numerados como en la planilla del templo. Si un número tuvo dos movimientos, van los dos. → TPL-E-16; TPL-E-07-1 y -2
+//    Y dos declaraciones con su propio folio: la venta de enseres y la del préstamo interno.  → TPL-I-ENSERES, TPL-I-PRESTAMO
 // Lo que no calza con ninguna fila se muestra aparte, con el motivo, para asignarlo a mano o dejarlo fuera.
 
 export const TIPOS_OK = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' };
@@ -75,16 +80,27 @@ export function unirComprobantes(archivos, folios, indice = {}) {
     if (!TIPOS_OK[x]) { r.motivo = x === 'zip' ? 'Archivo comprimido: descomprímelo y elige la carpeta' : x === 'csv' && /indice/i.test(nombre) ? 'Índice de las fotos (se usa para unirlas)' : `Tipo .${x || '?'} no se puede adjuntar: guárdalo como PDF`; r.indice = /indice/i.test(nombre); return r; }
     if (r.bytes > MAX_BYTES && x === 'pdf') { r.motivo = 'Pesa más de 10 MB'; return r; }
     // recibos del templo: la foto del talonario
-    const t = nombre.match(/recibos?_templo_\d+_folios?_(\d+)-(\d+)/i);
+    const t = nombre.match(/recibos?_templo_\d+_(?:serie\d+_)?folios?_(\d+)(?:-(\d+))?/i);
     if (t) {
-      const ix = indice[nombre], serie = ix?.serie || 1, desde = +t[1], hasta = +t[2];
+      const ix = indice[nombre], desde = +t[1], hasta = t[2] ? +t[2] : desde, serie = ix?.serie || +(nombre.match(/serie(\d+)/i)?.[1] || 1);
       const nums = ix?.folios || (hasta >= desde && hasta - desde < 50 ? Array.from({ length: hasta - desde + 1 }, (_, i) => desde + i) : [desde]);
       r.buscados = nums.map(n => `TPL-R${serie}-${id4(n)}`);
-      if (!ix) r.aviso = 'Sin el índice de las fotos: se supuso la serie 1';
+      if (!ix) r.aviso = `Sin el índice de las fotos: se supuso la serie ${serie}`;
+    } else if (/venta[_ ]enseres/i.test(nombre) && /iglesia|templo/i.test(nombre)) {
+      r.buscados = ['TPL-I-ENSERES'];
+    } else if (/declaracion[_ ]prestamo/i.test(plano(nombre))) {
+      r.buscados = ['TPL-I-PRESTAMO'];
+    } else if (partes.some(p => /^gastos casa\s*-\s*iglesia$/i.test(p.trim()))) {
+      // gastos de la compra del templo: el número del archivo es el de la planilla del templo
+      const nums = numerosDelNombre(nombre.replace(/^(\d{1,3})\)(?=\S)/, '$1) '));
+      r.buscados = nums.flatMap(n => { const f = `TPL-E-${dos(n)}`; return hay(f) ? [f] : [...folios.keys()].filter(k => k.startsWith(f + '-')).sort(); });
+      if (!nums.length) r.motivo = 'El nombre no empieza con su número de la planilla del templo';
+      else if (!r.buscados.length) r.buscados = nums.map(n => `TPL-E-${dos(n)}`);
     } else if (partes.some(p => /^radio$/i.test(p)) || /radial/i.test(partes.join('/'))) {
-      // programas radiales: «3-MARZO 2024.png» es el pago de ese mes
-      const m = plano(nombre).match(/^(\d{1,2})\s*-\s*([a-z]+)\s+(\d{4})/);
+      // programas radiales: «3-MARZO 2024.png» es el pago de ese mes; «3.APORTES MARZO 2024.pdf», los aportes del mes
+      const m = plano(nombre).match(/^(\d{1,2})\s*-\s*([a-z]+)\s+(\d{4})/), a = plano(nombre).match(/^\d{1,2}\s*\.\s*aportes\s+([a-z]+)\s+(\d{4})/);
       if (m && MESES[m[2]]) r.buscados = [`RAD-${m[3]}-${dos(MESES[m[2]])}-P`];
+      else if (a && MESES[a[1]]) r.buscados = [`RAD-${a[2]}-${dos(MESES[a[1]])}-A`];
     } else {
       // fondo general: el mes sale de la carpeta y el número, del nombre
       const mes = partes.slice(0, -1).map(mesDeCarpeta).filter(Boolean).pop(), nums = numerosDelNombre(nombre);

@@ -17,7 +17,7 @@ export const ROLES_GUIA = {
     ritmo: [['Cada semana', 'Recibir los conteos, registrar los gastos y adjuntar los comprobantes.'],
       ['Cada mes', 'Contar la caja, comparar con la cartola del banco y preparar el cierre.'],
       ['Cada año', 'Presentar el balance anual a la asamblea.']],
-    procesos: ['recibir-conteo', 'registrar-gasto', 'pagar-cuota', 'agregar-deuda', 'arqueo', 'conciliar', 'cerrar-mes', 'corregir', 'registrar-acuerdo', 'metas', 'balance-anual', 'emitir-recibo', 'agregar-persona', 'comprobantes-carga']
+    procesos: ['recibir-conteo', 'registrar-gasto', 'pagar-cuota', 'agregar-deuda', 'inventario', 'arqueo', 'conciliar', 'cerrar-mes', 'corregir', 'registrar-acuerdo', 'metas', 'balance-anual', 'emitir-recibo', 'agregar-persona', 'comprobantes-carga']
   },
   contador: {
     titulo: 'Contador de ofrenda',
@@ -130,6 +130,11 @@ export const PROCESOS = [
       'Elige el acuerdo de la asamblea que la autorizó y guarda.', 'Si tiene cuotas, carga su calendario.'],
     porque: 'El estatuto pide que la asamblea apruebe un préstamo o una hipoteca. Sin su acuerdo, la deuda queda en los pendientes del mes.',
     accion: ['m', 'oblig-nueva', 'Agregar deuda'] },
+  { id: 'inventario', titulo: 'Anotar un bien en el inventario', roles: ['tesorero'], cuando: 'Cuando la iglesia compra o recibe algo que dura: equipos, instrumentos, muebles.',
+    pasos: ['En Inventario, toca «Agregar bien».', 'Escribe qué es, cuántos hay, dónde está y quién lo tiene.', 'Si se compró con un gasto del libro, elígelo en «Pagado con».',
+      'Si se vende, se pierde o ya no sirve, ábrelo y toca «Dar de baja», con el motivo.'],
+    porque: 'El estatuto pide al tesorero llevar el inventario de los bienes. Entra al balance anual.',
+    accion: ['m', 'bien-nuevo', 'Agregar bien'] },
   { id: 'arqueo', titulo: 'Contar la caja (arqueo)', roles: ['tesorero', 'secretario', 'aprobador'], cuando: 'Una vez al mes, y cada vez que cambie quien guarda la caja.',
     pasos: ['Cuenta el dinero de la caja con otra persona presente.', 'En Saldos y arqueo, toca «Registrar arqueo», elige la caja y anota lo contado.',
       'El sistema lo compara con lo que debería haber y muestra la diferencia.', 'La otra persona entra con su usuario y toca «Confirmar como segunda persona».'],
@@ -210,6 +215,8 @@ export const PROCESOS = [
 // Palabras de la tesorería, en simple. La clave es interna; se muestra el primer texto.
 export const GLOSARIO = {
   fondo: ['Fondo', 'Para qué es el dinero. Por ejemplo, el fondo general o el fondo del templo. Cada peso pertenece a un solo fondo.'],
+  inventario: ['Inventario', 'La lista de los bienes de la iglesia: qué son, cuántos hay, dónde están y quién los tiene.'],
+  baja: ['Dar de baja', 'Sacar un bien del inventario en uso porque se vendió, se perdió o ya no sirve. Queda anotado con su fecha y su motivo; no se borra.'],
   custodia: ['Custodia', 'Dónde está el dinero: una caja o una cuenta del banco, y quién responde por ella.'],
   conteo: ['Conteo', 'El registro de la ofrenda de una reunión, contada por dos personas.'],
   recibo: ['Recibo', 'El comprobante que se entrega a quien aporta. Lleva un número que pone el sistema y un código para comprobar que es auténtico.'],
@@ -250,6 +257,7 @@ export const GUIA_VISTA = {
   cierre: { procesos: ['cerrar-mes'], palabras: ['cierre', 'comprobante', 'arqueo', 'conciliar'] },
   balance: { procesos: ['balance-anual'], palabras: ['saldo', 'fondo', 'cierre'] },
   obligaciones: { procesos: ['pagar-cuota', 'agregar-deuda'], palabras: ['deuda', 'meta', 'comprobante', 'acuerdo'] },
+  inventario: { procesos: ['inventario'], palabras: ['inventario', 'baja'] },
   metas: { procesos: ['metas'], palabras: ['meta', 'deuda', 'fondo'] },
   personas: { procesos: ['agregar-persona', 'dar-rol'], palabras: ['consentimiento', 'compromiso'] },
   acuerdos: { procesos: ['registrar-acuerdo'], palabras: ['acuerdo'] },
@@ -285,6 +293,7 @@ export const VISTA_PARA = {
   cierre: 'El cierre de cada mes: qué falta, quién lo prepara y quién lo cierra.',
   balance: 'El resumen del año, listo para presentarlo a la asamblea.',
   obligaciones: 'Lo que la iglesia debe, con sus cuotas y sus pagos.',
+  inventario: 'Los bienes de la iglesia: qué son, dónde están y en qué estado.',
   metas: 'Cuánto se lleva pagado o reunido, y cuánto falta.',
   personas: 'Las personas y entidades con las que trabaja la tesorería.',
   acuerdos: 'Las decisiones del directorio o de la asamblea que respaldan gastos.',
@@ -302,6 +311,7 @@ export const VISTA_BOTON = {
   recibos: ['recibo-nuevo', 'Abre el formulario del recibo. Se usa cada vez que alguien aporta.'],
   saldos: ['arqueo-nuevo', 'Anota lo que contaste en la caja para compararlo con lo que dice el sistema.'],
   obligaciones: ['oblig-nueva', 'Agrega una deuda, con su monto y su fecha de inicio.'],
+  inventario: ['bien-nuevo', 'Anota un bien: qué es, cuántos hay, dónde está y quién lo tiene.'],
   metas: ['meta', 'Crea una meta para seguir el pago de una deuda o una campaña.'],
   personas: ['persona-nueva', 'Agrega a una persona. Si tendrá usuario, acepta el aviso de datos al entrar.'],
   acuerdos: ['acuerdo-nuevo', 'Anota un acuerdo para usarlo después como respaldo de un gasto.'],

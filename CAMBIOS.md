@@ -7,6 +7,19 @@
 - La regla de la base pasa a llamarse `ck_personas_consentimiento`: un consentimiento marcado necesita su fecha.
 - Pruebas K18 a K23 en `tests/consentimiento.sql`; la prueba antigua «persona sin consentimiento» se reemplazó por ellas.
 - Requiere actualizar la base (`version_esquema` 20261220).
+## Diciembre de 2026 · comprobantes de la carga: templo y radio
+
+- «Subir comprobantes de la carga» ahora reconoce también: las fotos de la **segunda serie** de talonarios del templo («Recibos_templo_91_serie2_folios_346-349…»), que antes no calzaban; los **gastos de la compra del templo** de la carpeta «GASTOS CASA - IGLESIA», por su número en la planilla del templo (un número con dos movimientos va a los dos); la **venta de enseres** y la **declaración del préstamo interno**; y los **informes de aportes** de los programas radiales («3.APORTES MARZO 2024»).
+- Con la carpeta real de la tesorería anterior, la simulación pasa de 738 a 796 de los 803 movimientos de la carga con su comprobante. Los 7 restantes no tienen archivo (3 cuotas anotadas sin recibo, una diferencia entre informes, la ofrenda del 24-11-2024, el pago radial de mayo de 2024 y el abono del 06-12-2026).
+- Pruebas nuevas en `tests/comprobantes.test.mjs`.
+## Diciembre de 2026 · el estatuto: inventario de bienes, y el respaldo compara todo
+
+La base cambia: versión `20261219`. **Aplica la base antes de publicar la app.**
+
+- **Art. 26 e), inventario:** pantalla nueva **Inventario** (en Libro). Cada bien lleva su número (B-00001), qué es, categoría, cantidad, dónde está, quién lo tiene, estado, cómo y cuándo llegó, su valor y el gasto del libro con que se pagó. Lo lleva el tesorero (`guardar_bien`); lo ven tesorería y la comisión revisora. Un bien no se borra: se da de baja con fecha y motivo (`dar_baja_bien`) y ya no se edita. El balance anual trae el inventario al cierre, lo que llegó en el año y las bajas con su motivo. Tabla nueva `bienes`, en la bitácora, la protección contra borrado, la seguridad por fila, la verificación de integridad y la exportación a Excel.
+- **Respaldo:** la prueba diaria de restauración ya no compara siete tablas fijas: compara **todas** las tablas de la base, cada una con su cantidad de registros y una huella de su contenido (todas sus columnas). Así lo nuevo (el presidente, los acuerdos de las deudas, el inventario y lo que venga) queda comprobado sin tocar el flujo. Si falta una tabla, faltan registros o el contenido difiere, la corrida queda en rojo con el nombre de la tabla. `docs/plantillas/respaldo.yml` queda igual al flujo del repositorio privado.
+- **Pruebas:** 20 reglas nuevas en `tests/estatuto.sql` (60 en total), 8 revisiones nuevas en `tests/pantallas.mjs`, y el inventario entra en las pruebas de datos extremos y de muchos registros.
+- **Guía:** tarea nueva «Anotar un bien en el inventario» y dos palabras en el glosario: inventario y dar de baja.
 
 ## Diciembre de 2026 · el estatuto: deudas con acuerdo de asamblea y giros con el presidente
 

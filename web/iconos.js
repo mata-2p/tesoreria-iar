@@ -15,6 +15,7 @@ const TRAZOS = {
   recibos: '<path d="M6.5 3.8h11v16.4l-2.75-1.7L12 20.2l-2.75-1.7L6.5 20.2z"/><path d="M9.5 8.3h5M9.5 11.8h5M9.5 15.3h2.5"/>',
   saldos: '<path d="M12 5v14.5M8 19.5h8M5.5 8.5 12 6.5l6.5 2"/><path d="M3 14 5.5 8.5 8 14a2.5 2.5 0 0 1-5 0z"/><path d="M16 14l2.5-5.5L21 14a2.5 2.5 0 0 1-5 0z"/>',
   obligaciones: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8.5 14.5h7"/>',
+  inventario: '<path d="M12 3.8 19.5 7.6v8.8L12 20.2 4.5 16.4V7.6z"/><path d="M4.5 7.6 12 11.4l7.5-3.8M12 11.4v8.8"/><path d="m8.2 5.7 7.5 3.8"/>',
   metas: '<path d="M6 20.5V4"/><path d="M6 5h11.5L15 8.5l2.5 3.5H6"/>',
   acuerdos: '<path d="M7 3.5h6.5L18 8v12.5H7z"/><path d="M13.5 3.5V8H18"/><path d="M9.5 12h5"/><path d="M9.5 16.2q1.25-2.4 2.5 0t2.5 0"/>',
   aprobar: '<circle cx="12" cy="12" r="8.5"/><path d="m8.4 12.3 2.5 2.5 4.7-5"/>',

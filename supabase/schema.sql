@@ -112,7 +112,7 @@ create table if not exists public.folios (
   serie text primary key,
   ultimo int not null default 0
 );
-insert into public.folios (serie) values ('movimiento'),('recibo'),('conteo'),('arqueo') on conflict do nothing;
+insert into public.folios (serie) values ('movimiento'),('recibo'),('conteo'),('arqueo'),('bien') on conflict do nothing;
 
 create table if not exists public.fondos (
   id serial primary key,
@@ -325,6 +325,7 @@ create table if not exists public.metas (
 -- Una deuda tiene a lo más una meta activa.
 create unique index if not exists uq_metas_obligacion_activa on public.metas (obligacion_id) where obligacion_id is not null and activa;
 create index if not exists metas_fondo_idx on public.metas (fondo_id) where fondo_id is not null;
+
 
 create table if not exists public.anulaciones (
   id uuid primary key default gen_random_uuid(),
@@ -588,6 +589,43 @@ create index if not exists obs_respuestas_obs_idx on public.observacion_respuest
 create index if not exists consentimientos_persona_idx on public.consentimientos (persona_id, created_at);
 create index if not exists personas_familia_idx on public.personas (familia_id) where familia_id is not null;
 
+-- ---------- inventario (estatuto, art. 26 e) ----------
+-- Los bienes de la iglesia: qué es, dónde está, quién lo tiene y en qué estado. Nada se borra: un bien que se
+-- pierde, se vende o se bota se da de baja con fecha y motivo. El folio (B-1, B-2…) sirve para etiquetarlo.
+create table if not exists public.bienes (
+  id uuid primary key default gen_random_uuid(),
+  folio int not null,
+  nombre text not null,
+  categoria text not null default 'otro',
+  cantidad int not null default 1,
+  ubicacion text,
+  responsable_id uuid references public.personas(id),
+  fecha_adquisicion date,
+  valor bigint,                                               -- valor de compra o estimado del total, en pesos (opcional)
+  origen text not null default 'compra',
+  movimiento_id uuid references public.movimientos(id),       -- el gasto con que se pagó, si está en el libro
+  estado text not null default 'bueno',
+  notas text,
+  baja_fecha date,
+  baja_motivo text,
+  baja_por uuid references public.personas(id),
+  created_by uuid not null references public.personas(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint ck_bienes_nombre check (length(trim(nombre)) > 2),
+  constraint ck_bienes_categoria check (categoria in ('mobiliario','sonido','instrumento','computacion','cocina','vehiculo','inmueble','otro')),
+  constraint ck_bienes_cantidad check (cantidad between 1 and 100000),
+  constraint ck_bienes_valor check (valor is null or valor >= 0),
+  constraint ck_bienes_origen check (origen in ('compra','donacion','otro')),
+  constraint ck_bienes_estado check (estado in ('bueno','regular','malo')),
+  constraint ck_bienes_pago check (movimiento_id is null or origen = 'compra'),
+  constraint ck_bienes_baja check ((baja_fecha is null) = (baja_motivo is null) and (baja_fecha is null) = (baja_por is null)),
+  constraint ck_bienes_baja_fecha check (baja_fecha is null or fecha_adquisicion is null or baja_fecha >= fecha_adquisicion)
+);
+create unique index if not exists uq_bienes_folio on public.bienes (folio);
+create index if not exists bienes_movimiento_idx on public.bienes (movimiento_id) where movimiento_id is not null;
+create index if not exists bienes_responsable_idx on public.bienes (responsable_id) where responsable_id is not null;
+
 -- ---------- límites de largo, de monto y de fecha (defensa en profundidad) ----------
 -- La app valida antes de enviar (web/validar.js usa los mismos límites) y las funciones responden con un mensaje claro.
 -- Estas reglas son la última barrera: la tabla rechaza textos desmedidos, montos con ceros de más y fechas con el año mal escrito.
@@ -602,6 +640,7 @@ begin
     ('personas','cargo','largo','80'), ('personas','consentimiento_medio','largo','120'), ('consentimientos','version','largo','20'),
     ('personas','nombres','largo','60'), ('personas','apellido_paterno','largo','40'), ('personas','apellido_materno','largo','40'),
     ('metas','nombre','largo','120'), ('metas','notas','largo','500'),
+    ('bienes','nombre','largo','120'), ('bienes','ubicacion','largo','120'), ('bienes','notas','largo','1000'), ('bienes','baja_motivo','largo','500'),
     ('custodias','nombre','largo','80'), ('custodias','notas','largo','500'),
     ('acuerdos','numero','largo','40'), ('acuerdos','materia','largo','500'),
     ('obligaciones','nombre','largo','120'), ('obligaciones','acreedor','largo','120'), ('obligaciones','documento','largo','120'), ('obligaciones','notas','largo','1000'), ('obligaciones','justificacion_acuerdo','largo','500'),
@@ -617,10 +656,10 @@ begin
     ('movimientos','monto','tope','99999999999'), ('recibos','monto','tope','99999999999'), ('conteos','efectivo','tope','99999999999'),
     ('conteos','transferencias','tope','99999999999'), ('arqueos','contado','tope','99999999999'), ('compromisos','cuota','tope','99999999999'),
     ('obligaciones','monto','tope','99999999999'), ('cuotas_obligacion','monto','tope','99999999999'),
-    ('config','tope_sin_aprobacion','tope','99999999999'), ('personas','tope_aprobacion','tope','99999999999'), ('metas','monto','tope','99999999999'),
+    ('config','tope_sin_aprobacion','tope','99999999999'), ('personas','tope_aprobacion','tope','99999999999'), ('metas','monto','tope','99999999999'), ('bienes','valor','tope','99999999999'),
     ('movimientos','fecha','rango',''), ('recibos','fecha','rango',''), ('conteos','fecha','rango',''), ('arqueos','fecha','rango',''),
     ('acuerdos','fecha','rango',''), ('compromisos','inicio','rango',''), ('obligaciones','inicio','rango',''), ('cuotas_obligacion','vencimiento','rango',''),
-    ('metas','desde','rango',''), ('metas','hasta','rango','')
+    ('metas','desde','rango',''), ('metas','hasta','rango',''), ('bienes','fecha_adquisicion','rango',''), ('bienes','baja_fecha','rango','')
   ) as v(tabla, col, regla, valor) loop
     n := format('ck_%s_%s_%s', r.tabla, r.col, r.regla);
     if not exists (select 1 from pg_constraint where conname = n and conrelid = format('public.%I', r.tabla)::regclass) then
@@ -830,7 +869,7 @@ declare t text;
 begin
   foreach t in array array['config','fondos','personas','custodias','categorias','acuerdos','compromisos','obligaciones','cuotas_obligacion',
                            'anulaciones','conteos','recibos','movimientos','arqueos','cierres','observaciones','observacion_respuestas',
-                           'cartola_lineas','adjuntos','metas','consentimientos'] loop
+                           'cartola_lineas','adjuntos','metas','consentimientos','bienes'] loop
     execute format('drop trigger if exists bitacora_trg on public.%I', t);
     execute format('create trigger bitacora_trg after insert or update on public.%I for each row execute function public._bitacora()', t);
     execute format('drop trigger if exists no_borrar_trg on public.%I', t);
@@ -931,7 +970,7 @@ declare t text;
 begin
   foreach t in array array['config','folios','fondos','personas','custodias','categorias','acuerdos','compromisos','obligaciones','cuotas_obligacion',
                            'anulaciones','conteos','recibos','movimientos','arqueos','cierres','observaciones','observacion_respuestas',
-                           'cartola_lineas','adjuntos','bitacora','metas','consentimientos'] loop
+                           'cartola_lineas','adjuntos','bitacora','metas','consentimientos','bienes'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select on public.%I to authenticated', t);
@@ -941,7 +980,7 @@ begin
     execute format('create policy leer on public.%I for select to authenticated using ((select public.es_miembro()))', t);
   end loop;
   foreach t in array array['folios','acuerdos','obligaciones','cuotas_obligacion','movimientos','arqueos','cierres',
-                           'observaciones','observacion_respuestas','cartola_lineas','metas'] loop
+                           'observaciones','observacion_respuestas','cartola_lineas','metas','bienes'] loop
     execute format('create policy leer on public.%I for select to authenticated using ((select public.ve_tesoreria()))', t);
   end loop;
 end $$;
@@ -1429,6 +1468,53 @@ language sql stable security definer set search_path = public as $$
     'metas', (select coalesce(jsonb_agg(_avance_meta(m, m.mostrar <> 'porcentaje', false) order by m.created_at), '[]'::jsonb)
                 from metas m where m.activa and m.visible = 'publico'))
 $$;
+
+-- ---------- inventario (estatuto, art. 26 e) ----------
+-- Lo lleva el tesorero. Un bien dado de baja ya no se edita: queda en la lista de bajas con su motivo.
+create or replace function public.guardar_bien(p_id uuid, p_nombre text, p_categoria text, p_cantidad int, p_ubicacion text, p_responsable uuid,
+  p_fecha date, p_valor bigint, p_origen text, p_movimiento uuid, p_estado text, p_notas text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare me uuid; r uuid; mv movimientos;
+begin
+  me := _actor(array['tesorero']);
+  perform _exigir(length(trim(coalesce(p_nombre, ''))) > 2, 'Escribe qué es el bien (al menos 3 letras).');
+  perform _exigir(p_fecha is null or p_fecha <= _hoy(), 'La fecha de compra o de llegada no puede ser futura.');
+  perform _exigir(p_responsable is null or exists (select 1 from personas where id = p_responsable and activo and not anonimizado), 'Elige una persona activa como responsable.');
+  if p_movimiento is not null then
+    select * into mv from movimientos where id = p_movimiento;
+    perform _exigir(found and mv.tipo = 'egreso' and mv.estado in ('vigente','por_aprobar'), 'El pago debe ser un egreso vigente del libro.');
+    perform _exigir(coalesce(p_origen, 'compra') = 'compra', 'Solo un bien comprado se enlaza a un pago.');
+  end if;
+  if p_id is null then
+    insert into bienes (folio, nombre, categoria, cantidad, ubicacion, responsable_id, fecha_adquisicion, valor, origen, movimiento_id, estado, notas, created_by)
+    values (_folio('bien'), trim(p_nombre), coalesce(p_categoria, 'otro'), coalesce(p_cantidad, 1), nullif(trim(p_ubicacion), ''), p_responsable,
+            coalesce(p_fecha, mv.fecha), p_valor, coalesce(p_origen, 'compra'), p_movimiento, coalesce(p_estado, 'bueno'), nullif(trim(p_notas), ''), me)
+    returning id into r;
+  else
+    perform _exigir(exists (select 1 from bienes where id = p_id), 'Bien no encontrado.');
+    perform _exigir(not exists (select 1 from bienes where id = p_id and baja_fecha is not null), 'Este bien está dado de baja y ya no se edita.');
+    update bienes set nombre = trim(p_nombre), categoria = coalesce(p_categoria, 'otro'), cantidad = coalesce(p_cantidad, 1), ubicacion = nullif(trim(p_ubicacion), ''),
+           responsable_id = p_responsable, fecha_adquisicion = coalesce(p_fecha, mv.fecha), valor = p_valor, origen = coalesce(p_origen, 'compra'),
+           movimiento_id = p_movimiento, estado = coalesce(p_estado, 'bueno'), notas = nullif(trim(p_notas), ''), updated_at = now()
+     where id = p_id returning id into r;
+  end if;
+  return r;
+end $$;
+
+-- Dar de baja: el bien se vendió, se perdió, se regaló o ya no sirve. No se deshace; si fue un error se registra de nuevo.
+create or replace function public.dar_baja_bien(p_id uuid, p_fecha date, p_motivo text) returns void
+language plpgsql security definer set search_path = public as $$
+declare me uuid; b bienes;
+begin
+  me := _actor(array['tesorero']);
+  select * into b from bienes where id = p_id for update;
+  perform _exigir(found, 'Bien no encontrado.');
+  perform _exigir(b.baja_fecha is null, 'Este bien ya está dado de baja.');
+  perform _exigir(length(trim(coalesce(p_motivo, ''))) >= 5, 'Explica por qué se da de baja (al menos 5 letras): se vendió, se perdió, ya no sirve…');
+  perform _exigir(p_fecha is not null and p_fecha <= _hoy(), 'Indica la fecha de la baja; no puede ser futura.');
+  perform _exigir(b.fecha_adquisicion is null or p_fecha >= b.fecha_adquisicion, 'La baja no puede ser anterior a la llegada del bien.');
+  update bienes set baja_fecha = p_fecha, baja_motivo = trim(p_motivo), baja_por = me, updated_at = now() where id = p_id;
+end $$;
 
 -- ---------- movimientos ----------
 create or replace function public.registrar_movimiento(p_tipo text, p_fondo int, p_monto bigint, p_fecha date, p_custodia int, p_glosa text,
@@ -2303,7 +2389,7 @@ begin
   end loop;
   foreach t in array array['config','fondos','personas','custodias','categorias','acuerdos','compromisos','obligaciones','cuotas_obligacion',
                            'anulaciones','conteos','recibos','movimientos','arqueos','cierres','observaciones','observacion_respuestas',
-                           'cartola_lineas','adjuntos','metas','consentimientos'] loop
+                           'cartola_lineas','adjuntos','metas','consentimientos','bienes'] loop
     for x in execute format('select coalesce(to_jsonb(z) ->> ''id'', to_jsonb(z) ->> ''serie'') as k, to_jsonb(z) as j from public.%I z', t) loop
       st := null; enc := false;
       for e in select accion, datos from bitacora where bitacora.tabla = t and bitacora.registro = x.k order by id loop
@@ -2379,6 +2465,16 @@ begin
         'acuerdo', (select concat_ws(' · ', a.numero, to_char(a.fecha, 'DD-MM-YYYY')) from acuerdos a where a.id = o.acuerdo_id),
         'pagado_en_el_anio', (select coalesce(sum(m.monto), 0) from movimientos m where m.obligacion_id = o.id and m.estado in ('vigente','por_aprobar') and m.fecha >= d1 and m.fecha < d2)) order by o.created_at), '[]')
         from obligaciones o where o.activa),
+    -- Art. 26 e): el inventario al cierre del año, con las altas y las bajas del año
+    'inventario', (with b as (select x.*, coalesce(x.fecha_adquisicion, (x.created_at at time zone 'America/Santiago')::date) as llegada from bienes x)
+      select jsonb_build_object(
+        'bienes', count(*) filter (where llegada < d2 and (baja_fecha is null or baja_fecha >= d2)),
+        'valor', coalesce(sum(valor) filter (where llegada < d2 and (baja_fecha is null or baja_fecha >= d2)), 0),
+        'sin_valor', count(*) filter (where valor is null and llegada < d2 and (baja_fecha is null or baja_fecha >= d2)),
+        'altas', count(*) filter (where llegada >= d1 and llegada < d2),
+        'bajas', coalesce(jsonb_agg(jsonb_build_object('folio', folio, 'nombre', nombre, 'fecha', baja_fecha, 'motivo', baja_motivo, 'valor', valor) order by baja_fecha, folio)
+                   filter (where baja_fecha >= d1 and baja_fecha < d2), '[]'))
+      from b),
     'control', jsonb_build_object(
         'meses_cerrados', (select count(*) from cierres where periodo like p_anio || '-%' and estado = 'cerrado'),
         'movimientos', (select count(*) from movimientos m where m.fecha >= d1 and m.fecha < d2 and m.estado in ('vigente','por_aprobar')),

@@ -71,3 +71,22 @@ test('las fotos se achican a 2.000 px por el lado mayor, sin agrandar las chicas
   assert.deepEqual(medidaFinal(1200, 900), [1200, 900]);
   assert.equal(nombreComprimido('IMG_2041.HEIC.jpg', 'image/webp'), 'IMG_2041.HEIC.webp'); assert.equal(nombreComprimido('boleta.png', 'image/jpeg'), 'boleta.jpg');
 });
+test('templo: segunda serie de talonarios, gastos de la compra y declaraciones; radio: informes de aportes', () => {
+  const f = (...ks) => new Map(ks.map((k, i) => [k, { id: 'm' + i, fecha: '2026-03-19' }]));
+  const folios = f('TPL-R2-0346', 'TPL-R2-0347', 'TPL-R2-0354', 'TPL-R1-0346', 'TPL-E-16', 'TPL-E-07-1', 'TPL-E-07-2', 'TPL-E-01', 'TPL-I-ENSERES', 'TPL-I-PRESTAMO', 'RAD-2024-09-A', 'RAD-2024-09-P');
+  const ix = { 'Recibos_templo_91_serie2_folios_346-347_nov-2026.jpg': { serie: 2, folios: [346, 347] } };
+  const una = (ruta, indice = {}) => unirComprobantes([{ ruta }], folios, indice)[0];
+  assert.deepEqual(una('T/FOTOS/Recibos_templo_91_serie2_folios_346-347_nov-2026.jpg', ix).folios, ['TPL-R2-0346', 'TPL-R2-0347'], 'la segunda serie no se confunde con la primera');
+  const sinIx = una('T/FOTOS/Recibos_templo_93_serie2_folio_354_nov-2026.jpg');
+  assert.deepEqual(sinIx.folios, ['TPL-R2-0354'], 'sin índice, la serie y el folio salen del nombre'); assert.match(sinIx.aviso, /serie 2/);
+  assert.deepEqual(una('T/COMPRA IGLESIA/GASTOS CASA - IGLESIA/16) PIE POR COMPRA IGLESIA.pdf').folios, ['TPL-E-16']);
+  assert.deepEqual(una('T/COMPRA IGLESIA/GASTOS CASA - IGLESIA/1)CERTIFICADOS_MUNICIPALES.pdf').folios, ['TPL-E-01']);
+  assert.deepEqual(una('T/COMPRA IGLESIA/GASTOS CASA - IGLESIA/7) Reembolso abonos abogado.pdf').folios, ['TPL-E-07-1', 'TPL-E-07-2'], 'un número con dos movimientos va a los dos');
+  assert.match(una('T/COMPRA IGLESIA/GASTOS CASA - IGLESIA/40) Otra cosa.pdf').motivo, /TPL-E-40/);
+  assert.deepEqual(una('T/COMPRA IGLESIA/GASTOS CASA - IGLESIA/VENTA_ENSERES_CASA_IGLESIA.pdf').folios, ['TPL-I-ENSERES']);
+  assert.deepEqual(una('T/COMPRA IGLESIA/GASTOS CASA - IGLESIA/Declaracion_Prestamo_Recepcion_Dinero_IAR.pdf').folios, ['TPL-I-PRESTAMO']);
+  assert.match(una('T/COMPRA IGLESIA/GASTOS CASA - IGLESIA/Declaracion_Prestamo_Recepcion_Dinero_IAR.docx').motivo, /guárdalo como PDF/);
+  assert.deepEqual(una('T/RADIO/aportes/9.APORTES SEPTIEMBRE 2024.pdf').folios, ['RAD-2024-09-A']);
+  assert.deepEqual(una('T/RADIO/pagos/9-SEPTIEMBRE 2024.png').folios, ['RAD-2024-09-P']);
+  assert.match(una('T/COMPRA IGLESIA/TASACION IGLESIA.pdf').motivo, /carpeta de mes/, 'lo demás de la compra del templo no se adivina');
+});

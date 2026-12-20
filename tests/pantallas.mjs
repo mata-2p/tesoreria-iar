@@ -33,13 +33,16 @@ function fixture(roles, conMetas = false) {
     visible: 'miembros', activa: true, notas: null, obligacion_id: 'ob-1', fondo_id: null, monto_meta: null };
   const metaP = (({ total, avance, en_tramite, falta, pagos, pagado_en_dinero, visible, activa, notas, obligacion_id, fondo_id, monto_meta, ...x }) => ({ ...x, proxima: { numero: 2, vencimiento: '2027-01-05' } }))(metaT);
   if (ve) Object.assign(tables, { obligaciones: [{ id: 'ob-1', tipo: 'hipoteca', nombre: 'Hipoteca del templo', acreedor: 'Banco', fondo_id: 1, monto: 1000000, inicio: '2026-10-01', dia_pago: 5, activa: true },
-    { id: 'ob-2', tipo: 'prestamo', nombre: 'Préstamo interno', acreedor: 'Hermano Ejemplo', fondo_id: 1, monto: 300000, inicio: '2026-12-01', dia_pago: null, activa: true }] });
+    { id: 'ob-2', tipo: 'prestamo', nombre: 'Préstamo interno', acreedor: 'Hermano Ejemplo', fondo_id: 1, monto: 300000, inicio: '2026-12-01', dia_pago: null, activa: true }],
+    bienes: [{ id: 'bi-1', folio: 1, nombre: 'Mesa de sonido', categoria: 'sonido', cantidad: 1, ubicacion: 'Templo', responsable_id: 'p-otro', fecha_adquisicion: '2026-11-02', valor: 450000, origen: 'compra', movimiento_id: null, estado: 'bueno', notas: null, baja_fecha: null, baja_motivo: null, baja_por: null },
+             { id: 'bi-2', folio: 2, nombre: 'Sillas plásticas', categoria: 'mobiliario', cantidad: 40, ubicacion: 'Salón', responsable_id: null, fecha_adquisicion: '2026-10-01', valor: null, origen: 'donacion', movimiento_id: null, estado: 'malo', notas: null, baja_fecha: '2026-12-10', baja_motivo: 'Se rompieron con el uso', baja_por: 'p-yo' }] });
   const tes = roles.some(r => ['admin', 'tesorero', 'receptor', 'secretario', 'aprobador', 'revisor'].includes(r));   // quien no es de tesorería recibe solo lo publicado
   const rpcs = { avance_metas: conMetas ? { al: new Date().toISOString(), metas: tes ? [metaT] : [metaP] } : null, metas_publicas: { iglesia: 'IAR', al: new Date().toISOString(), metas: [metaP] }, conteos_por_confirmar: [{ id: 'c-otro', folio: 3, fecha: hoy, reunion: 'Culto jueves', hubo_ofrenda: true, destino: 'general', contador1_id: 'p-otro', contador1_at: hoy, fondo_id: 1 }],
     arqueos_por_confirmar: [{ id: 'a1', folio: 1, fecha: hoy, custodia_id: 1, contado: 9000, persona1_id: 'p-otro', estado: 'por_confirmar' }], equipo: [{ id: 'p-otro', nombre: 'Beto Otro' }],
-    version_esquema: 20261218,
+    version_esquema: 20261219,
     balance_anual: { anio: 2026, iglesia: 'IAR', desde: '2026-01-01', hasta: hoy, generado_at: hoy, fondos: [{ fondo: 'General', inicial: 1000, entradas: 5000, salidas: 2000, final: 4000, conceptos: [{ concepto: 'Ofrenda del culto', total: 5000, registros: 3 }], meses: [] }],
-      custodias: [{ custodia: 'Caja', tipo: 'caja', final: 4000 }], obligaciones: [], control: { meses_cerrados: 0, movimientos: 3, sin_comprobante: 1, por_aprobar: 0, anulados: 0, observaciones_abiertas: 0 } },
+      custodias: [{ custodia: 'Caja', tipo: 'caja', final: 4000 }], obligaciones: [],
+      inventario: { bienes: 1, valor: 450000, sin_valor: 0, altas: 2, bajas: [{ folio: 2, nombre: 'Sillas plásticas', fecha: '2026-12-10', motivo: 'Se rompieron con el uso', valor: null }] }, control: { meses_cerrados: 0, movimientos: 3, sin_comprobante: 1, por_aprobar: 0, anulados: 0, observaciones_abiertas: 0 } },
     estado_cuenta: { persona: 'Ana Prueba', compromisos: [{ fondo: 'Templo', cuota: 10000, periodicidad: 'mensual', inicio: '2026-01-01', esperado: 120000, pagado: 50000 }], recibos: [] }, mis_entregas: [],
     revisar_historia: { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1, errores: [{ fila: 3, mensaje: 'Fila 3: monto vacío' }], fondos: [{ fondo: 'General', filas: 2, ingresos: 3000, egresos: 1000, neto: 2000, desde: '2026-09-01', hasta: '2026-09-30' }] } };
   return { tables, rpcs };
@@ -225,6 +228,7 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
   w.location.hash = 'balance'; t.draw(); await new Promise(r => setTimeout(r, 60));
   const tb = d.querySelector('#view').textContent;
   check(tb.includes('Balance anual') && tb.includes('Saldo final') && tb.includes('Ofrenda del culto') && tb.includes('1 movimiento(s) sin comprobante'), 'el balance anual muestra saldos, conceptos y control del año');
+  check(tb.includes('Bienes en uso al cierre') && tb.includes('Se rompieron con el uso') && tb.includes('B-00002'), 'I1 el balance anual trae el inventario y las bajas del año con su motivo');
   check(d.querySelector('#toast').getAttribute('role') === 'status', 'D13 el aviso parte como estado');
   t.toast('Algo falló', true); check(d.querySelector('#toast').getAttribute('role') === 'alert' && d.querySelector('#toast .tx'), 'D13 un error se anuncia como alerta y se cierra a mano');
   // S15: lo guardado sin señal por otra persona en este teléfono no se cuenta ni se envía con esta sesión
@@ -338,6 +342,30 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
   fp.elements.persona.value = 'p-yo'; fp.elements.acuerdo.value = 'ac-1'; llamadas.length = 0; fp.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await espera(80);
   check(llamadas.some(x => x.fn === 'designar_presidente' && x.args.p_persona === 'p-yo' && x.args.p_acuerdo === 'ac-1'), 'E7 guardar llama a la base con la persona y el acuerdo');
   Object.assign(t.S.personas.find(p => p.id === 'p-yo'), { directorio: false }); t.S.acuerdos = []; t.S.custodias.pop(); t.S.movs.pop(); t.draw();
+  // Estatuto, art. 26 e): inventario de bienes
+  w.location.hash = 'inventario'; t.draw(); let iv = d.querySelector('#view');
+  check(vistas.includes('inventario') && iv.textContent.includes('Mesa de sonido') && !iv.textContent.includes('Sillas plásticas') && iv.textContent.includes('Dados de baja'),
+    'I2 Inventario muestra los bienes en uso; los dados de baja se cuentan aparte');
+  const fu = iv.querySelector('select[data-lf="bienes:uso"]'); fu.value = 'baja'; fu.dispatchEvent(new w.Event('change', { bubbles: true })); iv = d.querySelector('#view');
+  check(iv.textContent.includes('Sillas plásticas') && iv.textContent.includes('De baja') && !iv.textContent.includes('Mesa de sonido'), 'I2 el filtro muestra los bienes dados de baja');
+  fu.value = 'uso'; fu.dispatchEvent(new w.Event('change', { bubbles: true }));
+  t.openM({ k: 'bien', id: 'bi-1' });
+  check(d.querySelector('#md').textContent.includes('B-00001') && d.querySelector('#md [data-id="bien-editar:bi-1"]') && d.querySelector('#md [data-id="bien-baja:bi-1"]'), 'I3 el tesorero abre un bien y puede editarlo o darlo de baja');
+  t.openM({ k: 'bien', id: 'bi-2' });
+  check(d.querySelector('#md').textContent.includes('Se rompieron con el uso') && !d.querySelector('#md [data-id^="bien-editar"]'), 'I3 un bien dado de baja muestra el motivo y ya no se edita');
+  t.openM({ k: 'bien-nuevo' }); let fb = d.querySelector('#md form[data-f=bien]');
+  fb.elements.nombre.value = 'Proyector Epson'; fb.elements.categoria.value = 'computacion'; fb.elements.cantidad.value = '2'; fb.elements.ubicacion.value = 'Templo'; fb.elements.valor.value = '380.000';
+  llamadas.length = 0; fb.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await espera(80);
+  const gb = llamadas.find(x => x.fn === 'guardar_bien');
+  check(gb && gb.args.p_id === null && gb.args.p_nombre === 'Proyector Epson' && gb.args.p_cantidad === 2 && gb.args.p_valor === 380000 && gb.args.p_movimiento === null && gb.args.p_origen === 'compra',
+    'I4 agregar un bien llama a la base con lo escrito, el valor como número y sin pago enlazado');
+  t.closeM(); t.openM({ k: 'bien-nuevo' }); fb = d.querySelector('#md form[data-f=bien]');
+  fb.elements.nombre.value = 'Atril'; llamadas.length = 0; fb.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await espera(80);
+  check(llamadas.find(x => x.fn === 'guardar_bien')?.args.p_valor === null, 'I4 un valor vacío se guarda como «sin anotar», no como cero');
+  t.closeM(); t.openM({ k: 'bien-baja', id: 'bi-1' }); const fbj = d.querySelector('#md form[data-f="bien-baja"]');
+  fbj.elements.motivo.value = 'Se vendió a otra iglesia'; llamadas.length = 0; fbj.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await espera(80);
+  check(llamadas.some(x => x.fn === 'dar_baja_bien' && x.args.p_id === 'bi-1' && x.args.p_motivo === 'Se vendió a otra iglesia' && x.args.p_fecha === hoy), 'I5 dar de baja llama a la base con la fecha y el motivo');
+  t.closeM(); w.location.hash = 'inicio'; t.draw();
   // metas: tarjeta, porcentaje o monto, y lo que espera aprobación aparte
   w.location.hash = 'metas'; t.draw(); let m = d.querySelector('#view');
   const pr = m.querySelector('article.meta progress');
@@ -403,7 +431,7 @@ function fx_rev() { return { filas: 3, nuevas: 2, repetidas: 1, total_errores: 1
   const chips = [...v().querySelectorAll('.chipr')];
   check(txt(v().querySelector('h1')) === 'Guía' && chips.length === 8 && chips.filter(c => c.getAttribute('aria-pressed') === 'true').map(txt).join() === 'Tesorero', 'G7 la guía parte por el rol propio y ofrece los ocho roles');
   const procs = [...v().querySelectorAll('details.proc')];
-  check(procs.length === 14 && procs[0].open && procs.filter(p => p.open).length === 1 && txt(procs[0].querySelector('summary')) === 'Recibir una ofrenda ya contada' && procs[0].querySelector('[data-a="hacer"][data-id="recibir-conteo"]'),
+  check(procs.length === 15 && procs[0].open && procs.filter(p => p.open).length === 1 && txt(procs[0].querySelector('summary')) === 'Recibir una ofrenda ya contada' && procs[0].querySelector('[data-a="hacer"][data-id="recibir-conteo"]'),
     'G8 las tareas del rol van en orden, con la primera abierta y su botón para hacerla');
   check(v().querySelectorAll('dl.glos dt').length >= 25 && txt(v().querySelector('dl.glos dt')) === 'Acuerdo', 'G9 el glosario va completo y en orden alfabético');
   v().querySelector('.chipr[data-id="contador"]').click();
