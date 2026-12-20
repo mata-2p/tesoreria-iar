@@ -13,7 +13,7 @@ ROLES = {'tesorero': '11111111-1111-1111-1111-111111111111', 'aprobador': '22222
          'contador': '55555555-5555-5555-5555-555555555555', 'receptor': '66666666-6666-6666-6666-666666666666', 'secretario': '99999999-9999-9999-9999-999999999999',
          'aportante': '88888888-8888-8888-8888-888888888888'}
 if any('=' in a for a in sys.argv[2:]): ROLES = dict(a.split('=', 1) for a in sys.argv[2:] if '=' in a)
-TABLAS = ['personas', 'consentimientos', 'fondos', 'custodias', 'categorias', 'acuerdos', 'v_movimientos', 'conteos', 'recibos', 'compromisos', 'obligaciones', 'v_cuotas', 'anulaciones', 'arqueos',
+TABLAS = ['personas', 'consentimientos', 'fondos', 'custodias', 'categorias', 'acuerdos', 'v_movimientos', 'conteos', 'recibos', 'compromisos', 'obligaciones', 'v_cuotas', 'bienes', 'anulaciones', 'arqueos',
           'cierres', 'observaciones', 'observacion_respuestas', 'adjuntos', 'cartola_lineas']
 NEGADO = ('function _actor(', 'function _exigir(', 'permission denied')   # quien se niega es la propia regla de la base (_actor o _exigir): no es un error de la exportación
 

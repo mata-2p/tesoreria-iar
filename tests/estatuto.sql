@@ -1,6 +1,7 @@
 -- Reglas del estatuto que la base hace cumplir (diciembre 2026). Corre después de las demás pruebas, sobre la misma base.
 -- Art. 22 d) y e): un préstamo o una hipoteca necesitan acuerdo de la asamblea.
 -- Art. 26 b): el tesorero gira de la cuenta de la iglesia junto con el presidente.
+-- Art. 26 e): el tesorero lleva el inventario de los bienes.
 -- Cada línea "ok" es una regla que la base hizo cumplir. "FAIL" indica una regla rota. Todos los nombres son ficticios.
 \set ON_ERROR_STOP 1
 \pset format unaligned
@@ -11,6 +12,7 @@
 \set C '''44444444-4444-4444-4444-444444444444'',''contadora@ejemplo.cl'''
 \set V '''77777777-7777-7777-7777-777777777777'',''revisora@ejemplo.cl'''
 \set S '''99999999-9999-9999-9999-999999999999'',''secretario@ejemplo.cl'''
+\set X '''aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'',''pastor@ejemplo.cl'''
 set role authenticated;
 create temporary view t_mes as select to_char(current_date, 'YYYY-MM') as hoy, to_char(current_date - 31, 'YYYY-MM') as antes,
   to_char(current_date - 40 - interval '1 month', 'YYYY-MM') as mucho_antes;
@@ -121,6 +123,47 @@ select t_ok(guardar_custodia((select id from custodias where nombre = 'Cuenta nu
             'G10 una custodia sin movimientos sí puede corregir su tipo');
 select guardar_custodia(1, 'Caja tesorería', 'caja', null, null, true);
 select t_ok(true, 'G10 el resto de la ficha de la custodia se sigue editando');
+
+-- ===== Art. 26 e): inventario de bienes =====
+select t_as(:S);
+select t_fail($q$select guardar_bien(null, 'Mesa de sonido', 'sonido', 1, 'Templo', null, current_date, 450000, 'compra', null, 'bueno')$q$, 'I1 solo el tesorero lleva el inventario');
+select t_as(:T);
+insert into t_ids select 'bi1', guardar_bien(null, 'Mesa de sonido de 16 canales', 'sonido', 1, 'Templo, al fondo', t_id('A'), null, 10000, 'compra', t_id('eg1'), 'bueno');
+select t_ok((select folio = 1 and fecha_adquisicion = (select fecha from movimientos where id = t_id('eg1')) and movimiento_id = t_id('eg1') from bienes where id = t_id('bi1')),
+            'I2 el bien recibe su folio y, si no se indica, la fecha del pago con que se compró');
+select t_fail($q$select guardar_bien(null, 'Parlante', 'sonido', 2, null, null, null, 10000, 'compra', t_id('eg0'), 'bueno')$q$, 'I3 el pago enlazado debe ser un egreso');
+select t_fail($q$select guardar_bien(null, 'Sillas donadas', 'mobiliario', 40, null, null, current_date, null, 'donacion', t_id('eg1'), 'bueno')$q$, 'I3 un bien donado no se enlaza a un pago');
+select t_fail($q$select guardar_bien(null, 'Proyector', 'computacion', 1, null, null, current_date + 3, null, 'compra', null, 'bueno')$q$, 'I4 la fecha de llegada no puede ser futura');
+select t_fail($q$select guardar_bien(null, 'TV', 'computacion', 1, null, null, current_date, null, 'compra', null, 'bueno')$q$, 'I4 el nombre pide al menos 3 letras');
+select t_fail($q$select guardar_bien(null, 'Guitarra', 'otra cosa', 1, null, null, current_date, null, 'compra', null, 'bueno')$q$, 'I4 la categoría debe ser una de la lista');
+insert into t_ids select 'bi2', guardar_bien(null, 'Sillas plásticas', 'mobiliario', 40, 'Salón', null, current_date - 20, null, 'donacion', null, 'regular', 'Donadas por la familia Ejemplo');
+select guardar_bien(t_id('bi1'), 'Mesa de sonido de 16 canales', 'sonido', 1, 'Bodega', t_id('A'), null, 10000, 'compra', t_id('eg1'), 'regular');
+select t_ok((select ubicacion = 'Bodega' and estado = 'regular' from bienes where id = t_id('bi1'))
+            and exists (select 1 from bitacora where tabla = 'bienes' and registro = t_id('bi1')::text and accion = 'UPDATE'),
+            'I5 cambiar dónde está o su estado queda en la bitácora');
+select t_fail($q$select dar_baja_bien(t_id('bi2'), current_date, 'rota')$q$, 'I6 la baja pide un motivo de al menos 5 letras');
+select t_fail($q$select dar_baja_bien(t_id('bi2'), current_date + 1, 'Se rompieron con el uso')$q$, 'I6 la baja no puede ser futura');
+select t_fail($q$select dar_baja_bien(t_id('bi2'), current_date - 30, 'Se rompieron con el uso')$q$, 'I6 la baja no es anterior a la llegada del bien');
+select dar_baja_bien(t_id('bi2'), current_date, 'Se rompieron con el uso');
+select t_ok((select baja_fecha = current_date and baja_por = t_id('T') from bienes where id = t_id('bi2')), 'I7 la baja guarda la fecha, el motivo y quién la dio');
+select t_fail($q$select dar_baja_bien(t_id('bi2'), current_date, 'Otra vez de baja')$q$, 'I8 un bien no se da de baja dos veces');
+select t_fail($q$select guardar_bien(t_id('bi2'), 'Sillas plásticas', 'mobiliario', 40, 'Salón', null, current_date - 20, null, 'donacion', null, 'bueno')$q$,
+              'I8 un bien dado de baja ya no se edita');
+select t_ok((select (x -> 'inventario' ->> 'bienes')::int >= 1 and (x -> 'inventario' ->> 'valor')::bigint >= 10000
+                and exists (select 1 from jsonb_array_elements(x -> 'inventario' -> 'bajas') b where b ->> 'nombre' = 'Sillas plásticas' and b ->> 'motivo' = 'Se rompieron con el uso')
+               from (select balance_anual(extract(year from current_date)::int) x) q),
+            'I9 el balance anual trae el inventario al cierre y las bajas del año con su motivo');
+select t_fail($q$update bienes set valor = 0 where id = t_id('bi1')$q$, 'I10 la app no escribe la tabla de bienes');
+select t_as(:V);
+select t_ok((select count(*) >= 2 from bienes), 'I11 la comisión revisora ve el inventario');
+select t_as(:C);
+select t_ok((select count(*) = 0 from bienes), 'I11 quien solo cuenta ofrendas no ve el inventario');
+select t_as(:X);
+select t_ok((select count(*) = 0 from bienes), 'I11 un miembro sin rol de tesorería no ve el inventario');
+reset role;
+select t_fail($q$delete from bienes where id = t_id('bi2')$q$, 'I12 un bien no se borra, ni siquiera desde la base');
+set role authenticated;
+select t_as(:T);
 
 -- deja el tope como estaba y revisa la bitácora
 select guardar_config(iglesia, rut, fecha_inicio, plazo_registro_dias, 0, exigir_2fa, dias_gracia_cierre, url_publica) from config;

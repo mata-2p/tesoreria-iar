@@ -14,7 +14,7 @@ const COLUMNA = { nombre: 'personas.nombre', persona: 'personas.nombre', fondo: 
   motivo: 'anulaciones.motivo', nota: 'anulaciones.nota', texto: 'observaciones.texto', materia: 'acuerdos.materia', emisor: 'adjuntos.emisor', justificacion: 'movimientos.justificacion' };
 const SON_NOMBRES = new Set(['nombre', 'persona', 'fondo', 'custodia', 'categoria', 'concepto', 'obligacion', 'acreedor', 'iglesia', 'reunion', 'emisor', 'cargo']);
 const NO_TOCAR = new Set(['email', 'telefono', 'path', 'url_publica', 'nombres', 'apellido_paterno', 'apellido_materno']);
-const MONTO = /^(monto|monto_meta|efectivo|transferencias|cuota|pagado|pagado_en_dinero|capital|interes|contado|saldo|saldo_calculado|diferencia|total|final|inicial|entradas|salidas|avance|falta|en_tramite)$/;
+const MONTO = /^(monto|monto_meta|efectivo|transferencias|cuota|pagado|pagado_en_dinero|capital|interes|contado|saldo|saldo_calculado|diferencia|total|final|inicial|entradas|salidas|avance|falta|en_tramite|valor)$/;
 const alargar = (v, n, relleno) => (v + ' ' + relleno.repeat(Math.ceil(n / relleno.length) + 1)).slice(0, n).trimEnd();
 
 function recorrer(v, tabla) {
@@ -31,7 +31,7 @@ function recorrer(v, tabla) {
 }
 
 // Cuántas filas deja cada lista que crece con el uso. Son muchas más de las que caben en una página: si una lista no está paginada, su pantalla se dispara.
-const CRECEN = { conteos: 300, recibos: 300, personas: 300, arqueos: 120, acuerdos: 120, observaciones: 120, anulaciones: 120, cartola_lineas: 300, v_cuotas: 240, cierres: 60, compromisos: 120, bitacora: 600, obligaciones: 30 };
+const CRECEN = { conteos: 300, recibos: 300, personas: 300, arqueos: 120, acuerdos: 120, observaciones: 120, anulaciones: 120, cartola_lineas: 300, v_cuotas: 240, cierres: 60, compromisos: 120, bitacora: 600, obligaciones: 30, bienes: 300 };
 const otroId = (id, i) => typeof id === 'number' ? id + i * 100000 : `${String(i).padStart(8, '0')}${String(id).slice(8)}`;
 const mesAtras = (p, n) => { const d = new Date(Date.UTC(+p.slice(0, 4), +p.slice(5, 7) - 1 - n, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
 // Lo que cada copia debe cambiar además del identificador, para seguir siendo un dato posible.
