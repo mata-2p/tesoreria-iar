@@ -37,6 +37,26 @@ select t_ok((select count(distinct persona_id) >= 2 from consentimientos), 'K12 
 select t_as(:Z);
 select t_fail($q$select responder_consentimiento('2026-12', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', true)$q$, 'K13 un usuario que no está en Personas no responde por nadie');
 
+-- la ficha puede quedar con el consentimiento pendiente: la persona lo acepta al entrar, o tesorería lo marca cuando la autoriza
+select t_as(:T);
+insert into t_ids select 'K', guardar_persona(null,'Pendiente Ejemplo','persona','pendiente@ejemplo.cl');
+select t_ok((select not consentimiento and consentimiento_fecha is null and consentimiento_medio is null from personas where id = t_id('K')),
+            'K18 se agrega una persona sin consentimiento: queda pendiente, sin fecha ni medio');
+select t_fail(format($q$select registrar_recibo(%L, 'aporte', 1000, 'efectivo', 1)$q$, t_id('K')), 'K19 a quien tiene el consentimiento pendiente no se le emite recibo');
+select guardar_persona(t_id('K'),'Pendiente Ejemplo','persona','pendiente@ejemplo.cl',null,null,null,false,false,null,true,'2026-12-01','Formulario firmado');
+select t_ok((select consentimiento and consentimiento_fecha = '2026-12-01' and consentimiento_medio = 'Formulario firmado' from personas where id = t_id('K')),
+            'K20 tesorería lo marca después en la ficha, con su fecha y su medio');
+select guardar_persona(t_id('K'),'Pendiente Ejemplo','persona','pendiente@ejemplo.cl',null,null,null,false,false,null,false,'2026-12-01','Formulario firmado');
+select t_ok((select not consentimiento and consentimiento_fecha is null and consentimiento_medio is null from personas where id = t_id('K')),
+            'K21 un consentimiento marcado por tesorería se puede desmarcar si fue un error, sin dejar fecha ni medio sueltos');
+select guardar_persona(id, nombre, tipo, email, telefono, rut, cargo, directorio, familiar_directorio, familia_id, false, null, null, activo)
+  from personas where email = 'aportante@ejemplo.cl';
+select t_ok((select consentimiento and consentimiento_medio like 'Aceptado por la persona en la app%' from personas where email = 'aportante@ejemplo.cl'),
+            'K22 si la persona lo aceptó en la app, editar su ficha no se lo quita: solo ella lo retira');
+reset role;
+select t_fail($q$update public.personas set consentimiento_fecha = null where email = 'aportante@ejemplo.cl'$q$, 'K23 la base no acepta un consentimiento sin su fecha');
+set role authenticated;
+
 -- ni siquiera el dueño de la base modifica o borra una respuesta, y queda en la bitácora
 reset role;
 select t_fail($q$update public.consentimientos set version = 'x'$q$, 'K14 tampoco el administrador de la base modifica una respuesta');

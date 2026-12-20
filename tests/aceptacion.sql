@@ -37,7 +37,7 @@ select t_ok((select roles = '{admin,revisor}' from personas where email = 'revis
 select t_fail($q$select inicializar('Otro')$q$, 'segunda inicialización');
 select guardar_config('Iglesia Ejemplo', null, '2026-10-01', 7, 0, false, 10, 'https://tesoreria.ejemplo.cl');
 select t_fail($q$insert into movimientos(folio,fondo_id,tipo,monto,fecha,medio,glosa,estado,created_by) values (999,1,'ingreso',1,current_date,'efectivo','xxx','vigente',mi_persona())$q$, 'la app no escribe tablas directamente');
-select t_fail($q$select guardar_persona(null,'Sin consentimiento','persona','x@ejemplo.cl')$q$, 'persona sin consentimiento');
+-- Una persona sin consentimiento ya no se rechaza: queda pendiente (diciembre 2026). Sus reglas están en tests/consentimiento.sql (K18 a K23).
 insert into t_ids select 'V', mi_persona();
 insert into t_ids select 'T', guardar_persona(null,'Tesorero Ejemplo','persona','tesorero@ejemplo.cl',null,null,'Tesorero',true,false,null,true);
 insert into t_ids select 'A', guardar_persona(null,'Presidente Ejemplo','persona','presidente@ejemplo.cl',null,null,'Presidente',true,false,null,true);

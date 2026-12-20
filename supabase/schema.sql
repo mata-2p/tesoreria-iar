@@ -147,7 +147,9 @@ create table if not exists public.personas (
   activo boolean not null default true,
   created_by uuid,
   created_at timestamptz not null default now(),
-  check (tipo = 'entidad' or anonimizado or (consentimiento and consentimiento_fecha is not null))
+  -- Una persona puede quedar con el consentimiento pendiente: lo acepta ella misma al entrar por primera vez,
+  -- o tesorería lo marca cuando la persona lo autoriza. Mientras tanto no recibe recibos ni compromisos.
+  constraint ck_personas_consentimiento check (tipo = 'entidad' or anonimizado or not consentimiento or consentimiento_fecha is not null)
 );
 -- Nombre de una persona natural por partes. «nombre» sigue siendo el nombre completo que muestran las listas, los recibos y las vistas:
 -- guardar_persona lo arma como nombres + apellido paterno + apellido materno. Una empresa o entidad solo lleva «nombre».
@@ -155,6 +157,15 @@ create table if not exists public.personas (
 alter table public.personas add column if not exists nombres text;
 alter table public.personas add column if not exists apellido_paterno text;
 alter table public.personas add column if not exists apellido_materno text;
+-- Antes la ficha de una persona exigía el consentimiento (regla sin nombre, personas_check).
+alter table public.personas drop constraint if exists personas_check;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'ck_personas_consentimiento' and conrelid = 'public.personas'::regclass) then
+    alter table public.personas add constraint ck_personas_consentimiento
+      check (tipo = 'entidad' or anonimizado or not consentimiento or consentimiento_fecha is not null);
+  end if;
+end $$;
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'ck_personas_partes' and conrelid = 'public.personas'::regclass) then
@@ -1158,23 +1169,28 @@ begin
   perform _exigir(e is null or validar_email(e), 'El correo no es válido. Debe tener la forma nombre@dominio.cl.');
   perform _exigir(nullif(trim(p_telefono), '') is null or validar_telefono(tel),
                   'El teléfono no es válido. Escríbelo con sus 9 dígitos (por ejemplo 9 1234 5678) o con el código de país.');
-  perform _exigir(tp = 'entidad' or coalesce(p_consentimiento, false),
-    'Registra el consentimiento de la persona antes de cargar sus datos (Ley 19.628).');
+  -- El consentimiento puede quedar pendiente (la persona lo acepta al entrar). Si ya lo aceptó ella misma en la app,
+  -- la ficha lo conserva: solo la persona lo retira, desde Mi cuenta.
+  if antes.id is not null and antes.consentimiento and (select c.decision = 'acepta' from consentimientos c
+       where c.persona_id = p_id order by c.created_at desc, c.id desc limit 1) then
+    p_consentimiento := true; p_consentimiento_fecha := antes.consentimiento_fecha; p_consentimiento_medio := antes.consentimiento_medio;
+  end if;
   perform _exigir(p_familia is null or p_familia is distinct from p_id, 'Una persona no puede ser su propio grupo familiar.');
   if p_id is null then
     insert into personas (nombre, nombres, apellido_paterno, apellido_materno, tipo, email, telefono, rut, cargo, directorio, familiar_directorio, familia_id,
                           consentimiento, consentimiento_fecha, consentimiento_medio, created_by)
     values (nom, ns, ap, am, tp, e, tel, normalizar_rut(p_rut), nullif(trim(p_cargo), ''),
             coalesce(p_directorio, false), coalesce(p_familiar_directorio, false), p_familia,
-            coalesce(p_consentimiento, false), case when p_consentimiento then coalesce(p_consentimiento_fecha, _hoy()) end, p_consentimiento_medio, me)
+            tp = 'persona' and coalesce(p_consentimiento, false), case when tp = 'persona' and p_consentimiento then coalesce(p_consentimiento_fecha, _hoy()) end,
+            case when tp = 'persona' and p_consentimiento then nullif(trim(p_consentimiento_medio), '') end, me)
     returning id into r;
   else
     update personas set nombre = nom, nombres = ns, apellido_paterno = ap, apellido_materno = am, tipo = tp, email = e, telefono = tel,
       rut = normalizar_rut(p_rut), cargo = nullif(trim(p_cargo), ''), directorio = coalesce(p_directorio, false),
       familiar_directorio = coalesce(p_familiar_directorio, false), familia_id = p_familia,
-      consentimiento = coalesce(p_consentimiento, false),
-      consentimiento_fecha = case when p_consentimiento then coalesce(p_consentimiento_fecha, consentimiento_fecha, _hoy()) end,
-      consentimiento_medio = p_consentimiento_medio, activo = coalesce(p_activo, true)
+      consentimiento = tp = 'persona' and coalesce(p_consentimiento, false),
+      consentimiento_fecha = case when tp = 'persona' and p_consentimiento then coalesce(p_consentimiento_fecha, consentimiento_fecha, _hoy()) end,
+      consentimiento_medio = case when tp = 'persona' and p_consentimiento then nullif(trim(p_consentimiento_medio), '') end, activo = coalesce(p_activo, true)
     where id = p_id returning id into r;
   end if;
   return r;
@@ -2474,7 +2490,7 @@ end $$;
 -- La app compara este número con el que necesita (ESQUEMA_MINIMO en web/app.js) y avisa al administrador si la base quedó atrás.
 -- Súbelo cada vez que un cambio de este archivo sea necesario para la app publicada.
 create or replace function public.version_esquema() returns int
-language sql immutable set search_path = public as $$ select 20261219 $$;
+language sql immutable set search_path = public as $$ select 20261220 $$;
 
 -- ---------- permisos de ejecución ----------
 revoke execute on all functions in schema public from public, anon;

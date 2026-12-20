@@ -96,8 +96,7 @@ async function abrir(sesion, extra = '', antes = '', datos = null) {
   ok(await page.inputValue('#pe-tel') === '9 8765 4321' && !(await page.$('#pe-tel-err')), 'el teléfono queda en bloques legibles y sin el 0 de más: ' + await page.inputValue('#pe-tel'));
   const chicos = await page.$$eval('#md input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.ctl-nativo):not([type=file]), #md select:not(.ctl-nativo), #md button, #md summary, #md .ctl-arch-btn', els => els.filter(e => e.getClientRects().length && e.getBoundingClientRect().height < 44).map(e => (e.name || e.textContent.trim().slice(0, 20)) + ':' + Math.round(e.getBoundingClientRect().height)));
   ok(!chicos.length, 'todo lo que se toca en la ficha mide 44 px o más ' + chicos.join(', '));
-  await page.click('#md button.guardar'); await page.waitForTimeout(200);
-  ok((await page.$$eval('#md .err-campo', e => e.map(x => x.textContent))).join('|') === 'Marca esta casilla para continuar.' && await page.evaluate(() => document.activeElement.name) === 'consent', 'sin el consentimiento no se guarda: el aviso queda junto a la casilla y el foco va a ella');
+  ok(await page.$eval('#md input[name=consent]', e => !e.required && !e.checked), 'el consentimiento no es obligatorio al agregar: queda pendiente hasta que la persona lo acepte al entrar');
   await page.check('#md input[name=consent]'); await page.waitForTimeout(80);
   ok(await page.isVisible('#pe-cf'), 'al marcar el consentimiento aparecen su fecha y su medio');
   await page.evaluate(() => { window.__LLAMADAS.length = 0; window.__RPC_ESPERA = 700; }); const rotulo = (await page.textContent('#md button.guardar')).trim();

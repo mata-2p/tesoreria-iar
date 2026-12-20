@@ -45,7 +45,7 @@ psql -X -q -d "$BD" -f tests/consentimiento.sql > "$OUT/consentimiento.txt" 2>&1
 grep -E '^(ok|FAIL|psql)' "$OUT/consentimiento.txt" | cut -c1-160
 if grep -qE '^(FAIL|psql:.*ERROR)' "$OUT/consentimiento.txt"; then echo "Una regla del consentimiento dejó de cumplirse"; exit 1; fi
 k=$(grep -c '^ok' "$OUT/consentimiento.txt"); echo "Reglas del consentimiento verificadas: $k"
-test "$k" -ge 17
+test "$k" -ge 23
 
 echo "== Intentos de ataque: sin sesión, sin estar en Personas, aportante y tesorero fuera de sus funciones"
 psql -X -q -d "$BD" -f tests/ataques.sql > "$OUT/ataques.txt" 2>&1 || true

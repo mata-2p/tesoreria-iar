@@ -1,5 +1,12 @@
 # Cambios
 
+## Diciembre de 2026 · el consentimiento se da al entrar
+
+- Agregar a una persona ya no exige marcar su consentimiento. Si tendrá usuario, lo acepta ella misma en el aviso de datos al entrar por primera vez; si no, tesorería lo marca en su ficha cuando la persona lo autoriza. Mientras esté pendiente, no se le emiten recibos ni se le agregan compromisos, y su ficha dice «Pendiente».
+- Si la persona lo aceptó en la app, nadie se lo quita editando su ficha: solo ella lo retira, desde Mi cuenta.
+- La regla de la base pasa a llamarse `ck_personas_consentimiento`: un consentimiento marcado necesita su fecha.
+- Pruebas K18 a K23 en `tests/consentimiento.sql`; la prueba antigua «persona sin consentimiento» se reemplazó por ellas.
+- Requiere actualizar la base (`version_esquema` 20261220).
 ## Diciembre de 2026 · comprobantes de la carga: templo y radio
 
 - «Subir comprobantes de la carga» ahora reconoce también: las fotos de la **segunda serie** de talonarios del templo («Recibos_templo_91_serie2_folios_346-349…»), que antes no calzaban; los **gastos de la compra del templo** de la carpeta «GASTOS CASA - IGLESIA», por su número en la planilla del templo (un número con dos movimientos va a los dos); la **venta de enseres** y la **declaración del préstamo interno**; y los **informes de aportes** de los programas radiales («3.APORTES MARZO 2024»).

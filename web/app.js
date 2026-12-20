@@ -19,7 +19,7 @@ const PORTAL_URL = /^https:\/\//.test(CFG.PORTAL_URL || '') ? CFG.PORTAL_URL : '
 const IGLESIA = String(CFG.IGLESIA || '').slice(0, 120);
 // Dirección principal (opcional, la fija quien publica): los enlaces que se comparten la usan, y quien abra la app en otra dirección pasa a ella.
 const PRINCIPAL = direccionPrincipal(CFG.DIRECCION_PRINCIPAL);
-const ESQUEMA_MINIMO = 20261219;   // versión de supabase/schema.sql que esta app necesita (función version_esquema)
+const ESQUEMA_MINIMO = 20261220;   // versión de supabase/schema.sql que esta app necesita (función version_esquema)
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
@@ -239,6 +239,7 @@ function unirCiegos(conteos, ciegos) {
 const cargarConsents = () => sb.from('consentimientos').select('persona_id,version,decision,created_at').order('created_at').then(r => (r.error ? null : r.data || []), () => null);
 const ultimaRespuesta = id => (S.consents || []).filter(c => c.persona_id === id).at(-1) || null;
 // Pide el aviso a quien no lo aceptó en su versión vigente. Sin la tabla (base anterior) o sin conexión no bloquea a nadie.
+const enApp = p => !!p?.consentimiento && ultimaRespuesta(p.id)?.decision === 'acepta';   // lo aceptó la persona misma: solo ella lo retira
 const debeConsentir = p => !!p && p.tipo === 'persona' && Array.isArray(S.consents) && !S.offline && (u => !u || u.decision !== 'acepta' || u.version !== AVISO_DATOS.version)(ultimaRespuesta(p.id));
 let huellaAviso = null;
 const huellaDelAviso = async () => huellaAviso ??= await sha256(new Blob([JSON.stringify(AVISO_DATOS)]));
@@ -1099,7 +1100,7 @@ V.personas = () => {
   const ord = S.f.pord || 'nombre';
   const l = ord === 'apellido' ? [...S.personas].sort((a, b) => sinTildes(nombreOrden(a)).localeCompare(sinTildes(nombreOrden(b)), 'es')) : S.personas;
   return `<div class="row sp"><h2 style="margin:0">Personas</h2>${has('admin', 'tesorero', 'receptor', 'secretario') ? '<button data-a="m" data-id="persona-nueva">Agregar persona</button>' : ''}</div>
-  ${intro('Hermanos, aportantes, beneficiarios y proveedores, con los datos justos para registrar sus aportes y pagos.', ['Cada persona se registra con su consentimiento (Ley 19.628).', 'Quien integra el directorio, o es familiar directo de alguien que lo integra, lleva una marca: sus pagos piden el acuerdo que los respalda y los aprueba otra persona.', 'Una ficha no se borra. Si la persona lo pide, se retiran sus datos y quedan solo los montos.'])}
+  ${intro('Hermanos, aportantes, beneficiarios y proveedores, con los datos justos para registrar sus aportes y pagos.', ['Cada persona da su consentimiento (Ley 19.628): lo acepta al entrar con su usuario, o tesorería lo marca cuando la persona lo autoriza. Sin él no se le emiten recibos.', 'Quien integra el directorio, o es familiar directo de alguien que lo integra, lleva una marca: sus pagos piden el acuerdo que los respalda y los aprueba otra persona.', 'Una ficha no se borra. Si la persona lo pide, se retiran sus datos y quedan solo los montos.'])}
   ${lista('personas', l, { que: 'personas', buscar: 'Nombre, correo o teléfono', sinCoincidencias: 'Nadie coincide con esa búsqueda.',
     coincide: (p, q) => { const qn = q.replace(/\D/g, ''); return coincide([p.nombre, p.email, p.cargo].join(' '), q) || (qn.length >= 4 && String(p.telefono || '').replace(/\D/g, '').includes(qn)); },
     extra: `<div><label for="pord">Ordenar por</label><select id="pord" data-flt="pord">${opts({ nombre: 'Nombre', apellido: 'Apellido' }, ord)}</select></div>`,
@@ -1522,7 +1523,7 @@ MODALS['persona'] = (id, m) => {
   return `<h2>${esc(p.nombre)}</h2><div class="row">${p.directorio ? tag('Integra el directorio', 't-pe') : ''}${p.familiar_directorio ? tag('Familiar de directorio', 't-pe') : ''}${p.anonimizado ? tag('Datos retirados', 't-gr') : ''}</div>
   <dl class="dl"><dt>Tipo</dt><dd>${p.tipo === 'entidad' ? 'Empresa o entidad' : 'Persona'}</dd>${p.nombres ? `<dt>Nombres</dt><dd>${esc(p.nombres)}</dd><dt>Apellidos</dt><dd>${esc([p.apellido_paterno, p.apellido_materno].filter(Boolean).join(' '))}</dd>` : ''}<dt>Correo</dt><dd>${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '<span class="mut">Sin correo</span>'}</dd><dt>Teléfono</dt><dd>${p.telefono ? `<a class="d" href="tel:${esc(p.telefono)}">${esc(telefonoMostrar(p.telefono))}</a>` : '<span class="mut">Sin teléfono</span>'}</dd>${p.rut ? `<dt>RUT</dt><dd>${esc(rutMostrar(p.rut))}</dd>` : ''}${p.cargo ? `<dt>${p.tipo === 'entidad' ? 'Rubro' : 'Cargo'}</dt><dd>${esc(p.cargo)}</dd>` : ''}
   ${p.familia_id ? `<dt>Misma familia que</dt><dd>${esc(pname(p.familia_id))}</dd>` : ''}${S.personas.filter(x => x.familia_id === p.id).length ? `<dt>Familiares</dt><dd>${S.personas.filter(x => x.familia_id === p.id).map(x => esc(x.nombre)).join(', ')}</dd>` : ''}
-  ${respuestaAviso(p)}<dt>Consentimiento</dt><dd>${p.consentimiento ? fdate(p.consentimiento_fecha) + (p.consentimiento_medio ? ' · ' + esc(p.consentimiento_medio) : '') : (p.tipo === 'entidad' ? 'No aplica' : esc(p.consentimiento_medio || 'No'))}</dd>
+  ${respuestaAviso(p)}<dt>Consentimiento</dt><dd>${p.consentimiento ? fdate(p.consentimiento_fecha) + (p.consentimiento_medio ? ' · ' + esc(p.consentimiento_medio) : '') : (p.tipo === 'entidad' ? 'No aplica' : p.email ? 'Pendiente: lo acepta al entrar por primera vez' : 'Pendiente: márcalo en la ficha cuando la persona lo autorice')}</dd>
   <dt>Roles</dt><dd>${esc(p.roles.map(r => ROLES[r]).join(', ') || 'Sin acceso')}${p.tope_aprobacion != null ? ' · tope ' + clp(p.tope_aprobacion) : ''}</dd><dt>Usuario</dt><dd>${p.user_id ? 'Vinculado' : 'Sin usuario'}</dd></dl>
   ${veAportes() && p.tipo === 'persona' ? `<h3>Compromisos con el fondo del templo</h3>${tbl(['$Cuota', 'Periodicidad', 'Desde', 'Hasta', ''], comps.map(c => ({ cells: [clp(c.cuota), PERIODIC[c.periodicidad], fdate(c.inicio), c.fin ? fdate(c.fin) : '', c.activo && has('tesorero', 'receptor') ? `<button class="lnk" data-a="comp-fin" data-id="${esc(c.id)}">Terminar</button>` : tag('Terminado', 't-gr')] })), 'Sin compromisos.')}
    <div class="row" style="margin-top:8px">${has('tesorero', 'receptor') && p.consentimiento ? `<button class="sec" data-a="m" data-id="compromiso:${esc(p.id)}">Agregar compromiso</button>` : ''}<button class="sec" data-a="estado-cuenta" data-id="${esc(p.id)}">Estado de cuenta</button></div><div id="ec"></div>` : ''}
@@ -1556,8 +1557,9 @@ function personaForm(p, m) {
   ${ayuda('Con cualquiera de las dos marcas, sus pagos piden el acuerdo que los respalda y la aprobación de otra persona.')}
   <label for="pe-fam">Misma familia que</label><select id="pe-fam" name="familia">${opts(personasOpts(x => x.tipo === 'persona' && x.id !== p?.id), p?.familia_id || '', 'Nadie de la lista')}</select></details>
   <fieldset class="grupo consent"><legend>Consentimiento</legend>
-  <label class="chk"><input type="checkbox" name="consent" ${p?.consentimiento ? 'checked' : ''} required> La persona autorizó registrar sus datos y sus aportes</label>
-  ${ayuda('Lo pide la Ley 19.628: sin su autorización la ficha no se guarda.')}
+  ${p && enApp(p) ? `<p class="small">La persona lo aceptó en la app el ${fdate(p.consentimiento_fecha)}. Solo ella puede retirarlo, desde Mi cuenta.</p><input type="hidden" name="consent" value="on">`
+  : `<label class="chk"><input type="checkbox" name="consent" ${p?.consentimiento ? 'checked' : ''}> La persona ya autorizó registrar sus datos y sus aportes</label>
+  ${ayuda('Si tendrá usuario, déjalo sin marcar: lo acepta ella misma al entrar por primera vez. Si no tendrá usuario, márcalo cuando te autorice. Mientras esté pendiente, no se le emiten recibos.')}`}
   <div class="f2 det"><div><label for="pe-cf">Fecha en que lo autorizó</label><input id="pe-cf" type="date" name="consent_fecha" max="${hoy()}" value="${esc(p?.consentimiento_fecha || hoy())}"></div>
   <div><label for="pe-cm">Cómo lo autorizó</label><input id="pe-cm" name="consent_medio" value="${esc(p?.consentimiento_medio || '')}" placeholder="Formulario firmado, correo…"></div></div></fieldset>`}
   ${p ? `<label class="chk"><input type="checkbox" name="activo" ${p.activo ? 'checked' : ''}> Ficha activa</label>${ayuda('Una ficha inactiva deja de aparecer al registrar. Su historia se conserva.')}` : ''}
