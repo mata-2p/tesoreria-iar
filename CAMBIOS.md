@@ -1,5 +1,14 @@
 # Cambios
 
+## Diciembre de 2026 · el estatuto: inventario de bienes, y el respaldo compara todo
+
+La base cambia: versión `20261219`. **Aplica la base antes de publicar la app.**
+
+- **Art. 26 e), inventario:** pantalla nueva **Inventario** (en Libro). Cada bien lleva su número (B-00001), qué es, categoría, cantidad, dónde está, quién lo tiene, estado, cómo y cuándo llegó, su valor y el gasto del libro con que se pagó. Lo lleva el tesorero (`guardar_bien`); lo ven tesorería y la comisión revisora. Un bien no se borra: se da de baja con fecha y motivo (`dar_baja_bien`) y ya no se edita. El balance anual trae el inventario al cierre, lo que llegó en el año y las bajas con su motivo. Tabla nueva `bienes`, en la bitácora, la protección contra borrado, la seguridad por fila, la verificación de integridad y la exportación a Excel.
+- **Respaldo:** la prueba diaria de restauración ya no compara siete tablas fijas: compara **todas** las tablas de la base, cada una con su cantidad de registros y una huella de su contenido (todas sus columnas). Así lo nuevo (el presidente, los acuerdos de las deudas, el inventario y lo que venga) queda comprobado sin tocar el flujo. Si falta una tabla, faltan registros o el contenido difiere, la corrida queda en rojo con el nombre de la tabla. `docs/plantillas/respaldo.yml` queda igual al flujo del repositorio privado.
+- **Pruebas:** 20 reglas nuevas en `tests/estatuto.sql` (60 en total), 8 revisiones nuevas en `tests/pantallas.mjs`, y el inventario entra en las pruebas de datos extremos y de muchos registros.
+- **Guía:** tarea nueva «Anotar un bien en el inventario» y dos palabras en el glosario: inventario y dar de baja.
+
 ## Diciembre de 2026 · el estatuto: deudas con acuerdo de asamblea y giros con el presidente
 
 La base cambia: versión `20261218`. **Aplica la base antes de publicar la app**: la app nueva la necesita. Una base con datos se actualiza sin pasos a mano.
