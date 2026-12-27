@@ -19,7 +19,8 @@ if (FOTOS) fs.mkdirSync(FOTOS, { recursive: true });
 let fallas = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fallas++; };
 const browser = await MOTOR.launch();
 async function abrir(ancho = 1280, datos = fx) {
-  const ctx = await browser.newContext({ viewport: { width: ancho, height: 900 }, locale: 'es-CL', timezoneId: 'America/Santiago' });
+  // Sin service worker: en Safari sus pedidos no pasan por este servidor simulado, y el lector de Excel, que se baja al usarlo, no llegaba.
+  const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: ancho, height: 900 }, locale: 'es-CL', timezoneId: 'America/Santiago' });
   await ctx.route('**/*', route => { const u = new URL(route.request().url()); if (u.hostname !== 'tesoreria.local') return route.abort(); let p = decodeURIComponent(u.pathname); if (p === '/') p = '/index.html';
     if (/^\/vendor\/supabase-.*\.js$/.test(p)) return route.fulfill({ contentType: 'text/javascript', body: STUB });
     if (p === '/config.js') return route.fulfill({ contentType: 'text/javascript', body: "export const SUPABASE_URL='https://x.supabase.co', SUPABASE_ANON_KEY='y';" });
@@ -31,7 +32,6 @@ async function abrir(ancho = 1280, datos = fx) {
 const llamadas = (page, fn) => page.evaluate(f => window.__LLAMADAS.filter(x => x.fn === f).map(x => x.args), fn);
 const fila = (page, l) => page.locator('#view tbody tr', { has: page.locator(`[data-id="ignorar:${l.id}"]`) });
 const axe = async page => { await page.addScriptTag({ content: AXE }); return page.evaluate(async () => (await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] } })).violations.map(v => v.id + ':' + v.nodes.length)); };
-// El archivo va en memoria y no por su ruta: el motor de Safari de las pruebas no siempre puede leer la carpeta temporal.
 const guardar = (nombre, filas) => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(filas), 'sheet0'); return { name: nombre, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })) }; };
 const RES = ['INITIAL_BALANCE', 'CREDITS', 'DEBITS', 'FEES', 'TAX_WITHHOLDINGS', 'AVERAGE_DAILY_BALANCE', 'FINAL_BALANCE'], COL = ['RELEASE_DATE', 'MOVEMENT_TYPE', 'TRANSACTION_TYPE', 'TRANSACTION_ID', 'CURRENCY_DESCRIPTION', 'TRANSACTION_NET_AMOUNT', 'MP_PROCESSING_FEE', 'STORE_NAME'];
 const estado = final => [RES, ['0,00', '62.001,00', '0,00', '0,00', '0,00', '0,00', final], [''], COL,
