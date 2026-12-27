@@ -2,7 +2,7 @@
 // la pantalla propone de quién es cada abono, y el recibo o la ofrenda se registran con el monto y la fecha del banco y quedan unidos a su línea.
 // Todo es ficticio y el archivo se arma aquí.
 // Uso: node tests/navegador/cartola.mjs <carpeta web> [capturas] [--motor=webkit]
-import { createRequire } from 'module'; import fs from 'fs'; import os from 'os'; import path from 'path';
+import { createRequire } from 'module'; import fs from 'fs'; import path from 'path';
 const require = createRequire(import.meta.url); const { chromium, webkit } = require('playwright');
 if (!process.argv[2]) { console.error('Uso: node tests/navegador/cartola.mjs <carpeta web> [capturas]'); process.exit(2); }
 const WEB = path.resolve(process.argv[2]), FOTOS = process.argv[3] && !process.argv[3].startsWith('--') ? process.argv[3] : '';
@@ -31,14 +31,15 @@ async function abrir(ancho = 1280, datos = fx) {
 const llamadas = (page, fn) => page.evaluate(f => window.__LLAMADAS.filter(x => x.fn === f).map(x => x.args), fn);
 const fila = (page, l) => page.locator('#view tbody tr', { has: page.locator(`[data-id="ignorar:${l.id}"]`) });
 const axe = async page => { await page.addScriptTag({ content: AXE }); return page.evaluate(async () => (await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] } })).violations.map(v => v.id + ':' + v.nodes.length)); };
-const guardar = (nombre, filas) => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(filas), 'sheet0'); const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cartola-')), nombre); fs.writeFileSync(f, XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })); return f; };
+// El archivo va en memoria y no por su ruta: el motor de Safari de las pruebas no siempre puede leer la carpeta temporal.
+const guardar = (nombre, filas) => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(filas), 'sheet0'); return { name: nombre, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })) }; };
 const RES = ['INITIAL_BALANCE', 'CREDITS', 'DEBITS', 'FEES', 'TAX_WITHHOLDINGS', 'AVERAGE_DAILY_BALANCE', 'FINAL_BALANCE'], COL = ['RELEASE_DATE', 'MOVEMENT_TYPE', 'TRANSACTION_TYPE', 'TRANSACTION_ID', 'CURRENCY_DESCRIPTION', 'TRANSACTION_NET_AMOUNT', 'MP_PROCESSING_FEE', 'STORE_NAME'];
 const estado = final => [RES, ['0,00', '62.001,00', '0,00', '0,00', '0,00', '0,00', final], [''], COL,
   ['05-01-2027 09:49:40', 'Abono', 'Transferencia recibida', '900000000011', 'CLP', '50.001,00', '0,00', 'EJEMPLO APORTANTE'], ['06-01-2027 23:59:59', 'Abono', 'Transferencia recibida', '900000000012', 'CLP', '12.000,00', '0,00', 'NADIE CONOCIDO PEDRO']];
 
 { // 1. subir el estado de cuenta
   const { ctx, page, errores } = await abrir();
-  const subir = async f => { await page.click('[data-a="m"][data-id="cartola-imp"]'); await page.waitForTimeout(250); await page.selectOption('#md [name=custodia]', { index: 1 }); await page.setInputFiles('#md input[type=file]', f); await page.click('#md button.guardar'); await page.waitForTimeout(900); };
+  const subir = async f => { await page.click('[data-a="m"][data-id="cartola-imp"]'); await page.waitForTimeout(250); await page.selectOption('#md [name=custodia]', { index: 1 }); await page.setInputFiles('#md input[type=file]', f); await page.click('#md button.guardar'); await page.waitForFunction(() => document.querySelector('#toast').className || document.querySelector('#md .err-campo'), null, { timeout: 15000 }).catch(() => { }); await page.waitForTimeout(300); console.log('     → ' + (await page.textContent('#toast')) + ' ' + (await page.$$eval('#md .err-campo', e => e.map(x => x.textContent).join(' | ')))); };
   await subir(guardar('account_statement.xlsx', estado('62.001,00')));
   const imp = await llamadas(page, 'importar_cartola');
   ok(imp.length === 1 && JSON.stringify(imp[0].p_lineas.map(l => [l.fecha, l.monto, l.documento, l.descripcion])) === JSON.stringify([['2027-01-05', 50001, '900000000011', 'Transferencia recibida · EJEMPLO APORTANTE'], ['2027-01-06', 12000, '900000000012', 'Transferencia recibida · NADIE CONOCIDO PEDRO']]),
