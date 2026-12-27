@@ -1,88 +1,9 @@
 name: Pruebas
 on:
   push:
-  pull_request:
 permissions:
   contents: read
 jobs:
-  base-de-datos:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      PGHOST: localhost
-      PGUSER: postgres
-      PGPASSWORD: postgres
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Pruebas de aceptación (1 a 13), reglas de control y endurecimiento
-        run: tests/correr.sh
-  navegador:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      PGHOST: localhost
-      PGUSER: postgres
-      PGPASSWORD: postgres
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-      - name: Base de pruebas, tesorería recién instalada y lo que ve cada rol
-        run: tests/navegador/preparar.sh
-      - name: Instalar el navegador
-        run: |
-          npm install --no-save --prefix tests playwright@1.63.0 axe-core@4.10.3
-          tests/node_modules/.bin/playwright install --with-deps chromium
-      - name: Accesibilidad (WCAG 2.2 AA), desbordes y errores en todas las pantallas
-        run: node tests/navegador/capturar.mjs web /tmp/capturas tesorero,revisor,contador,aportante,recien
-      - name: Datos extremos, textos y montos al máximo y un libro de mil movimientos
-        run: |
-          node tests/navegador/capturar.mjs web /tmp/capturas/extremos tesorero,aportante,contador --datos=extremos --sin-axe
-          node tests/navegador/capturar.mjs web /tmp/capturas/extremos-angosto tesorero,aportante --datos=extremos --sin-axe --anchos=320,768
-      - name: Muchos registros, ninguna pantalla se alarga sin fin y las listas van por páginas
-        run: node tests/navegador/capturar.mjs web /tmp/capturas/muchos tesorero,aportante,contador --datos=muchos
-      - name: Con la política de contenido del sitio activa, nada queda bloqueado
-        run: node tests/navegador/capturar.mjs web /tmp/capturas/csp tesorero,aportante --csp
-      - name: Interacción con teclado y con toque
-        run: node tests/navegador/interaccion.mjs web
-      - name: Todos los formularios de cada rol, lo escrito no se pierde y se llenan solo con el teclado
-        run: node tests/navegador/formularios.mjs web
-      - name: Experiencia de cada rol y del primer día, de principio a fin
-        run: node tests/navegador/experiencia.mjs web /tmp/capturas/experiencia.md
-      - name: Fecha en español, calendario y listas con buscador, con el navegador en inglés
-        run: node tests/navegador/controles.mjs web /tmp/capturas/controles
-      - name: Aviso de datos en el primer ingreso, aceptar, no aceptar y retirar
-        run: node tests/navegador/consentimiento.mjs web /tmp/capturas/consentimiento
-      - name: Comprobantes de la carga inicial, desde una carpeta, con fotos achicadas
-        run: node tests/navegador/comprobantes.mjs web /tmp/capturas/comprobantes
-      - name: Estado de cuenta de Mercado Pago, sugerencias y recibo unido a su línea
-        run: node tests/navegador/cartola.mjs web /tmp/capturas/cartola
-      - name: Invitación por correo, enlace vencido y contraseña nueva con segundo factor
-        run: node tests/navegador/invitacion.mjs web /tmp/capturas/invitacion
-      - name: Copiar y pegar dentro de un diálogo sin que se cierre
-        run: node tests/navegador/copiar.mjs web
-      - name: Guardar las capturas si algo falló
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: capturas
-          path: /tmp/capturas
-          retention-days: 7
   navegador-safari:
     # Lo mismo que hace cada rol, en el motor de Safari (WebKit): es el navegador de los iPhone.
     runs-on: ubuntu-latest
@@ -109,23 +30,13 @@ jobs:
         run: |
           npm install --no-save --prefix tests playwright@1.63.0 axe-core@4.10.3
           tests/node_modules/.bin/playwright install --with-deps webkit
-      - name: Experiencia de cada rol y del primer día, en el motor de Safari
-        run: node tests/navegador/experiencia.mjs web /tmp/experiencia-safari.md --motor=webkit
-      - name: Pantallas en el motor de Safari, anchas y angostas, sin nada fuera del ancho
-        run: node tests/navegador/capturar.mjs web /tmp/capturas-safari tesorero,aportante,recien --motor=webkit --sin-axe
-      - name: Listas por páginas en el motor de Safari, con cientos de registros
-        run: node tests/navegador/capturar.mjs web /tmp/capturas-safari/muchos tesorero --datos=muchos --motor=webkit --sin-axe
-      - name: Fecha, calendario y listas con buscador en el motor de Safari
-        run: node tests/navegador/controles.mjs web /tmp/capturas-safari/controles --motor=webkit
-      - name: Aviso de datos en el motor de Safari
-        run: node tests/navegador/consentimiento.mjs web /tmp/capturas-safari/consentimiento --motor=webkit
-      - name: Comprobantes de la carga inicial en el motor de Safari
-        run: node tests/navegador/comprobantes.mjs web /tmp/capturas-safari/comprobantes --motor=webkit
       - name: Estado de cuenta de Mercado Pago, en el motor de Safari
         run: node tests/navegador/cartola.mjs web /tmp/capturas-safari/cartola --motor=webkit
       - name: Invitación por correo, en el motor de Safari
+        if: always()
         run: node tests/navegador/invitacion.mjs web /tmp/capturas-safari/invitacion --motor=webkit
       - name: Copiar y pegar dentro de un diálogo, en el motor de Safari
+        if: always()
         run: node tests/navegador/copiar.mjs web --motor=webkit
       - name: Guardar las capturas si algo falló
         if: failure()

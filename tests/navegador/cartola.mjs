@@ -25,7 +25,7 @@ async function abrir(ancho = 1280, datos = fx) {
     if (p === '/config.js') return route.fulfill({ contentType: 'text/javascript', body: "export const SUPABASE_URL='https://x.supabase.co', SUPABASE_ANON_KEY='y';" });
     const f = path.join(WEB, p); if (!fs.existsSync(f)) return route.fulfill({ status: 404, body: 'no' }); route.fulfill({ contentType: MIME[f.split('.').pop()] || 'application/octet-stream', body: fs.readFileSync(f) }); });
   await ctx.addInitScript(`window.__FX = ${JSON.stringify(datos)};`);
-  const page = await ctx.newPage(); const errores = []; page.on('pageerror', e => errores.push(String(e)));
+  const page = await ctx.newPage(); const errores = []; page.on('pageerror', e => errores.push(String(e))); page.on('console', m => { if (/warn|error/.test(m.type())) console.log('     [consola] ' + m.text().slice(0, 300)); }); page.on('requestfailed', r => console.log('     [no cargó] ' + r.url().slice(0, 160) + ' ' + (r.failure()?.errorText || '')));
   await page.goto('https://tesoreria.local/#cartola'); await page.waitForTimeout(800); return { ctx, page, errores };
 }
 const llamadas = (page, fn) => page.evaluate(f => window.__LLAMADAS.filter(x => x.fn === f).map(x => x.args), fn);
