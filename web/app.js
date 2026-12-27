@@ -11,6 +11,7 @@ import { iniciarRecorrido, cerrarRecorrido, recorridoActivo } from './recorrido.
 import { ico } from './iconos.js';
 import { iniciarControles } from './controles.js';
 import { unirComprobantes, planDeSubida, leerIndiceTalonarios, comprimir } from './comprobantes.js';
+import { lineasCartola, parseMonto, parseFecha, quienDice, quienPuedeSer, paraQueEs, mesPorPagar } from './cartola.js';
 import { coincide, porPagina, cabenEnUna, pagina, paginaDe, filtrar, mesesDe, mesesEntre, rangoMes, horaChile, direccionPrincipal, destinoTraslado } from './listas.js';
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CFG;
 // Opcionales en config.js: minutos sin uso antes de cerrar la sesión y dirección del sitio de la iglesia (enlace «Sitio de la iglesia»).
@@ -19,7 +20,7 @@ const PORTAL_URL = /^https:\/\//.test(CFG.PORTAL_URL || '') ? CFG.PORTAL_URL : '
 const IGLESIA = String(CFG.IGLESIA || '').slice(0, 120);
 // Dirección principal (opcional, la fija quien publica): los enlaces que se comparten la usan, y quien abra la app en otra dirección pasa a ella.
 const PRINCIPAL = direccionPrincipal(CFG.DIRECCION_PRINCIPAL);
-const ESQUEMA_MINIMO = 20261220;   // versión de supabase/schema.sql que esta app necesita (función version_esquema)
+const ESQUEMA_MINIMO = 20261227;   // versión de supabase/schema.sql que esta app necesita (función version_esquema)
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
@@ -301,7 +302,7 @@ function ocupar(b, texto) {
   return () => { if (!b.dataset.ocupado) return; delete b.dataset.ocupado; b.removeAttribute('aria-busy'); b.style.minWidth = ''; if (b.isConnected) b.innerHTML = antes; };
 }
 // Qué dice el botón mientras espera, según la acción (data-a) o el formulario (data-f). Si no está aquí: «Guardando…» o «Cargando…».
-const TEXTO_OCUPADO = { auth: 'Entrando…', reset: 'Enviando el enlace…', mfa: 'Verificando el código…', 'mfa-enroll': 'Verificando el código…', newpass: 'Guardando la contraseña…',
+const TEXTO_OCUPADO = { auth: 'Entrando…', reset: 'Enviando el enlace…', invitar: 'Enviando…', mfa: 'Verificando el código…', 'mfa-enroll': 'Verificando el código…', newpass: 'Guardando la contraseña…',
   historia: 'Revisando el archivo…', 'historia-importar': 'Importando…', comprobantes: 'Revisando la carpeta…', cartola: 'Importando la cartola…', cuotas: 'Revisando la tabla…',
   adjuntar: 'Subiendo el archivo…', 'entrega-foto': 'Subiendo la foto…', firma: 'Guardando la firma…', exportar: 'Preparando el archivo…', imprimir: 'Preparando…' };
 
@@ -536,6 +537,7 @@ function etiquetar(root, pre) {
 function renderModal(force) {
   const m = S.modal; if (!m) return; if ((m.form || m.sucio) && !force) return;   // un diálogo con algo escrito no se repinta solo: se perdería lo escrito
   const ae = document.activeElement; if (!force && ae && $('#md').contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
+  const sel = getSelection(); if (!force && sel && !sel.isCollapsed && $('#md').contains(sel.anchorNode)) return;   // hay un texto marcado, quizá para copiarlo
   let h = MODALS[m.k](m.id, m); if (h == null) { closeM(); return; }
   const pg = m.guia && proceso(m.guia);   // se llegó desde la guía: los pasos quedan a la vista, arriba del formulario
   if (pg) h = h.replace('</h2>', `</h2><details class="mas pasos-f" open><summary>Pasos de esta tarea</summary>${pasosHtml(pg)}</details>`);
@@ -550,6 +552,7 @@ function rutaPublica() {
   const h = location.hash;
   if (h.startsWith('#v=')) return { k: 'v', v: decodeURIComponent(h.slice(3)) };
   if (h.startsWith('#e=')) return { k: 'e', v: decodeURIComponent(h.slice(3)) };
+  if (/^#[ic]=[\w-]+$/.test(h)) return { k: h[1], v: h.slice(3) };   // del correo: i, invitación; c, contraseña nueva
   if (h === '#resumen') return { k: 'r' };
   if (h === '#avance') return { k: 'a' };
   return null;
@@ -566,6 +569,7 @@ async function cargarPublica(r) {
 function publicaView() {
   const { r, data, err, cargando, hecho } = S.pub;
   if (cargando) return cargandoHtml();
+  if (r.k === 'i' || r.k === 'c') return enlaceView(r, err);
   if (err) return `<div class="card narrow"><p>${esc(err)}</p></div>`;
   if (r.k === 'v') return data ? `<div class="card narrow"><h2>Recibo ${fol('R', data.folio)}</h2><p class="mut">${esc(data.iglesia)}</p><dl class="dl"><dt>Estado</dt><dd>${data.estado === 'vigente' ? tag('Vigente', 't-ok') : tag('Anulado', 't-pe')}</dd><dt>Fecha</dt><dd>${fdate(data.fecha)}</dd><dt>Concepto</dt><dd>${data.clase === 'cuota' ? 'Cuota ' + esc(data.periodo ? fmes(data.periodo) : '') : 'Aporte'} al fondo del templo</dd><dt>Monto</dt><dd class="tot">${clp(data.monto)}</dd><dt>Medio</dt><dd>${esc(MEDIOS[data.medio])}</dd><dt>Registrado</dt><dd>${fts(data.registrado_at)}</dd></dl><p class="small mut">Este recibo existe en el sistema de tesorería con los datos de arriba. Por privacidad no se muestra el nombre.</p></div>` : '<div class="card narrow"><h2>Recibo no encontrado</h2><p>El código no corresponde a ningún recibo. Revisa que esté bien escrito.</p></div>';
   if (r.k === 'e') return hecho ? (hecho.ok ? `<div class="card narrow"><h2>Gracias</h2><p>Quedó registrado que recibiste ${clp(hecho.monto)} de ${esc(hecho.iglesia)} el ${fdate(hecho.fecha)}.</p></div>` : '<div class="card narrow"><h2>Enlace no válido</h2><p>Este enlace ya se usó o no corresponde a una entrega pendiente.</p></div>')
@@ -584,13 +588,23 @@ function resumenHTML(r, sello, cerradoAt) {
 }
 
 /* ---------- acceso ---------- */
+// Lo que abre el enlace del correo. El enlace sirve una vez, así que no se usa al abrir la página sino al tocar el botón:
+// algunos correos (Hotmail, Outlook) abren los enlaces solos para revisarlos, y lo gastarían antes que la persona.
+function enlaceView(r, err) {
+  const inv = r.k === 'i';
+  if (err) return `<div class="card narrow"><h2>Este enlace ya no sirve</h2><p role="alert">${esc(err)}</p><p>${inv ? 'Los enlaces vencen y se usan una sola vez. Pide otro aquí mismo, con tu correo.' : 'Los enlaces vencen y se usan una sola vez. Pide otro con tu correo.'}</p><button data-a="enlace-otro" style="width:100%">Pedir otro enlace</button></div>`;
+  return `<div class="card narrow"><h2>${inv ? 'Te invitaron a la tesorería' : 'Cambiar tu contraseña'}</h2><p>${inv ? 'Vas a crear tu contraseña y después leerás cómo se usan tus datos.' : 'Vas a elegir una contraseña nueva para tu usuario.'}</p><button data-a="enlace-usar" style="width:100%">${inv ? 'Activar mi usuario' : 'Continuar'}</button><p class="small mut" style="margin:12px 0 0">Si no esperabas este correo, cierra esta página: no cambia nada.</p></div>`;
+}
+// Quien llegó desde el correo todavía debe elegir su contraseña: se recuerda en esta pestaña, por si la recarga antes de guardarla.
+const DEBE_CLAVE = 'tes-debe-clave';
+const debeClave = v => { try { if (v === undefined) return sessionStorage.getItem(DEBE_CLAVE); if (v) sessionStorage.setItem(DEBE_CLAVE, v); else sessionStorage.removeItem(DEBE_CLAVE); } catch { } return v || null; };
 function authView() {
-  if (S.recovery) return `<div class="card narrow"><h2>Nueva contraseña</h2><form data-f="newpass"><label for="np">Contraseña nueva</label><input id="np" name="p" type="password" minlength="10" maxlength="72" required autocomplete="new-password" aria-describedby="np-ay"><p class="small mut" id="np-ay">Al menos 10 caracteres. Una frase de varias palabras es más segura y más fácil de recordar.</p><button style="margin-top:14px">Guardar contraseña</button></form></div>`;
+  if (S.recovery) return `<div class="card narrow"><h2>${debeClave() === 'i' ? 'Crea tu contraseña' : 'Nueva contraseña'}</h2><form data-f="newpass"><label for="np">Contraseña nueva</label><input id="np" name="p" type="password" minlength="10" maxlength="72" required autocomplete="new-password" aria-describedby="np-ay"><p class="small mut" id="np-ay">Al menos 10 caracteres. Una frase de varias palabras es más segura y más fácil de recordar.</p><button style="margin-top:14px">Guardar contraseña</button></form></div>`;
   const reset = S.authMode === 'reset';
   return `<div class="card narrow ingreso"><picture><source srcset="marca/logo-horizontal-blanco.png" media="(prefers-color-scheme: dark)"><img class="logo-ingreso" src="marca/logo-horizontal-negro.png" width="797" height="246" alt="${esc(IGLESIA || S.cfg.iglesia || 'Logo de la iglesia')}"></picture>
   ${S.avisoSalida ? `<p class="note" role="status">${esc(S.avisoSalida)}</p>` : ''}<h2>${reset ? 'Recuperar contraseña' : 'Entrar a la tesorería'}</h2>
   <form data-f="auth" data-id="${reset ? 'reset' : 'in'}"><label for="ae">Correo</label><input id="ae" name="e" type="email" required autocomplete="username">
-  ${reset ? '<p class="small mut">Si la iglesia configuró el envío de correos, te llegará un enlace. Si no, pide al administrador una contraseña temporal.</p>' : '<label for="ap">Contraseña</label><input id="ap" name="p" type="password" minlength="6" required autocomplete="current-password">'}
+  ${reset ? '<p class="small mut">Te llegará un enlace para elegir una contraseña nueva. Revisa también el correo no deseado. Si no llega, avisa al administrador.</p>' : '<label for="ap">Contraseña</label><input id="ap" name="p" type="password" minlength="6" required autocomplete="current-password">'}
   <button style="margin-top:16px;width:100%">${reset ? 'Enviar enlace' : 'Entrar'}</button></form>
   <p class="small" style="margin:12px 0 0">${reset ? '<button class="lnk" data-a="authmode" data-id="in">Volver a entrar</button>' : '<button class="lnk" data-a="authmode" data-id="reset">Olvidé mi contraseña</button>'}</p>
   <p class="small mut">Cada persona tiene su propio usuario; no se comparten cuentas. Si aún no tienes uno, pídelo al administrador.</p>
@@ -705,6 +719,8 @@ function draw() {
   document.body.classList.toggle('fuera', !logged || !!S.pub);
   document.body.classList.toggle('entrada', !logged && !S.pub);   // la pantalla de entrada muestra solo el formulario, sin la barra de arriba
   if (S.pub) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(publicaView()); return; }
+  // Quien tiene segundo factor lo escribe antes de cambiar su contraseña: sin él, el servidor no acepta el cambio.
+  if (logged && S.recovery && S.mfa === 'verificar') { S.authPintado = null; $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; if (!$('#view form[data-f=mfa]')) pintar(mfaView()); return; }
   if (!logged || S.recovery) { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; if (!$('#view form[data-f=auth]') || S.authPintado !== (S.recovery ? 'r' : S.authMode || 'in') + (S.avisoSalida || '')) { pintar(authView()); S.authPintado = (S.recovery ? 'r' : S.authMode || 'in') + (S.avisoSalida || ''); } return; }
   S.authPintado = null;
   if (S.mfa === 'verificar') { $('#hero').innerHTML = ''; $('#nav').innerHTML = ''; $('#sub').innerHTML = ''; pintar(mfaView()); return; }
@@ -1151,14 +1167,43 @@ V.revision = () => {
 };
 
 /* ----- cartola ----- */
+// De quién es cada abono y a qué corresponde lo propone web/cartola.js; aquí se junta con lo que la app ya sabe y se muestra. Nada se registra solo.
+const reciboDe = mov => mov?.recibo_id ? S.recibos.find(r => r.id === mov.recibo_id) : null;
+// Con qué personas se registró antes un abono que venía con ese mismo nombre, de la más reciente a la más antigua.
+const antesCon = nombre => [...new Set(S.cartola.filter(l => l.movimiento_id && quienDice(l.descripcion) === nombre).sort((a, b) => a.fecha < b.fecha ? 1 : -1)
+  .map(l => reciboDe(S.movs.find(m => m.id === l.movimiento_id))?.persona_id).filter(Boolean))];
+// Lo que se propone para una línea: las personas posibles, el compromiso de la primera, para qué es y qué mes le toca. «persona» fija a alguien ya elegido.
+function propuesta(l, persona) {
+  const quienes = quienPuedeSer(l.descripcion, S.personas, antesCon), p = persona !== undefined ? S.personas.find(x => x.id === persona) || null : quienes[0]?.persona || null;
+  const comp = p ? S.compromisos.find(c => c.persona_id === p.id && c.activo && c.inicio <= l.fecha && (!c.fin || c.fin >= l.fecha)) || S.compromisos.find(c => c.persona_id === p.id && c.activo) || null : null;
+  return { quienes, persona: p, como: quienes.find(x => x.persona === p)?.como, comp, es: paraQueEs(+l.monto, comp), mes: mesPorPagar(comp, S.recibos, l.fecha, S.cfg.fecha_inicio) };
+}
+// Movimientos ya registrados que calzan en cuenta, monto y fecha cercana. Entre dos iguales va primero el de la persona que dice el banco.
+function yaRegistrados(l, quienes) {
+  return S.movs.filter(m => cuenta(m) && !m.conciliado && (m.custodia_id === l.custodia_id || m.custodia_destino_id === l.custodia_id) && (m.tipo === 'traspaso' ? (m.custodia_destino_id === l.custodia_id ? m.monto : -m.monto) : sign(m)) === +l.monto)
+    .map(m => ({ m, d: Math.abs((new Date(m.fecha) - new Date(l.fecha)) / 864e5), otro: quienes.some(q => q.persona.id === reciboDe(m)?.persona_id) ? 0 : 1 })).filter(x => x.d <= 10).sort((a, b) => a.otro - b.otro || a.d - b.d).slice(0, 3);
+}
+// Una transferencia puede venir ya incluida en el conteo de un culto: si se registra otra vez, el ingreso queda doble.
+const conteoCercano = l => S.movs.find(m => cuenta(m) && m.origen === 'conteo' && m.tipo === 'ingreso' && m.medio === 'transferencia' && m.custodia_id === l.custodia_id && !m.conciliado && +m.monto >= +l.monto && Math.abs((new Date(m.fecha) - new Date(l.fecha)) / 864e5) <= 7);
+const COMO = { antes: 'Así se registró la vez anterior.', completo: 'Su nombre coincide.', parecido: 'Nombre parecido: revisa si es esta persona.' };
+const PARA_QUE = { cuota: x => `Cuota de ${esc(fmes(x.mes))} (termina en 1).`, aporte: () => 'Aporte al templo (termina en 1).', ofrenda: () => 'Ofrenda.', duda: () => 'Es el monto de su cuota, pero no termina en 1: pregúntale si es cuota u ofrenda.' };
+function sugerencia(l) {
+  const x = +l.monto > 0 ? propuesta(l) : { quienes: [] }, ya = yaRegistrados(l, x.quienes);
+  const unir = ya.length ? `<div class="sug-l"><span class="small mut">Ya registrado, para unir</span>${ya.map(({ m }) => { const r = reciboDe(m); return `<button class="lnk" data-a="conc" data-id="${esc(m.id)}|${esc(l.id)}">Unir con ${fol('M', m.folio)} ${esc((r ? pname(r.persona_id) + ' · ' : '') + m.glosa.slice(0, 40))}</button>`; }).join('')}</div>` : '';
+  if (+l.monto < 0) return unir || '<span class="small mut">Sin coincidencias. Regístralo en el Libro y vuelve para unirlo.</span>';
+  if (S.cfg.fecha_inicio && l.fecha < S.cfg.fecha_inicio) return unir + `<span class="small mut">Es anterior al ${fdate(S.cfg.fecha_inicio)}, cuando parte el registro oficial: va en la carga inicial. Aquí puedes ignorarla.</span>`;
+  if (cerrado(l.fecha)) return unir + `<span class="small mut">El mes de ${esc(fmes(l.fecha))} está cerrado: ya no se registra ahí.</span>`;
+  const templo = ['cuota', 'aporte'].includes(x.es), emitir = `<button class="lnk" data-a="m" data-id="recibo-nuevo:linea:${esc(l.id)}">Emitir recibo</button>`, ofrenda = `<button class="lnk" data-a="m" data-id="mov-nuevo:linea:${esc(l.id)}">Registrar ofrenda</button>`;
+  return unir + `<div class="sug-l">${ya.length ? '<span class="small mut">O regístralo</span>' : ''}<span><b>${x.persona ? esc(x.persona.nombre) : 'No encontré a nadie con ese nombre en Personas.'}</b>${x.persona ? ` <span class="small mut">${COMO[x.como]}</span>` : ''}</span>
+    <span>${PARA_QUE[x.es](x)}</span><span class="row">${templo || x.es === 'duda' ? emitir + ofrenda : ofrenda + emitir}</span></div>`;
+}
 V.cartola = () => {
   const pend = S.cartola.filter(l => !l.movimiento_id && !l.ignorada);
-  const sug = l => S.movs.filter(m => cuenta(m) && !m.conciliado && (m.custodia_id === l.custodia_id || m.custodia_destino_id === l.custodia_id) && (m.tipo === 'traspaso' ? (m.custodia_destino_id === l.custodia_id ? m.monto : -m.monto) : sign(m)) === +l.monto).map(m => ({ m, d: Math.abs((new Date(m.fecha) - new Date(l.fecha)) / 864e5) })).filter(x => x.d <= 10).sort((a, b) => a.d - b.d).slice(0, 3);
   return `<div class="row sp"><h2>Cartola y conciliación</h2><button data-a="m" data-id="cartola-imp">Importar cartola</button></div>
-  <p class="mut" style="margin-top:0">Cuando exista una cuenta (de la iglesia o personal usada por tesorería), importa el archivo de movimientos del banco y crúzalo con lo registrado.</p>
-  <h3>Líneas por conciliar (${pend.length})</h3>${lista('cartola-pend', pend, { que: 'líneas por conciliar', buscar: 'Descripción, monto o cuenta', texto: l => [l.descripcion, l.monto, cname(l.custodia_id), fdate(l.fecha)].join(' '),
-    pinta: fs => tbl(['Cuenta', 'Fecha', 'Descripción', '$Monto', 'Sugerencia', ''], fs.map(l => ({ cells: [esc(cname(l.custodia_id)), fdate(l.fecha), esc(l.descripcion), sclp(l.monto), sug(l).map(x => `<button class="lnk" data-a="conc" data-id="${esc(x.m.id)}|${esc(l.id)}">${fol('M', x.m.folio)} ${esc(x.m.glosa.slice(0, 40))}</button>`).join('<br>') || '<span class="small mut">Sin coincidencias</span>', `<button class="lnk" data-a="m" data-id="ignorar:${esc(l.id)}">Ignorar</button>`] })), 'No hay líneas pendientes.') })}
-  <h3>Conciliadas</h3>${lista('cartola-ok', S.cartola.filter(l => l.movimiento_id), { que: 'líneas conciliadas', buscar: 'Descripción o monto', texto: l => [l.descripcion, l.monto, fdate(l.fecha)].join(' '),
+  <p class="mut" style="margin-top:0">Importa el archivo de movimientos del banco o de Mercado Pago y crúzalo con lo registrado. Para cada abono el sistema propone de quién es y a qué corresponde: revísalo antes de confirmar.</p>
+  <h3>Líneas por conciliar (${pend.length})</h3>${lista('cartola-pend', pend, { que: 'líneas por conciliar', buscar: 'Descripción, monto o cuenta', texto: l => [l.descripcion, l.monto, l.documento, cname(l.custodia_id), fdate(l.fecha)].join(' '),
+    pinta: fs => tbl(['Cuenta', 'Fecha', 'Descripción', '$Monto', 'Sugerencia', ''], fs.map(l => ({ cells: [esc(cname(l.custodia_id)), fdate(l.fecha), esc(l.descripcion), sclp(l.monto), sugerencia(l), `<button class="lnk" data-a="m" data-id="ignorar:${esc(l.id)}">Ignorar</button>`] })), 'No hay líneas pendientes.') })}
+  <h3>Conciliadas</h3>${lista('cartola-ok', S.cartola.filter(l => l.movimiento_id), { que: 'líneas conciliadas', buscar: 'Descripción o monto', texto: l => [l.descripcion, l.monto, l.documento, fdate(l.fecha)].join(' '),
     pinta: fs => tbl(['Fecha', 'Descripción', '$Monto', 'Movimiento', ''], fs.map(l => { const m = S.movs.find(x => x.id === l.movimiento_id); return { cells: [fdate(l.fecha), esc(l.descripcion), sclp(l.monto), m ? fol('M', m.folio) + ' ' + esc(m.glosa) : '', `<button class="lnk" data-a="desconc" data-id="${esc(l.id)}">Deshacer</button>`] }; }), 'Nada conciliado aún.') })}`;
 };
 
@@ -1294,7 +1339,7 @@ V.config.after = async () => {
       r.registro === 'abierto' ? 'Cualquiera puede crear una cuenta, incluso con el correo de alguien que aún no entra. Desactívalo en Supabase: Authentication → Sign In / Providers → «Allow new users to sign up».' : r.registro ? '' : 'Revísalo en Supabase: Authentication → Sign In / Providers. Debe estar desactivado.'),
     li(!!S.cfg.exigir_2fa, 'Segundo factor exigido a quien registra o aprueba', S.cfg.exigir_2fa ? '' : 'Márcalo en Datos generales cuando todas esas personas lo tengan activo.'),
     li(r.mfa, 'Tu propio segundo factor', r.mfa === false ? 'Actívalo en Mi cuenta.' : ''),
-    li(!sinUsuario, sinUsuario ? `${sinUsuario} persona(s) con rol todavía no entran por primera vez` : 'Todas las personas con rol ya entraron con su usuario', sinUsuario ? 'La cuenta se vincula por el correo en el primer ingreso. Crea sus usuarios en Supabase y pídeles entrar pronto.' : ''),
+    li(!sinUsuario, sinUsuario ? `${sinUsuario} persona(s) con rol todavía no entran por primera vez` : 'Todas las personas con rol ya entraron con su usuario', sinUsuario ? 'La cuenta se vincula por el correo en el primer ingreso. Envíales la invitación desde su ficha, en Personas, y pídeles entrar pronto.' : ''),
     li(!S.esquemaAtras, S.esquemaAtras ? 'La base de datos está en una versión anterior a la app' : 'La base de datos está en la versión que la app necesita', S.esquemaAtras ? 'Vuelve a ejecutar supabase/schema.sql en el editor SQL de Supabase.' : ''),
     li(null, `La sesión se cierra sola tras ${INACTIVIDAD_MIN} minutos sin uso`, '', 'Dato')
   ].join('');
@@ -1350,37 +1395,38 @@ const acuOpts = fecha => S.acuerdos.filter(a => (!fecha || (a.fecha <= fecha && 
 
 MODALS['mov-nuevo'] = (arg, m) => {
   const [k, id] = (arg || '').split(':'); const cu = k === 'cuota' ? S.cuotas.find(c => c.id === id) : null; const ob = cu ? S.obligs.find(o => o.id === cu.obligacion_id) : k === 'obligacion' ? S.obligs.find(o => o.id === id) : null;
-  const orig = k === 'corrige' || k === 'ajuste' ? S.movs.find(x => x.id === id) : null;
-  const tipo = m.tipo || (k === 'ajuste' ? 'ajuste' : orig ? orig.tipo : 'egreso');
+  const orig = k === 'corrige' || k === 'ajuste' ? S.movs.find(x => x.id === id) : null, lin = m.linea = lineaDe(arg);
+  if (k === 'linea' && !lin) return '<h2>Registrar ofrenda</h2><div class="empty">Esta línea de la cartola ya no está pendiente.</div>';
+  const tipo = lin ? 'ingreso' : m.tipo || (k === 'ajuste' ? 'ajuste' : orig ? orig.tipo : 'egreso');
   const fondos = S.fondos.filter(f => f.activo && (has('tesorero') || f.permite_secretario));
-  const fondo = m.fondo ?? (orig ? orig.fondo_id : ob ? ob.fondo_id : fondos[0]?.id);
+  const fondo = m.fondo ?? (orig ? orig.fondo_id : ob ? ob.fondo_id : lin ? fondos.find(f => f.clave === 'general')?.id : fondos[0]?.id);
   const cats = S.cats.filter(c => c.activo && c.tipo === (tipo === 'ingreso' ? 'ingreso' : 'egreso') && c.clave !== 'saldo_apertura');
-  const catDef = orig?.categoria_id ?? (ob ? S.cats.find(c => c.clave === (ob.tipo === 'hipoteca' ? 'cuota_hipoteca' : 'abono_prestamo'))?.id : '');
+  const catDef = orig?.categoria_id ?? (ob ? S.cats.find(c => c.clave === (ob.tipo === 'hipoteca' ? 'cuota_hipoteca' : 'abono_prestamo'))?.id : lin ? S.cats.find(c => c.clave === 'ofrenda_culto')?.id : '');
   const aviso = tipo === 'egreso' ? 'Queda por aprobar por otra persona si supera el tope, si el pago es a alguien del directorio o a un familiar, o si es para ti.' : tipo === 'traspaso' ? 'Un traspaso entre fondos necesita la aprobación de otra persona.' : tipo === 'ajuste' ? 'El ajuste necesita la aprobación de otra persona.' : '';
   m.form = true;
-  return `<h2>${k === 'ajuste' ? 'Ajuste a un mes cerrado' : orig ? 'Registrar de nuevo (corrección)' : cu ? 'Pago de cuota' : ob ? 'Abono a una deuda' : 'Registrar movimiento'}</h2>
+  return `<h2>${k === 'ajuste' ? 'Ajuste a un mes cerrado' : orig ? 'Registrar de nuevo (corrección)' : cu ? 'Pago de cuota' : ob ? 'Abono a una deuda' : lin ? 'Registrar ofrenda' : 'Registrar movimiento'}</h2>
   ${orig ? `<div class="note">${k === 'ajuste' ? 'El original está en un mes cerrado: el ajuste se fecha en el mes abierto y apunta al original.' : 'El nuevo registro apunta al movimiento anulado.'} Original: ${fol('M', orig.folio)} · ${fdate(orig.fecha)} · ${esc(orig.glosa)} · ${clp(orig.monto)}</div>` : ''}
   ${cu ? `<div class="note ok">${esc(ob.nombre)}: cuota ${cu.numero}, vence el ${fdate(cu.vencimiento)}, ${clp(cu.monto)}</div>` : ob ? `<div class="note ok">${esc(ob.nombre)}: falta pagar ${clp(saldoOblig(ob))}</div>` : ''}
-  <form data-f="mov" data-id="${esc(arg || '')}">
+  <form data-f="mov" data-id="${esc(arg || '')}">${lin ? notaLinea(lin) + `<input type="hidden" name="medio" value="transferencia"><input type="hidden" name="monto" value="${esc(lin.monto)}">` : ''}
   <fieldset class="grupo"><legend>Qué se registra</legend>
-  ${orig || ob ? `<input type="hidden" name="tipo" value="${tipo}">` : `<div class="seg" role="group" aria-label="Tipo de movimiento">${Object.entries(TIPOS).filter(([t]) => t !== 'ajuste').map(([t, n]) => `<label class="chk"><input type="radio" name="tipo" value="${t}" ${t === tipo ? 'checked' : ''} data-dyn="tipo"> ${n}</label>`).join('')}</div>`}
+  ${orig || ob || lin ? `<input type="hidden" name="tipo" value="${tipo}">` : `<div class="seg" role="group" aria-label="Tipo de movimiento">${Object.entries(TIPOS).filter(([t]) => t !== 'ajuste').map(([t, n]) => `<label class="chk"><input type="radio" name="tipo" value="${t}" ${t === tipo ? 'checked' : ''} data-dyn="tipo"> ${n}</label>`).join('')}</div>`}
   <div class="f2"><div><label>Fondo</label>${sel('fondo', fondos.map(f => [f.id, f.nombre]), fondo, null, true)}</div>
   ${tipo === 'traspaso' ? `<div><label>Fondo de destino</label>${sel('fondo_destino', S.fondos.filter(f => f.activo).map(f => [f.id, f.nombre]), fondo)}</div>` : `<div><label>Categoría</label>${sel('categoria', cats.map(c => [c.id, c.nombre]), catDef, tipo === 'ajuste' ? 'Sin categoría' : 'Elige…', tipo !== 'ajuste')}</div>`}
-  <div><label>Monto</label><input name="monto" inputmode="numeric" required value="${orig && k !== 'ajuste' ? orig.monto : cu ? cu.monto - cu.pagado : ''}"></div>
+  ${lin ? '' : `<div><label>Monto</label><input name="monto" inputmode="numeric" required value="${orig && k !== 'ajuste' ? orig.monto : cu ? cu.monto - cu.pagado : ''}"></div>`}
   ${tipo === 'ajuste' ? `<div><label>El ajuste</label>${sel('signo', { '-1': 'Resta al saldo', '1': 'Suma al saldo' }, '-1')}</div>` : ''}</div>
-  <label>Glosa</label><input name="glosa" required minlength="3" value="${esc(orig ? (k === 'ajuste' ? 'Ajuste a ' + fol('M', orig.folio) + ': ' : '') + orig.glosa : cu ? `Cuota ${cu.numero} ${ob.nombre}` : ob ? `Abono ${ob.nombre}` : '')}" placeholder="Qué se pagó o recibió"></fieldset>
-  <fieldset class="grupo"><legend>Cuándo y cómo</legend>
+  <label>Glosa</label><input name="glosa" required minlength="3" value="${esc(orig ? (k === 'ajuste' ? 'Ajuste a ' + fol('M', orig.folio) + ': ' : '') + orig.glosa : cu ? `Cuota ${cu.numero} ${ob.nombre}` : ob ? `Abono ${ob.nombre}` : lin ? 'Ofrenda por transferencia' + (lin.documento ? ' · operación ' + lin.documento : '') : '')}" placeholder="Qué se pagó o recibió">${lin ? '<p class="ayuda">La glosa la ve todo el equipo de tesorería: no escribas aquí el nombre de quien dio la ofrenda.</p>' : ''}</fieldset>
+  ${lin ? '' : `<fieldset class="grupo"><legend>Cuándo y cómo</legend>
   <div class="f2"><div><label>Fecha del hecho</label><input type="date" name="fecha" required value="${hoy()}" max="${hoy()}"></div>
   <div><label>Medio de pago</label>${sel('medio', MEDIOS, orig?.medio || 'efectivo')}</div>
   <div><label>${tipo === 'ingreso' ? 'Dónde quedó el dinero' : 'Desde dónde salió'}</label>${sel('custodia', custOpts(), orig?.custodia_id, 'Elige…', true)}</div>
-  ${tipo === 'traspaso' ? `<div><label>Custodia de destino</label>${sel('custodia_destino', custOpts(), '', 'La misma')}</div>` : ''}</div></fieldset>
-  ${tipo !== 'traspaso' ? `<fieldset class="grupo"><legend>${tipo === 'ingreso' ? 'Quién paga y comprobante' : 'A quién y con qué respaldo'}</legend>
+  ${tipo === 'traspaso' ? `<div><label>Custodia de destino</label>${sel('custodia_destino', custOpts(), '', 'La misma')}</div>` : ''}</div></fieldset>`}
+  ${tipo !== 'traspaso' && !lin ? `<fieldset class="grupo"><legend>${tipo === 'ingreso' ? 'Quién paga y comprobante' : 'A quién y con qué respaldo'}</legend>
   <div class="f2"><div><label>${tipo === 'ingreso' ? 'Quién paga' : 'Beneficiario'}</label>${sel('persona', personasOpts(), orig?.persona_id || ob?.persona_id || '', tipo === 'ingreso' ? 'No se registra' : 'Ninguno')}</div>
   ${tipo === 'egreso' || tipo === 'ajuste' ? `<div><label>Acuerdo que lo respalda</label>${sel('acuerdo', acuOpts(), orig?.acuerdo_id || '', 'Ninguno')}</div>` : ''}</div>
   <p class="ayuda" id="aviso-persona" role="status"></p>
   ${tipo === 'ingreso' || tipo === 'egreso' ? fileIn(tipo === 'egreso' ? 'boleta' : 'comprobante_transferencia') : ''}</fieldset>` : ''}
   <p class="ayuda">La fecha de registro la pone el servidor. ${aviso}</p>
-  <button class="guardar">${cu ? 'Registrar pago' : ob ? 'Registrar abono' : 'Registrar movimiento'}</button></form>`;
+  <button class="guardar">${cu ? 'Registrar pago' : ob ? 'Registrar abono' : lin ? 'Registrar ofrenda' : 'Registrar movimiento'}</button></form>`;
 };
 MODALS['mov'] = id => {
   const m = S.movs.find(x => x.id === id); if (!m) return null;
@@ -1450,19 +1496,32 @@ MODALS['gasto-dia'] = (id, m) => { const c = S.conteos.find(x => x.id === id); m
   <form data-f="gasto-dia" data-id="${esc(c.id)}"><div class="f2"><div><label>Categoría</label>${sel('categoria', S.cats.filter(x => x.tipo === 'egreso' && x.activo && !x.entrega).map(x => [x.id, x.nombre]), '', 'Elige…', true)}</div><div><label>Monto</label><input name="monto" inputmode="numeric" required></div><div><label>Pagado desde</label>${sel('custodia', custOpts(), '', 'Elige…', true)}</div><div><label>Beneficiario</label>${sel('persona', personasOpts(), '', 'Ninguno')}</div></div>
   <label>Glosa</label><input name="glosa" required minlength="3">${fileIn('boleta')}<button style="margin-top:10px">Registrar egreso</button></form>`; };
 
-MODALS['recibo-nuevo'] = (_, m) => {
-  m.form = true; const pid = m.persona || '', comps = S.compromisos.filter(c => c.persona_id === pid && c.activo), clase = m.clase || (comps.length ? 'cuota' : 'aporte'), cp = comps.find(c => c.id === m.compromiso) || comps[0];
+// La línea de la cartola desde la que se abre un formulario («recibo-nuevo:linea:…», «mov-nuevo:linea:…»): de ahí salen monto, fecha y cuenta, que no se cambian.
+const lineaDe = arg => String(arg || '').startsWith('linea:') ? S.cartola.find(l => l.id === arg.slice(6) && !l.movimiento_id && !l.ignorada) || null : null;
+function notaLinea(l) {
+  const c = conteoCercano(l);
+  return `<div class="note ok"><b>${clp(l.monto)}</b> del ${fdate(l.fecha)}, en ${esc(cname(l.custodia_id))}.<br>${esc(l.descripcion)}${l.documento ? `<br><span class="small">Operación ${esc(l.documento)}</span>` : ''}<br><span class="small">Al guardar, esta línea de la cartola queda unida al registro.</span></div>
+  ${c ? `<div class="note">El conteo del ${fdate(c.fecha)} ya anotó ${clp(c.monto)} en transferencias a esta cuenta (${fol('M', c.folio)}). Si esta venía incluida, no la registres otra vez: cierra esta ventana y toca «Ignorar» en la línea.</div>` : ''}
+  <input type="hidden" name="custodia" value="${esc(l.custodia_id)}"><input type="hidden" name="fecha" value="${esc(l.fecha)}">`;
+}
+MODALS['recibo-nuevo'] = (arg, m) => {
+  m.form = true; const lin = m.linea = lineaDe(arg), prop = lin ? propuesta(lin, m.persona) : null, puede = p => p.tipo === 'persona' && p.consentimiento;
+  if (arg && !lin) return '<h2>Emitir recibo</h2><div class="empty">Esta línea de la cartola ya no está pendiente.</div>';
+  const pid = m.persona ?? (prop?.persona && puede(prop.persona) ? prop.persona.id : ''), comps = S.compromisos.filter(c => c.persona_id === pid && c.activo), clase = m.clase || (comps.length ? 'cuota' : 'aporte'), cp = comps.find(c => c.id === m.compromiso) || comps.find(c => c.id === prop?.comp?.id) || comps[0];
   const ultC = localStorage.getItem('tes-ult-custodia') || '', custR = custOpts().some(([id]) => String(id) === ultC) ? ultC : '';
   // El mes de la cuota se elige de una lista: desde que partió el compromiso (o cinco años atrás, lo que sea más reciente) hasta un año adelante, para quien paga por anticipado.
   const mesHoy = hoy().slice(0, 7), tope = sumaMes(mesHoy, -60), ini = cp?.inicio ? cp.inicio.slice(0, 7) : sumaMes(mesHoy, -24);
   const mesesCuota = mesesEntre(ini < tope ? tope : ini > mesHoy ? mesHoy : ini, sumaMes(mesHoy, 12)).reverse();
-  return `<h2>Emitir recibo · fondo del templo</h2><form data-f="recibo"><label for="rb-q">Buscar persona por nombre</label><input id="rb-q" data-pfil="persona" placeholder="Escribe parte del nombre" autocomplete="off"><label>Persona</label>${sel('persona', personasOpts(p => p.tipo === 'persona' && p.consentimiento), pid, 'Elige…', true).replace('<select', '<select data-dyn="persona"')}
+  const mesDef = lin && cp ? mesPorPagar(cp, S.recibos, lin.fecha, S.cfg.fecha_inicio) : mesHoy;
+  return `<h2>Emitir recibo · fondo del templo</h2><form data-f="recibo" data-id="${esc(arg || '')}">${lin ? notaLinea(lin) : ''}
+  ${prop?.persona && !puede(prop.persona) && m.persona === undefined ? `<div class="note">${esc(prop.persona.nombre)} todavía no autoriza el uso de sus datos, y sin eso no se le emite un recibo. <button class="lnk" type="button" data-a="m" data-id="persona:${esc(prop.persona.id)}">Abrir su ficha</button></div>` : ''}<label for="rb-q">Buscar persona por nombre</label><input id="rb-q" data-pfil="persona" placeholder="Escribe parte del nombre" autocomplete="off"><label>Persona</label>${sel('persona', personasOpts(p => p.tipo === 'persona' && p.consentimiento), pid, 'Elige…', true).replace('<select', '<select data-dyn="persona"')}
   <p class="small mut">Solo aparecen personas con consentimiento registrado. <button class="lnk" type="button" data-a="m" data-id="persona-nueva">Agregar persona</button></p>
   <div class="f2"><div><label>Concepto</label><select name="clase" data-dyn="clase">${opts({ cuota: 'Cuota del compromiso', aporte: 'Aporte voluntario' }, clase)}</select></div>
-  ${clase === 'cuota' ? `<div><label>Compromiso</label>${sel('compromiso', comps.map(c => [c.id, `${clp(c.cuota)} ${PERIODIC[c.periodicidad].toLowerCase()} desde ${fdate(c.inicio)}`]), cp?.id, comps.length ? null : 'Sin compromisos', true)}</div><div><label>Mes de la cuota</label>${sel('periodo', mesesCuota.map(x => [x, fmes(x)]), mesHoy, null, true)}</div>` : ''}
-  <div><label>Monto</label><input name="monto" inputmode="numeric" required value="${clase === 'cuota' && cp ? cp.cuota : ''}"></div><div><label>Medio de pago</label><select name="medio" data-dyn="medio">${opts(MEDIOS, m.medio || 'efectivo')}</select></div>
-  <div><label>Dónde queda el dinero</label>${sel('custodia', custOpts(), custR, 'Elige…', true)}</div><div><label>Fecha</label><input type="date" name="fecha" value="${hoy()}" max="${hoy()}"></div></div>
-  ${(m.medio || 'efectivo') !== 'efectivo' ? fileIn('comprobante_transferencia', false) : ''}
+  ${clase === 'cuota' ? `<div><label>Compromiso</label>${sel('compromiso', comps.map(c => [c.id, `${clp(c.cuota)} ${PERIODIC[c.periodicidad].toLowerCase()} desde ${fdate(c.inicio)}`]), cp?.id, comps.length ? null : 'Sin compromisos', true)}</div><div><label>Mes de la cuota</label>${sel('periodo', mesesCuota.map(x => [x, fmes(x)]), mesDef, null, true)}</div>` : ''}
+  ${lin ? `<input type="hidden" name="monto" value="${esc(lin.monto)}"><input type="hidden" name="medio" value="transferencia"></div>` : `<div><label>Monto</label><input name="monto" inputmode="numeric" required value="${clase === 'cuota' && cp ? cp.cuota : ''}"></div><div><label>Medio de pago</label><select name="medio" data-dyn="medio">${opts(MEDIOS, m.medio || 'efectivo')}</select></div>
+  <div><label>Dónde queda el dinero</label>${sel('custodia', custOpts(), custR, 'Elige…', true)}</div><div><label>Fecha</label><input type="date" name="fecha" value="${hoy()}" max="${hoy()}"></div></div>`}
+  ${lin && cp && clase === 'cuota' && +lin.monto >= 2 * cp.cuota ? `<p class="ayuda">Alcanza para ${Math.floor(lin.monto / cp.cuota)} cuotas de ${clp(cp.cuota)}. El recibo lleva un solo mes: el primero que cubre.</p>` : ''}
+  ${!lin && (m.medio || 'efectivo') !== 'efectivo' ? fileIn('comprobante_transferencia', false) : ''}
   <button style="margin-top:14px;width:100%">Emitir recibo</button></form>`;
 };
 MODALS['recibo'] = (id, m) => {
@@ -1524,10 +1583,10 @@ MODALS['persona'] = (id, m) => {
   <dl class="dl"><dt>Tipo</dt><dd>${p.tipo === 'entidad' ? 'Empresa o entidad' : 'Persona'}</dd>${p.nombres ? `<dt>Nombres</dt><dd>${esc(p.nombres)}</dd><dt>Apellidos</dt><dd>${esc([p.apellido_paterno, p.apellido_materno].filter(Boolean).join(' '))}</dd>` : ''}<dt>Correo</dt><dd>${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '<span class="mut">Sin correo</span>'}</dd><dt>Teléfono</dt><dd>${p.telefono ? `<a class="d" href="tel:${esc(p.telefono)}">${esc(telefonoMostrar(p.telefono))}</a>` : '<span class="mut">Sin teléfono</span>'}</dd>${p.rut ? `<dt>RUT</dt><dd>${esc(rutMostrar(p.rut))}</dd>` : ''}${p.cargo ? `<dt>${p.tipo === 'entidad' ? 'Rubro' : 'Cargo'}</dt><dd>${esc(p.cargo)}</dd>` : ''}
   ${p.familia_id ? `<dt>Misma familia que</dt><dd>${esc(pname(p.familia_id))}</dd>` : ''}${S.personas.filter(x => x.familia_id === p.id).length ? `<dt>Familiares</dt><dd>${S.personas.filter(x => x.familia_id === p.id).map(x => esc(x.nombre)).join(', ')}</dd>` : ''}
   ${respuestaAviso(p)}<dt>Consentimiento</dt><dd>${p.consentimiento ? fdate(p.consentimiento_fecha) + (p.consentimiento_medio ? ' · ' + esc(p.consentimiento_medio) : '') : (p.tipo === 'entidad' ? 'No aplica' : p.email ? 'Pendiente: lo acepta al entrar por primera vez' : 'Pendiente: márcalo en la ficha cuando la persona lo autorice')}</dd>
-  <dt>Roles</dt><dd>${esc(p.roles.map(r => ROLES[r]).join(', ') || 'Sin acceso')}${p.tope_aprobacion != null ? ' · tope ' + clp(p.tope_aprobacion) : ''}</dd><dt>Usuario</dt><dd>${p.user_id ? 'Vinculado' : 'Sin usuario'}</dd></dl>
+  <dt>Roles</dt><dd>${esc(p.roles.map(r => ROLES[r]).join(', ') || 'Sin acceso')}${p.tope_aprobacion != null ? ' · tope ' + clp(p.tope_aprobacion) : ''}</dd><dt>Usuario</dt><dd>${p.user_id ? 'Vinculado' : p.invitado_at ? `Invitación enviada el ${esc(fts(p.invitado_at))}. Todavía no entra.` : 'Sin usuario'}</dd></dl>
   ${veAportes() && p.tipo === 'persona' ? `<h3>Compromisos con el fondo del templo</h3>${tbl(['$Cuota', 'Periodicidad', 'Desde', 'Hasta', ''], comps.map(c => ({ cells: [clp(c.cuota), PERIODIC[c.periodicidad], fdate(c.inicio), c.fin ? fdate(c.fin) : '', c.activo && has('tesorero', 'receptor') ? `<button class="lnk" data-a="comp-fin" data-id="${esc(c.id)}">Terminar</button>` : tag('Terminado', 't-gr')] })), 'Sin compromisos.')}
    <div class="row" style="margin-top:8px">${has('tesorero', 'receptor') && p.consentimiento ? `<button class="sec" data-a="m" data-id="compromiso:${esc(p.id)}">Agregar compromiso</button>` : ''}<button class="sec" data-a="estado-cuenta" data-id="${esc(p.id)}">Estado de cuenta</button></div><div id="ec"></div>` : ''}
-  <div class="row no-print" style="margin-top:16px">${!p.anonimizado && has('admin', 'tesorero', 'receptor', 'secretario') ? `<button class="sec" data-a="persona-editar" data-id="${esc(p.id)}">Editar ficha</button>` : ''}${!p.anonimizado && has('admin') ? `<button class="sec" data-a="m" data-id="roles:${esc(p.id)}">Roles y acceso</button>` : ''}${!p.anonimizado && has('admin', 'tesorero') ? `<button class="warn" data-a="m" data-id="anonimizar:${esc(p.id)}">Retirar datos</button>` : ''}</div>`;
+  <div class="row no-print" style="margin-top:16px">${!p.anonimizado && has('admin', 'tesorero', 'receptor', 'secretario') ? `<button class="sec" data-a="persona-editar" data-id="${esc(p.id)}">Editar ficha</button>` : ''}${!p.anonimizado && has('admin') ? `<button class="sec" data-a="m" data-id="roles:${esc(p.id)}">Roles y acceso</button>` : ''}${has('admin') && invitable(p) ? `<button class="sec" data-a="invitar" data-id="${esc(p.id)}">${p.invitado_at ? 'Enviar otra invitación' : 'Enviar invitación'}</button>` : ''}${!p.anonimizado && has('admin', 'tesorero') ? `<button class="warn" data-a="m" data-id="anonimizar:${esc(p.id)}">Retirar datos</button>` : ''}</div>`;
 };
 function personaForm(p, m) {
   m.form = true; const t = m.tipoP || p?.tipo || 'persona', ent = t === 'entidad';
@@ -1565,7 +1624,7 @@ function personaForm(p, m) {
   ${p ? `<label class="chk"><input type="checkbox" name="activo" ${p.activo ? 'checked' : ''}> Ficha activa</label>${ayuda('Una ficha inactiva deja de aparecer al registrar. Su historia se conserva.')}` : ''}
   <button class="guardar">Guardar ficha</button></form>`;
 }
-MODALS['roles'] = (id, m) => { const p = S.personas.find(x => x.id === id), yo = p.id === me()?.id; m.form = true; return `<h2>Roles de ${esc(p.nombre)}</h2><p class="small mut">Para entrar, la persona debe tener una cuenta creada con su correo (${esc(p.email || 'sin correo')}). Los cambios de permisos quedan en la bitácora.</p>${yo ? '<div class="note">Son tus propios roles: puedes quitarte roles, pero no agregártelos ni subir tu tope. Eso lo hace otro administrador.</div>' : ''}<form data-f="roles" data-id="${esc(id)}"><fieldset class="fs0"><legend>Roles</legend>${Object.entries(ROLES).map(([k, n]) => `<label class="chk"><input type="checkbox" name="r" value="${k}" ${p.roles.includes(k) ? 'checked' : yo ? 'disabled' : ''}> ${n}</label>`).join('')}</fieldset><label for="rt">Tope de aprobación (vacío = sin tope)</label><input id="rt" name="tope" inputmode="numeric" value="${p.tope_aprobacion ?? ''}" ${yo ? 'readonly' : ''}><button class="guardar">Guardar roles</button></form>`; };
+MODALS['roles'] = (id, m) => { const p = S.personas.find(x => x.id === id), yo = p.id === me()?.id; m.form = true; return `<h2>Roles de ${esc(p.nombre)}</h2><p class="small mut">${p.email ? `Entra con su correo, ${esc(p.email)}.` : 'Para entrar necesita un correo: escríbelo primero en su ficha.'} Los cambios de permisos quedan en la bitácora.</p>${yo ? '<div class="note">Son tus propios roles: puedes quitarte roles, pero no agregártelos ni subir tu tope. Eso lo hace otro administrador.</div>' : ''}<form data-f="roles" data-id="${esc(id)}"><fieldset class="fs0"><legend>Roles</legend>${Object.entries(ROLES).map(([k, n]) => `<label class="chk"><input type="checkbox" name="r" value="${k}" ${p.roles.includes(k) ? 'checked' : yo ? 'disabled' : ''}> ${n}</label>`).join('')}</fieldset><label for="rt">Tope de aprobación (vacío = sin tope)</label><input id="rt" name="tope" inputmode="numeric" value="${p.tope_aprobacion ?? ''}" ${yo ? 'readonly' : ''}>${invitable({ ...p, roles: ['x'] }) ? `<label class="chk"><input type="checkbox" name="invitar" ${p.invitado_at ? '' : 'checked'}> ${p.invitado_at ? `Enviarle otra invitación (la última fue el ${esc(fts(p.invitado_at))})` : 'Enviarle un correo para que cree su contraseña'}</label>` : ''}<button class="guardar">Guardar roles</button></form>`; };
 MODALS['anonimizar'] = (id, m) => { m.form = true; return `<h2>Retirar datos de la persona</h2><p>Se borran su nombre, su contacto y su RUT. Los montos quedan en el libro, sin vínculo con la persona.</p><p class="note"><b>No se puede deshacer.</b></p><form data-f="anonimizar" data-id="${esc(id)}"><label>Motivo y fecha de la solicitud</label><textarea name="motivo" required minlength="5"></textarea><button class="warn" style="margin-top:10px">Retirar datos</button></form>`; };
 MODALS['compromiso'] = (pid, m) => { m.form = true; return `<h2>Compromiso con el fondo del templo</h2><p>${esc(pname(pid))}</p><form data-f="compromiso" data-id="${esc(pid)}"><div class="f2"><div><label>Cuota pactada</label><input name="cuota" inputmode="numeric" required></div><div><label>Periodicidad</label>${sel('periodicidad', PERIODIC, 'mensual')}</div><div><label>Desde</label><input type="date" name="inicio" value="${hoy().slice(0, 8)}01" required></div><div><label>Hasta (opcional)</label><input type="date" name="fin"></div></div><button class="guardar">Guardar compromiso</button></form>`; };
 
@@ -1726,7 +1785,7 @@ MODALS['cerrar-historia'] = (_, m) => {
   ${tbl(['Fondo', 'Registros', 'Saldo que deja la carga'], porFondo.map(x => ({ cells: [esc(x.f.nombre), String(x.n), sclp(x.neto)] })), 'No hay carga histórica.')}
   ${mias ? '<div class="note">Cargaste parte de esta historia con tu usuario. La debe revisar y cerrar otro aprobador.</div>' : `<form data-f="cerrar-historia"><label for="ch-c">Revisé los saldos contra el registro oficial. Escribe CERRAR para confirmar</label><input id="ch-c" name="c" autocomplete="off" required pattern="[Cc][Ee][Rr][Rr][Aa][Rr]"><button class="warn" style="margin-top:10px">Cerrar carga histórica</button></form>`}`;
 };
-MODALS['cartola-imp'] = (_, m) => { m.form = true; return `<h2>Importar cartola</h2><form data-f="cartola"><label>Cuenta</label>${sel('custodia', custOpts(['cuenta_iglesia', 'cuenta_personal']), '', 'Elige…', true)}<label>Archivo del banco (CSV o Excel)</label><input type="file" name="f" accept=".csv,.xlsx,.xls,text/csv" required><button class="guardar">Importar cartola</button></form>`; };
+MODALS['cartola-imp'] = (_, m) => { m.form = true; return `<h2>Importar cartola</h2><form data-f="cartola"><label>Cuenta</label>${sel('custodia', custOpts(['cuenta_iglesia', 'cuenta_personal']), '', 'Elige…', true)}<label>Archivo del banco o de Mercado Pago (CSV o Excel)</label><input type="file" name="f" accept=".csv,.xlsx,.xls,text/csv" required><p class="ayuda">En Mercado Pago: Reportes, «Estado de cuenta», en Excel. Si subes dos veces el mismo período, lo repetido no se duplica.</p><button class="guardar">Importar cartola</button></form>`; };
 MODALS['ignorar'] = (id, m) => { m.form = true; return `<h2>Ignorar línea</h2><form data-f="ignorar" data-id="${esc(id)}"><label>Motivo</label><input name="nota" required minlength="5"><button class="guardar">Ignorar línea</button></form>`; };
 MODALS['mfa'] = (_, m) => { m.form = true; return `<h2>Activar segundo factor</h2><p>Escanea el código con tu aplicación de autenticación y escribe el código de 6 dígitos que muestra.</p>${m.qr ? `<img src="${esc(m.qr)}" alt="Código QR para la aplicación" style="width:200px;height:200px;background:#fff;border-radius:8px">` : ''}${m.secret ? `<p class="small">Clave manual: <code>${esc(m.secret)}</code></p>` : ''}<form data-f="mfa-enroll"><label>Código</label><input name="c" inputmode="numeric" pattern="\\d{6}" maxlength="6" title="Escribe los 6 dígitos del código." required><button style="margin-top:10px">Verificar y activar</button></form>`; };
 
@@ -1898,6 +1957,16 @@ A['historia-importar'] = async () => {
 };
 A.conc = id => { const [m, l] = id.split('|'); run(() => rpc('conciliar', { p_mov: m, p_linea: l }), 'Conciliado.'); };
 A.desconc = id => run(() => rpc('desconciliar', { p_linea: id }), 'Conciliación deshecha.');
+A['enlace-usar'] = async () => {
+  const { k, v } = S.pub.r, soltar = ocupar(S.boton, 'Abriendo…');
+  debeClave(k); S.recovery = true;
+  const { error } = await sb.auth.verifyOtp({ token_hash: v, type: k === 'i' ? 'invite' : 'recovery' });
+  soltar?.();
+  if (error) { debeClave(''); S.recovery = false; S.pub.err = errMsg(error); draw(); return; }
+  history.replaceState(null, '', location.pathname); S.pub = null; draw();
+};
+A['enlace-otro'] = () => { history.replaceState(null, '', location.pathname); S.pub = null; S.authMode = 'reset'; draw(); };
+A.invitar = async id => { await enviarInvitacion(id); };
 A['pub-confirmar'] = async () => { try { S.pub.hecho = await rpc('confirmar_entrega_enlace', { p_token: S.pub.r.v }); } catch (e) { S.pub.err = errMsg(e); } draw(); };
 A['mfa-enroll'] = async () => {
   try { const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Tesorería ' + new Date().toISOString().slice(0, 10) }); if (error) throw error; openM({ k: 'mfa', factor: data.id, qr: data.totp?.qr_code, secret: data.totp?.secret }); }
@@ -1941,8 +2010,7 @@ async function cargarXLSX() { if (window.XLSX) return; await new Promise((ok, ko
 function bajar(data, name, type) { const u = URL.createObjectURL(new Blob([data], { type })); const a = document.createElement('a'); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
 
 /* ---------- lectura de archivos (cartola e historia) ---------- */
-const parseMonto = v => { if (typeof v === 'number') return Math.round(v); let s = String(v ?? '').trim(); if (!s) return 0; const neg = /^-|\(.*\)|-$/.test(s); s = s.replace(/[^\d,.]/g, ''); if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/[.,]/g, ''); const n = Math.round(parseFloat(s) || 0); return neg ? -n : n; };
-const parseFecha = v => { if (v instanceof Date) return v.getFullYear() + '-' + pad(v.getMonth() + 1) + '-' + pad(v.getDate()); if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 864e5)); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); } const s = String(v ?? '').trim(); let m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/); if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return y + '-' + pad(m[2]) + '-' + pad(m[1]); } m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : null; };
+// Cómo se entiende una cartola (montos, fechas, columnas, el estado de cuenta de Mercado Pago) está en web/cartola.js, con su prueba.
 function csvRows(text) { const first = text.split(/\r?\n/).find(l => l.trim()) || ''; const sep = [';', '\t', ','].sort((a, b) => first.split(b).length - first.split(a).length)[0]; const rows = []; let row = [], cur = '', q = false;
   for (let i = 0; i < text.length; i++) { const c = text[i]; if (q) { if (c === '"' && text[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; } else if (c === '"') q = true; else if (c === sep) { row.push(cur); cur = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; } else cur += c; }
   if (cur || row.length) { row.push(cur); rows.push(row); } return rows.filter(r => r.some(x => String(x).trim())); }
@@ -1954,20 +2022,6 @@ async function leerArchivo(file) {
   if (/\.xlsx?$/i.test(file.name)) { await cargarXLSX(); const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true }); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); }
   const buf = await file.arrayBuffer(); let text = new TextDecoder('utf-8').decode(buf); if (text.includes('�')) text = new TextDecoder('windows-1252').decode(buf); return csvRows(text);
 }
-function lineasCartola(rows) {
-  let hi = rows.findIndex(r => r.some(c => /fecha/i.test(String(c))) && r.some(c => /saldo|monto|cargo|abono|glosa|descrip/i.test(String(c)))); if (hi < 0) hi = 0;
-  const head = rows[hi].map(c => String(c).trim().toLowerCase()), col = re => head.findIndex(h => re.test(h));
-  const iF = col(/fecha/), iD = col(/descrip|glosa|detalle|concepto|movimiento/), iN = col(/docum|n[°º]|operaci|serie/), iC = col(/cargo|giro|d[ée]bito|egreso/), iA = col(/abono|dep[óo]sito|cr[ée]dito|ingreso/), iM = col(/^monto|importe/), iS = col(/saldo/);
-  const out = [], seen = {};
-  for (const r of rows.slice(hi + 1)) {
-    const fecha = parseFecha(r[iF]); if (!fecha) continue;
-    const monto = iM >= 0 ? parseMonto(r[iM]) : parseMonto(r[iA]) - Math.abs(parseMonto(r[iC])); if (!monto) continue;
-    const descripcion = String(r[iD] ?? '').trim(), documento = iN >= 0 ? String(r[iN] ?? '').trim() : '', k = [fecha, monto, descripcion, documento].join('|');
-    seen[k] = (seen[k] || 0) + 1; out.push({ fecha, monto, descripcion, documento, saldo: iS >= 0 ? parseMonto(r[iS]) : null, n: seen[k] });
-  }
-  return out;
-}
-
 /* =========================== envío de formularios =========================== */
 const F = {};
 const fv = f => Object.fromEntries(new FormData(f));
@@ -1983,14 +2037,20 @@ F.mfa = async f => {
   S.mfa = null; rpc('registrar_sesion', {}).catch(() => { }); refresh();
 };
 F['mfa-enroll'] = async f => { const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: S.modal.factor, code: fv(f).c }); if (error) return toast('Código incorrecto.', true); closeM(); toast('Segundo factor activado.'); draw(); };
-F.newpass = async f => { const { error } = await sb.auth.updateUser({ password: fv(f).p }); if (error) return toast(errMsg(error), true); S.recovery = false; toast('Contraseña actualizada.'); f.reset(); draw(); };
+F.newpass = async f => { const { error } = await sb.auth.updateUser({ password: fv(f).p }); if (error) return toast(errMsg(error), true); const era = debeClave(); S.recovery = false; debeClave(''); toast(era === 'i' ? 'Contraseña creada. Ya puedes usar la tesorería.' : 'Contraseña actualizada.'); f.reset(); draw(); };
 F.init = f => run(() => rpc('inicializar', { p_nombre: fv(f).n }), 'Listo. Configura la iglesia y agrega en Personas a quien será tesorero.').then(() => { location.hash = 'config'; });
+// Une el registro recién hecho con su línea de la cartola. Si falla no se pierde nada: el registro ya existe y la pantalla de Cartola lo ofrece para unir.
+async function unirLinea(mov, linea) {
+  try { await rpc('conciliar', { p_mov: mov, p_linea: linea }); toast('Registrado y unido a la cartola.'); }
+  catch (e) { toast('Quedó registrado, pero no se unió a la cartola: ' + errMsg(e) + ' Únelo desde la lista.', true); }
+}
 F.mov = async (f) => {
   const v = fv(f), [k, id] = (f.dataset.id || '').split(':');
   const args = { p_tipo: v.tipo, p_fondo: +v.fondo, p_monto: num(v.monto), p_fecha: v.fecha, p_custodia: +v.custodia || null, p_glosa: v.glosa, p_categoria: +v.categoria || null, p_medio: v.medio,
     p_persona: v.persona || null, p_acuerdo: v.acuerdo || null, p_fondo_destino: +v.fondo_destino || null, p_custodia_destino: +v.custodia_destino || null, p_signo: v.signo ? +v.signo : null,
     p_corrige: k === 'corrige' || k === 'ajuste' ? id : null, p_cuota: k === 'cuota' ? id : null, p_obligacion: k === 'obligacion' ? id : null, p_conteo: S.modal.conteo?.id || null, p_cliente: uuid() };
-  const ok = await run(async () => { const mid = await rpc('registrar_movimiento', args); await subir(f, 'movimiento', mid); }, k === 'cuota' ? 'Pago registrado.' : k === 'obligacion' ? 'Abono registrado.' : 'Movimiento registrado.'); if (ok) closeM();
+  const lin = k === 'linea' ? id : null;
+  const ok = await run(async () => { const mid = await rpc('registrar_movimiento', args); await subir(f, 'movimiento', mid); if (lin) await unirLinea(mid, lin); }, k === 'cuota' ? 'Pago registrado.' : k === 'obligacion' ? 'Abono registrado.' : lin ? null : 'Movimiento registrado.'); if (ok) closeM();
 };
 F['gasto-dia'] = async (f) => {
   const v = fv(f), c = S.modal.conteo;
@@ -2005,14 +2065,16 @@ F.conteo = async f => {
 F['conteo-ok'] = (f, e) => { const v = fv(f); run(() => rpc('confirmar_conteo', { p_id: f.dataset.id, p_efectivo: num(v.efectivo), p_transferencias: num(v.transferencias) }), 'Conteo confirmado. Ahora el tesorero confirma que recibió el dinero.'); };
 F['conteo-recibir'] = f => { const v = fv(f); run(() => rpc('recibir_conteo', { p_id: f.dataset.id, p_caja: +v.caja || null, p_cuenta: +v.cuenta || null, p_acuerdo: v.acuerdo || null }), 'Recibido. Los ingresos quedaron en el libro.'); };
 F.recibo = async f => {
-  const v = fv(f), cli = uuid(), adj = f.querySelector('input[type=file]')?.files?.length;
-  try { localStorage.setItem('tes-ult-custodia', v.custodia); } catch { }
+  const v = fv(f), cli = uuid(), adj = f.querySelector('input[type=file]')?.files?.length, lin = f.dataset.id?.startsWith('linea:') ? f.dataset.id.slice(6) : null;
+  if (!lin) try { localStorage.setItem('tes-ult-custodia', v.custodia); } catch { }
   const args = { p_persona: v.persona, p_clase: v.clase, p_monto: num(v.monto), p_medio: v.medio, p_custodia: +v.custodia, p_fecha: v.fecha || null, p_compromiso: v.compromiso || null, p_periodo: v.clase === 'cuota' ? v.periodo : null, p_glosa: null, p_cliente: cli, p_capturado: new Date().toISOString() };
   try {
     const r = await enviarOEncolar('registrar_recibo', args, `Recibo de ${pname(v.persona)} por ${clp(num(v.monto))}`);
     if (!r.ok) { closeM(); toast('Sin señal: el recibo quedó guardado en este teléfono. Al sincronizar se le asigna el folio.'); draw(); return; }
     if (adj) await subir(f, 'recibo', r.data.id);
-    await load(); draw(); openM({ k: 'recibo', id: r.data.id }); toast('Recibo ' + fol('R', r.data.folio) + ' emitido.');
+    await load();
+    if (lin) { const mov = S.movs.find(m => m.recibo_id === r.data.id); if (mov) { await unirLinea(mov.id, lin); await load(); } }
+    draw(); openM({ k: 'recibo', id: r.data.id }); if (!lin) toast('Recibo ' + fol('R', r.data.folio) + ' emitido.');
   } catch (e) { toast(errMsg(e), true); }
 };
 F.anular = async f => { const [ent, id] = f.dataset.id.split(':'); const ok = await run(() => rpc('solicitar_anulacion', { p_entidad: ent, p_id: id, p_motivo: fv(f).motivo }), 'Solicitud enviada. Un aprobador debe resolverla.'); if (ok) closeM(); };
@@ -2037,7 +2099,30 @@ F.meta = async f => {
     p_desde: v.desde || null, p_hasta: v.hasta || null, p_mostrar: v.mostrar || 'ambos', p_visible: v.visible || 'tesoreria', p_notas: v.notas || null, p_activa: id ? !!v.activa : true }), id ? 'Meta guardada.' : 'Meta creada.');
   if (ok) closeM();
 };
-F.roles = async f => { const roles = new FormData(f).getAll('r'), t = fv(f).tope; const ok = await run(() => rpc('asignar_roles', { p_persona: f.dataset.id, p_roles: roles, p_tope: t === '' ? null : num(t) }), 'Roles actualizados.'); if (ok) closeM(); };
+F.roles = async f => {
+  const roles = new FormData(f).getAll('r'), t = fv(f).tope, invita = !!fv(f).invitar && roles.length > 0, id = f.dataset.id;
+  const ok = await run(() => rpc('asignar_roles', { p_persona: id, p_roles: roles, p_tope: t === '' ? null : num(t) }), 'Roles actualizados.'); if (!ok) return;
+  closeM(); if (invita) await enviarInvitacion(id, 'Roles actualizados. ');
+};
+// El correo para que la persona cree su contraseña lo envía la función «invitar» de Supabase: es la única que usa la clave secreta.
+const invitable = p => !!p && p.tipo === 'persona' && p.activo && !p.anonimizado && !!p.email && !p.user_id && p.roles.length > 0;
+async function enviarInvitacion(id, antes = '') {
+  const p = S.personas.find(x => x.id === id);
+  return run(async () => {
+    const { error } = await sb.functions.invoke('invitar', { body: { persona: id } });
+    if (error) throw new Aviso(antes + await motivoInvitacion(error));
+    S.llamadas?.add('asignar_roles');   // solo cambió la ficha
+  }, `${antes}Invitación enviada a ${p?.email || 'su correo'}. Pídele que revise también el correo no deseado.`);
+}
+async function motivoInvitacion(error) {
+  let c = null; try { c = await error.context.json(); } catch { }
+  if (error.name === 'FunctionsFetchError' && navigator.onLine === false) return 'No se envió la invitación: no hay conexión.';
+  if (error.name === 'FunctionsFetchError' || error.context?.status === 404) return 'No se envió la invitación: el envío de invitaciones aún no está instalado en Supabase.';
+  const cod = c?.code || '';
+  if (cod === 'email_address_not_authorized') return 'No se envió la invitación: falta configurar el servicio de correo en Supabase.';
+  if (cod === 'P0001') return c.message;
+  return 'No se envió la invitación: ' + errMsg({ code: cod, message: c?.message || '', status: error.context?.status });
+}
 F.anonimizar = async f => { const ok = await run(() => rpc('anonimizar_persona', { p_id: f.dataset.id, p_motivo: fv(f).motivo }), 'Datos retirados.'); if (ok) closeM(); };
 F.compromiso = async f => { const v = fv(f); const ok = await run(() => rpc('guardar_compromiso', { p_id: null, p_persona: f.dataset.id, p_fondo: S.fondos.find(x => x.clave === 'templo')?.id, p_cuota: num(v.cuota), p_periodicidad: v.periodicidad, p_inicio: v.inicio, p_fin: v.fin || null, p_activo: true }), 'Compromiso guardado.'); if (ok) openM({ k: 'persona', id: f.dataset.id }); };
 F.acuerdo = async f => { const v = fv(f); const ok = await run(async () => { const id = await rpc('registrar_acuerdo', { p_fecha: v.fecha, p_organo: v.organo, p_numero: v.numero || null, p_materia: v.materia, p_vigente_hasta: v.hasta || null }); await subir(f, 'acuerdo', id); }, 'Acuerdo registrado.'); if (ok) closeM(); };
@@ -2100,8 +2185,13 @@ F.cartola = async f => { const v = fv(f); try { const l = lineasCartola(await le
 F.ignorar = async f => { const ok = await run(() => rpc('ignorar_linea', { p_linea: f.dataset.id, p_nota: fv(f).nota }), 'Línea ignorada.'); if (ok) closeM(); };
 
 /* ---------- eventos ---------- */
+// Un toque afuera cierra el diálogo solo si empezó y terminó afuera. Al marcar un texto para copiarlo es fácil soltar el mouse fuera
+// del diálogo, y el navegador también lo cuenta como un clic ahí: antes eso lo cerraba.
+let afuera = [false, false];
+document.addEventListener('pointerdown', e => { afuera = [e.target.id === 'ov', false]; }, true);
+document.addEventListener('pointerup', e => { afuera[1] = e.target.id === 'ov'; }, true);
 document.addEventListener('click', e => {
-  if (e.target.id === 'ov') { pedirCierre(); return; }
+  if (e.target.id === 'ov') { if (afuera[0] && afuera[1]) pedirCierre(); return; }
   if (e.target.closest('.skip')) { e.preventDefault(); $('#view').focus(); $('#view').scrollIntoView(); return; }   // sin cambiar la dirección: el # es la pantalla
   const env = e.target.closest('[data-enviado]'); if (env && env.dataset.enviado) rpc('marcar_recibo_enviado', { p_id: env.dataset.enviado }).catch(() => { });
   const b = e.target.closest('[data-a]'); if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return; e.preventDefault(); if (b.dataset.enviando) return;
@@ -2242,9 +2332,12 @@ async function revisarMfa() {
   S.mfa = null; rpc('registrar_sesion', {}).catch(() => { }); return true;
 }
 let lastUser = null;
+// Con las plantillas de Supabase sin cambiar, el correo de invitación abre la sesión directo: igual debe crear su contraseña antes de seguir.
+if (/[#&]type=invite\b/.test(location.hash)) debeClave('i');
 sb.auth.onAuthStateChange((ev, session) => {
   S.session = session;
-  if (ev === 'PASSWORD_RECOVERY') S.recovery = true;
+  if (!session) { if (S.recovery) { S.recovery = false; debeClave(''); } }
+  else if (ev === 'PASSWORD_RECOVERY' || debeClave()) { S.recovery = true; if (!debeClave()) debeClave('c'); }
   const uid = session?.user?.id || null;
   if (uid === lastUser && ev !== 'SIGNED_IN') { draw(); return; }
   // Otra persona en este mismo equipo, o nadie: lo que se buscó, se filtró o se trajo para la anterior (bitácora, balance, pendientes) no se le muestra.

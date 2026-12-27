@@ -33,14 +33,15 @@
     };
     return b;
   }
-  const sesion = FX.uid ? { user: { id: FX.uid, email: FX.email }, access_token: 'x' } : null;
+  const sesionDe = () => FX.uid ? { user: { id: FX.uid, email: FX.email }, access_token: 'x' } : null;
+  let sesion = window.__SIN_SESION ? null : sesionDe();
   const cliente = {
     from: consulta,
     async rpc(fn, args) {
       LLAMADAS.push({ fn, args });
       if (window.__RPC_ESPERA) await new Promise(r => setTimeout(r, window.__RPC_ESPERA));   // una red lenta, para ver qué muestra la app mientras espera
       if (window.__RPC_ERROR && window.__RPC_ERROR[fn]) return { data: null, error: window.__RPC_ERROR[fn] };
-      if (fn === 'version_esquema') return ok(20261220);
+      if (fn === 'version_esquema') return ok(20261227);
       const r = FX.rpcs[fn];
       if (!r) return ok(null);
       // Lo exportado para esos mismos argumentos (pendientes('2026-11') no es pendientes('2026-12')); si no hay, lo primero.
@@ -51,10 +52,14 @@
     auth: {
       onAuthStateChange(cb) { window.__AUTH = ev => cb(ev, sesion); setTimeout(() => cb(sesion ? 'SIGNED_IN' : 'INITIAL_SESSION', sesion), 0); return { data: { subscription: { unsubscribe() { } } } }; },
       async signInWithPassword() { window.__LOGINS = (window.__LOGINS || 0) + 1; if (window.__RPC_ESPERA) await new Promise(r => setTimeout(r, window.__RPC_ESPERA)); return { data: {}, error: window.__LOGIN_ERROR || { message: 'Invalid login credentials' } }; },
-      async signOut() { return { error: null }; }, async updateUser() { return ok({}); }, async resetPasswordForEmail() { return ok({}); },
-      mfa: { async getAuthenticatorAssuranceLevel() { return ok({ currentLevel: 'aal1', nextLevel: 'aal1' }); }, async listFactors() { return ok({ totp: [], all: [] }); },
-        async enroll() { return ok({ id: 'f1', totp: { qr_code: '', secret: 'ABCDEFGH', uri: '' } }); }, async challengeAndVerify() { return ok({}); } }
+      async signOut() { return { error: null }; }, async updateUser(d) { (window.__CLAVES = window.__CLAVES || []).push(Object.keys(d)); return ok({}); }, async resetPasswordForEmail(e) { (window.__RESETS = window.__RESETS || []).push(e); return ok({}); },
+      // El enlace del correo: abre la sesión y avisa, como el cliente de verdad. window.__ENLACE_ERROR simula uno vencido.
+      async verifyOtp(d) { (window.__ENLACES = window.__ENLACES || []).push(d); if (window.__ENLACE_ERROR) return { data: null, error: window.__ENLACE_ERROR };
+        sesion = sesionDe(); if (window.__AUTH) window.__AUTH(d.type === 'recovery' ? 'PASSWORD_RECOVERY' : 'SIGNED_IN'); return ok({ session: sesion }); },
+      mfa: { async getAuthenticatorAssuranceLevel() { return ok(window.__AAL || { currentLevel: 'aal1', nextLevel: 'aal1' }); }, async listFactors() { return ok({ totp: window.__AAL ? [{ id: 'f1', status: 'verified' }] : [], all: [] }); },
+        async enroll() { return ok({ id: 'f1', totp: { qr_code: '', secret: 'ABCDEFGH', uri: '' } }); }, async challengeAndVerify() { if (window.__AAL) window.__AAL = { currentLevel: 'aal2', nextLevel: 'aal2' }; return ok({}); } }
     },
+    functions: { async invoke(fn, o) { LLAMADAS.push({ fn: 'funcion:' + fn, args: o && o.body }); if (window.__FUNCION_ERROR) return { data: null, error: window.__FUNCION_ERROR() }; return ok({ ok: true, tipo: 'invitacion' }); } },
     storage: { from() { return { async upload() { return ok({}); }, async createSignedUrl() { return ok({ signedUrl: '' }); }, async createSignedUrls(ps) { return ok((ps || []).map(p => ({ path: p, signedUrl: '' }))); } }; } }
   };
   window.supabase = { createClient: () => cliente };

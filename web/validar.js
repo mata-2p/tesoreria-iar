@@ -373,7 +373,7 @@ const AUTH = {
   mfa_factor_name_conflict: 'Ya tienes un segundo factor en proceso. Vuelve a intentarlo.',
   too_many_enrolled_mfa_factors: 'Ya tienes el máximo de segundos factores. Pide al administrador que elimine uno.',
   insufficient_aal: 'Esta acción exige segundo factor. Actívalo en Mi cuenta y vuelve a entrar.',
-  otp_expired: 'El enlace o el código venció. Pide uno nuevo.', flow_state_expired: 'El enlace venció. Pide uno nuevo.',
+  otp_expired: 'El enlace o el código venció. Pide uno nuevo.', email_address_not_authorized: 'El envío de correos aún no está configurado. Avisa al administrador.', flow_state_expired: 'El enlace venció. Pide uno nuevo.',
   reauthentication_needed: 'Por seguridad, cierra la sesión, vuelve a entrar y cambia la contraseña desde Mi cuenta.',
   session_expired: 'Tu sesión venció. Vuelve a entrar.', session_not_found: 'Tu sesión venció. Vuelve a entrar.',
   refresh_token_not_found: 'Tu sesión venció. Vuelve a entrar.', refresh_token_already_used: 'Tu sesión venció. Vuelve a entrar.', bad_jwt: 'Tu sesión venció. Vuelve a entrar.',

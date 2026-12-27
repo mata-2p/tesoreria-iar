@@ -157,6 +157,8 @@ create table if not exists public.personas (
 alter table public.personas add column if not exists nombres text;
 alter table public.personas add column if not exists apellido_paterno text;
 alter table public.personas add column if not exists apellido_materno text;
+-- Cuándo se le envió el correo para crear su contraseña. Solo importa hasta que entra: después manda user_id.
+alter table public.personas add column if not exists invitado_at timestamptz;
 -- Antes la ficha de una persona exigía el consentimiento (regla sin nombre, personas_check).
 alter table public.personas drop constraint if exists personas_check;
 do $$
@@ -807,7 +809,8 @@ begin
     end loop;
     if d = '{}'::jsonb then return new; end if;
   end if;
-  perform _encadenar(TG_OP, TG_TABLE_NAME, coalesce(n ->> 'id', n ->> 'serie'), d, TG_TABLE_NAME in ('recibos','compromisos'));
+  -- La cartola también es reservada: el banco dice quién transfirió, y eso es un aporte con nombre.
+  perform _encadenar(TG_OP, TG_TABLE_NAME, coalesce(n ->> 'id', n ->> 'serie'), d, TG_TABLE_NAME in ('recibos','compromisos','cartola_lineas'));
   return new;
 end $$;
 
@@ -980,7 +983,7 @@ begin
     execute format('create policy leer on public.%I for select to authenticated using ((select public.es_miembro()))', t);
   end loop;
   foreach t in array array['folios','acuerdos','obligaciones','cuotas_obligacion','movimientos','arqueos','cierres',
-                           'observaciones','observacion_respuestas','cartola_lineas','metas','bienes'] loop
+                           'observaciones','observacion_respuestas','metas','bienes'] loop
     execute format('create policy leer on public.%I for select to authenticated using ((select public.ve_tesoreria()))', t);
   end loop;
 end $$;
@@ -992,6 +995,8 @@ create policy leer on public.personas for select to authenticated using ((select
 -- Cada persona ve sus respuestas; tesorería ve las de todos para saber quién aceptó, no aceptó o retiró su consentimiento.
 create policy leer on public.consentimientos for select to authenticated using ((select public.ve_tesoreria()) or persona_id = (select public.mi_persona()));
 create policy leer on public.compromisos for select to authenticated using ((select public.ve_aportes()) or persona_id = (select public.mi_persona()));
+-- La cartola trae el nombre de quien transfirió (Mercado Pago lo entrega): la ve quien ve los aportes con nombre, no todo el equipo.
+create policy leer on public.cartola_lineas for select to authenticated using ((select public.ve_aportes()));
 create policy leer on public.recibos for select to authenticated using ((select public.ve_aportes()) or persona_id = (select public.mi_persona()));
 create policy leer on public.adjuntos for select to authenticated
   using (((select public.ve_tesoreria()) or ((select public.es_staff()) and entidad = 'conteo')) and (entidad not in ('recibo','persona') or (select public.ve_aportes())));
@@ -1190,7 +1195,8 @@ begin
       familiar_directorio = coalesce(p_familiar_directorio, false), familia_id = p_familia,
       consentimiento = tp = 'persona' and coalesce(p_consentimiento, false),
       consentimiento_fecha = case when tp = 'persona' and p_consentimiento then coalesce(p_consentimiento_fecha, consentimiento_fecha, _hoy()) end,
-      consentimiento_medio = case when tp = 'persona' and p_consentimiento then nullif(trim(p_consentimiento_medio), '') end, activo = coalesce(p_activo, true)
+      consentimiento_medio = case when tp = 'persona' and p_consentimiento then nullif(trim(p_consentimiento_medio), '') end, activo = coalesce(p_activo, true),
+      invitado_at = case when email is distinct from e then null else invitado_at end   -- la invitación fue al correo anterior
     where id = p_id returning id into r;
   end if;
   return r;
@@ -1219,6 +1225,31 @@ begin
     'Debe quedar al menos un tesorero activo. Asigna el rol a otra persona antes de quitarlo.');
 end $$;
 
+-- ---------- invitaciones ----------
+-- El correo lo envía la función «invitar» de Supabase (supabase/functions/invitar), que usa la clave secreta del proyecto.
+-- Quién puede invitar y a quién se decide aquí, con la sesión de quien pide: la función no tiene reglas propias.
+create or replace function public.preparar_invitacion(p_persona uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p personas;
+begin
+  perform _actor(array['admin']);
+  select * into p from personas where id = p_persona and tipo = 'persona' and activo and not anonimizado;
+  perform _exigir(p.id is not null, 'Elige a una persona activa.');
+  perform _exigir(p.email is not null, 'Escribe primero su correo en la ficha.');
+  perform _exigir(cardinality(p.roles) > 0, 'Dale primero un rol: sin un rol no podría usar la app.');
+  perform _exigir(p.user_id is null, 'Esta persona ya entró a la app. Si olvidó su contraseña, que toque «Olvidé mi contraseña» al entrar.');
+  perform _exigir(p.invitado_at is null or p.invitado_at < clock_timestamp() - interval '1 minute', 'Acabas de enviarle la invitación. Espera un minuto antes de enviarla otra vez.');
+  return jsonb_build_object('email', p.email);
+end $$;
+create or replace function public.anotar_invitacion(p_persona uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _actor(array['admin']);
+  update personas set invitado_at = clock_timestamp()
+   where id = p_persona and activo and not anonimizado and user_id is null and email is not null and cardinality(roles) > 0;
+  perform _exigir(found, 'Elige a una persona activa que aún no entre a la app.');
+end $$;
+
 -- Derecho a retirar datos sin romper la regla de no borrar: los montos quedan, se retira el vínculo con la persona
 create or replace function public.anonimizar_persona(p_id uuid, p_motivo text) returns void
 language plpgsql security definer set search_path = public as $$
@@ -1227,11 +1258,14 @@ begin
   perform _exigir(length(trim(coalesce(p_motivo, ''))) >= 5, 'Indica el motivo de la solicitud.');
   perform _exigir(not exists (select 1 from personas where id = p_id and roles && array['admin','tesorero','aprobador']), 'Primero quita los roles de la persona.');
   update personas set nombre = 'Persona retirada ' || left(id::text, 6), nombres = null, apellido_paterno = null, apellido_materno = null,
-    email = null, telefono = null, rut = null, user_id = null,
+    email = null, telefono = null, rut = null, user_id = null, invitado_at = null,
     roles = '{}', anonimizado = true, activo = false, consentimiento = false, consentimiento_fecha = null,
     consentimiento_medio = 'Retiro: ' || trim(p_motivo)
   where id = p_id and not anonimizado;
   perform _exigir(found, 'Persona no encontrada o ya retirada.');
+  -- El banco también escribió su nombre en las líneas de la cartola unidas a sus recibos: queda el tipo de operación, sin el nombre.
+  update cartola_lineas l set descripcion = case when strpos(l.descripcion, ' · ') > 0 then split_part(l.descripcion, ' · ', 1) else 'Abono' end || ' · persona retirada'
+    from movimientos m join recibos r on r.id = m.recibo_id where l.movimiento_id = m.id and r.persona_id = p_id;
 end $$;
 
 -- ---------- acuerdos, compromisos y obligaciones ----------
@@ -2490,7 +2524,7 @@ end $$;
 -- La app compara este número con el que necesita (ESQUEMA_MINIMO en web/app.js) y avisa al administrador si la base quedó atrás.
 -- Súbelo cada vez que un cambio de este archivo sea necesario para la app publicada.
 create or replace function public.version_esquema() returns int
-language sql immutable set search_path = public as $$ select 20261220 $$;
+language sql immutable set search_path = public as $$ select 20261227 $$;
 
 -- ---------- permisos de ejecución ----------
 revoke execute on all functions in schema public from public, anon;

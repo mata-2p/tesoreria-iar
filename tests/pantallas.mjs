@@ -6,14 +6,16 @@ const WEB = new URL('../web/', import.meta.url).pathname;
 const html = fs.readFileSync(WEB + 'index.html', 'utf8').replace(/<script[^]*?<\/script>/g, '');
 // La app es un módulo con tres importaciones. Aquí se carga como texto: config.js se cambia por valores de prueba
 // y los módulos propios van dentro de una función, para que sus nombres no choquen con los de app.js.
-// Cada módulo propio (validar.js, guia.js, recorrido.js, iconos.js, listas.js, controles.js, comprobantes.js) va dentro de una función que devuelve lo que exporta.
+// Cada módulo propio (validar.js, guia.js, recorrido.js, iconos.js, listas.js, controles.js, comprobantes.js, cartola.js) va dentro de una función que devuelve lo que exporta.
+// Si un módulo usa otro (cartola.js usa validar.js), toma el que ya se cargó antes, como en el navegador.
+const nom = archivo => 'M_' + archivo.replace(/\W/g, '_');
 const modulo = (src, archivo) => {
-  const txt = fs.readFileSync(WEB + archivo, 'utf8'), exp = [...txt.matchAll(/^export (?:const|function|class) (\w+)/gm)].map(m => m[1]);
-  return src.replace(new RegExp(`^import \\{([^}]*)\\} from '\\.\\/${archivo.replace('.', '\\.')}';$`, 'm'), (_, n) => `const {${n}} = (() => { ${txt.replace(/^export /gm, '')}\nreturn { ${exp.join(', ')} }; })();`);
+  const txt = fs.readFileSync(WEB + archivo, 'utf8').replace(/^import \{([^}]*)\} from '\.\/([\w.-]+)';$/gm, (_, n, de) => `const {${n}} = ${nom(de)};`), exp = [...txt.matchAll(/^export (?:const|function|class) (\w+)/gm)].map(m => m[1]);
+  return src.replace(new RegExp(`^import \\{([^}]*)\\} from '\\.\\/${archivo.replace('.', '\\.')}';$`, 'm'), (_, n) => `const ${nom(archivo)} = (() => { ${txt.replace(/^export /gm, '')}\nreturn { ${exp.join(', ')} }; })(); const {${n}} = ${nom(archivo)};`);
 };
 let src = fs.readFileSync(WEB + 'app.js', 'utf8')
   .replace(/^import \* as CFG from '\.\/config\.js';$/m, "const CFG = { SUPABASE_URL: 'x', SUPABASE_ANON_KEY: 'y' };");
-src = modulo(modulo(modulo(modulo(modulo(modulo(modulo(src, 'validar.js'), 'guia.js'), 'recorrido.js'), 'iconos.js'), 'listas.js'), 'controles.js'), 'comprobantes.js');
+src = ['validar.js', 'guia.js', 'recorrido.js', 'iconos.js', 'listas.js', 'controles.js', 'comprobantes.js', 'cartola.js'].reduce(modulo, src);
 if (/^import /m.test(src)) throw new Error('app.js tiene una importación que esta prueba no sabe cargar');
 src += '\nwindow.__t = { S, draw, openM, closeM, renderModal, MODALS, V, A, F, recargar, toast };';
 const uid = 'u-yo', hoy = new Date().toISOString().slice(0, 10);
@@ -39,7 +41,7 @@ function fixture(roles, conMetas = false) {
   const tes = roles.some(r => ['admin', 'tesorero', 'receptor', 'secretario', 'aprobador', 'revisor'].includes(r));   // quien no es de tesorería recibe solo lo publicado
   const rpcs = { avance_metas: conMetas ? { al: new Date().toISOString(), metas: tes ? [metaT] : [metaP] } : null, metas_publicas: { iglesia: 'IAR', al: new Date().toISOString(), metas: [metaP] }, conteos_por_confirmar: [{ id: 'c-otro', folio: 3, fecha: hoy, reunion: 'Culto jueves', hubo_ofrenda: true, destino: 'general', contador1_id: 'p-otro', contador1_at: hoy, fondo_id: 1 }],
     arqueos_por_confirmar: [{ id: 'a1', folio: 1, fecha: hoy, custodia_id: 1, contado: 9000, persona1_id: 'p-otro', estado: 'por_confirmar' }], equipo: [{ id: 'p-otro', nombre: 'Beto Otro' }],
-    version_esquema: 20261220,
+    version_esquema: 20261227,
     balance_anual: { anio: 2026, iglesia: 'IAR', desde: '2026-01-01', hasta: hoy, generado_at: hoy, fondos: [{ fondo: 'General', inicial: 1000, entradas: 5000, salidas: 2000, final: 4000, conceptos: [{ concepto: 'Ofrenda del culto', total: 5000, registros: 3 }], meses: [] }],
       custodias: [{ custodia: 'Caja', tipo: 'caja', final: 4000 }], obligaciones: [],
       inventario: { bienes: 1, valor: 450000, sin_valor: 0, altas: 2, bajas: [{ folio: 2, nombre: 'Sillas plásticas', fecha: '2026-12-10', motivo: 'Se rompieron con el uso', valor: null }] }, control: { meses_cerrados: 0, movimientos: 3, sin_comprobante: 1, por_aprobar: 0, anulados: 0, observaciones_abiertas: 0 } },

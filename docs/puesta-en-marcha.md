@@ -54,23 +54,32 @@ Las librerías de la app (Supabase, lectura de Excel y compresión) vienen dentr
 
 Para cada persona:
 
-1. En la app, **Personas → Agregar persona**, con nombre, correo y teléfono. El consentimiento queda pendiente: la persona acepta el aviso de datos al entrar por primera vez. La app no envía ningún correo al agregarla. Marca si integra el directorio o es familiar directo de alguien del directorio, y su grupo familiar.
+1. En la app, **Personas → Agregar persona**, con nombre, correo y teléfono. El consentimiento queda pendiente: la persona acepta el aviso de datos al entrar por primera vez. Agregarla no envía ningún correo. Marca si integra el directorio o es familiar directo de alguien del directorio, y su grupo familiar.
 2. Con el rol de administrador, abre su ficha → **Roles y acceso** y asigna los roles: contador de ofrenda, receptor de aportes, tesorero, secretario, aprobador (con su tope), comisión revisora o aportante. Quien solo es contador de ofrenda ve tres pantallas (Inicio, Ofrendas y Mi cuenta): cuenta, confirma el conteo de otro sin ver su monto y firma arqueos como segunda persona, sin acceso al libro ni a los datos de las personas.
-3. En Supabase, **Authentication → Users → Add user**, con el mismo correo, una contraseña temporal y **Auto Confirm User**.
-4. Entrégale la dirección y la contraseña en persona. Al entrar por primera vez lee el **aviso de datos** y lo acepta con un botón (o no lo acepta, y entonces no puede usar su cuenta). Después, en **Mi cuenta**, cambia su contraseña y activa el segundo factor.
+3. Al guardar los roles, deja marcado **Enviarle un correo para que cree su contraseña**. La app crea su usuario y le llega una invitación. Si se pierde, en su ficha está **Enviar otra invitación**. Para que funcione hay que instalar el envío de correos una vez (más abajo).
+4. Sin envío de correos: en Supabase, **Authentication → Users → Add user**, con el mismo correo, una contraseña temporal y **Auto Confirm User**, y se la entregas en persona.
+5. Al entrar por primera vez lee el **aviso de datos** y lo acepta con un botón (o no lo acepta, y entonces no puede usar su cuenta). Después, en **Mi cuenta**, cambia su contraseña y activa el segundo factor.
 
 Cuando todos los que registran o aprueban tengan su segundo factor, marca **Exigir segundo factor** en Configuración. El segundo factor (TOTP) está incluido en el plan gratuito de Supabase.
 
-Si alguien olvida su contraseña, el administrador le asigna una nueva desde Supabase. Para enviar enlaces por correo, Supabase exige un servicio de correo propio (SMTP), por ejemplo Brevo, con plan gratuito. Es opcional.
+### Envío de correos
+
+Se instala una vez y sirve para las invitaciones y para «Olvidé mi contraseña». Es opcional. Sin él, Supabase solo envía correos a quienes son parte del proyecto.
+
+1. **Servicio de correo.** Crea una cuenta en [Resend](https://resend.com) (tiene plan gratuito) con el correo de la iglesia y agrega tu dominio. Si el dominio está en Cloudflare, **Sign in to Cloudflare** agrega los registros solo. No actives **Receiving** si el dominio ya recibe correo en otra parte.
+2. **Clave.** Crea una clave con permiso **Sending access**, solo para ese dominio.
+3. **Supabase → Authentication → Emails → SMTP Settings:** host `smtp.resend.com`, puerto `465`, usuario `resend` y la clave como contraseña. Como remitente, una dirección de tu dominio.
+4. **Función de invitaciones.** Publica `supabase/functions/invitar` en tu proyecto (`supabase functions deploy invitar`). Es la única parte que usa la clave secreta del proyecto, que Supabase le entrega sola: no hay que copiarla en ningún lado. Quién puede invitar lo decide la base: solo el administrador.
+5. **Plantillas,** como sigue. Después prueba con «Olvidé mi contraseña» y tu propio correo.
 
 ### Correos en español
 
-Si configuras el envío de correos, cambia las plantillas en **Authentication → Emails**, que vienen en inglés. Textos sugeridos:
+Cambia las plantillas en **Authentication → Emails**, que vienen en inglés. Los enlaces abren la app, y la persona toca un botón para usarlos: así no se gastan cuando Hotmail u Outlook los abren solos para revisarlos. Textos sugeridos:
 
 | Plantilla | Asunto | Cuerpo |
 |---|---|---|
-| Reset Password | Cambia tu contraseña de la tesorería | `<p>Hola:</p><p>Pediste cambiar tu contraseña de la tesorería. Abre este enlace y escribe una nueva. Vale por una hora.</p><p><a href="{{ .ConfirmationURL }}">Cambiar mi contraseña</a></p><p>Si no lo pediste, ignora este correo: tu contraseña sigue igual.</p>` |
-| Invite user | Te invitaron a la tesorería de la iglesia | `<p>Hola:</p><p>Te crearon un usuario en la tesorería de la iglesia. Abre este enlace para elegir tu contraseña.</p><p><a href="{{ .ConfirmationURL }}">Activar mi usuario</a></p>` |
+| Reset Password | Cambia tu contraseña de la tesorería | `<p>Hola:</p><p>Pediste cambiar tu contraseña de la tesorería. Abre este enlace y escribe una nueva. Vale por una hora.</p><p><a href="{{ .SiteURL }}/#c={{ .TokenHash }}">Cambiar mi contraseña</a></p><p>Si no lo pediste, ignora este correo: tu contraseña sigue igual.</p>` |
+| Invite user | Te invitaron a la tesorería de la iglesia | `<p>Hola:</p><p>Te crearon un usuario en la tesorería de la iglesia. Abre este enlace para crear tu contraseña.</p><p><a href="{{ .SiteURL }}/#i={{ .TokenHash }}">Activar mi usuario</a></p><p>Si no esperabas esta invitación, ignora este correo.</p>` |
 | Change Email Address | Confirma tu nuevo correo | `<p>Para usar este correo en la tesorería, confírmalo aquí:</p><p><a href="{{ .ConfirmationURL }}">Confirmar correo</a></p>` |
 
 Los mensajes de la app ya están en español, incluidos los errores que responde Supabase.

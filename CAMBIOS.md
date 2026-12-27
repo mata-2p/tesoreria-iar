@@ -1,5 +1,33 @@
 # Cambios
 
+## Diciembre de 2026 · copiar sin que se cierre el formulario
+
+- Al marcar un texto dentro de un formulario o una ficha y soltar el mouse afuera, el diálogo se cerraba. Ahora solo lo cierra un toque que empieza y termina afuera.
+- El texto marcado ya no se pierde cuando la app actualiza sus datos.
+- Prueba nueva: `tests/navegador/copiar.mjs` (también en el motor de Safari).
+
+## Diciembre de 2026 · invitar por correo desde la app
+
+Va en la misma versión de la base, `20261227`. Para que salgan los correos hay que instalar el envío una vez ([puesta en marcha, sección 4](docs/puesta-en-marcha.md)). Sin instalarlo, todo sigue como antes y la app dice qué falta.
+
+- **Al dar un rol,** la app crea el usuario de la persona y le envía un correo para que cree su propia contraseña. Nadie más la conoce. En su ficha queda cuándo se envió, y se puede enviar otra.
+- **El enlace del correo abre la app** y se usa al tocar un botón, no al abrirse: así no se gasta cuando Hotmail u Outlook lo revisan antes que la persona. Si venció, ahí mismo pide otro.
+- **«Olvidé mi contraseña»** funciona igual. Quien tiene segundo factor escribe su código antes de cambiarla; antes el cambio fallaba.
+- **Seguridad:** la clave secreta del proyecto la usa solo la función `invitar`, dentro de Supabase. Quién puede invitar, y a quién, lo decide la base con la sesión de quien pide (`preparar_invitacion`): solo un administrador, solo a personas activas con rol que aún no entran, y una vez por minuto. El registro público sigue desactivado.
+- **Pruebas:** `tests/invitar.test.mjs`, `tests/navegador/invitacion.mjs` (también en el motor de Safari) y diez reglas en `tests/endurecimiento.sql` (E32 a E41).
+
+## Diciembre de 2026 · la cartola de Mercado Pago, con quién transfirió y para qué
+
+La base cambia: versión `20261227`. **Aplica la base antes de publicar la app.** La app publicada sigue funcionando con la base nueva.
+
+- **Importar cartola** lee también el estado de cuenta de Mercado Pago (Excel o CSV, con los títulos en inglés): fecha, monto, quién transfirió y número de operación. Antes de importar comprueba que los movimientos expliquen el cambio de saldo que dice el propio archivo; si no cuadra, no importa nada. Una comisión queda en su propia línea. Subir dos veces el mismo período no duplica.
+- **Sugerencias:** para cada abono propone de quién es (por su nombre, o por cómo se registró la vez anterior si alguien paga por otra persona), y si es cuota, aporte al templo u ofrenda. La regla es que lo del templo termina en 1, porque Mercado Pago no muestra el mensaje de la transferencia (`TERMINACION_TEMPLO` en `web/cartola.js`). El monto exacto de una cuota, sin el 1, se muestra como duda. Nada se registra solo.
+- **«Emitir recibo» y «Registrar ofrenda» desde la línea:** vienen con el monto, la fecha y la cuenta del banco, que no se cambian, y al guardar queda unido a su línea. El recibo propone el mes más antiguo sin cubrir. Avisa si el conteo de esos días ya anotó transferencias a esa cuenta.
+- **Privacidad:** la cartola trae el nombre de quien aporta. Ahora la ven solo quienes ven los aportes con nombre (tesorero, receptor, aprobador y comisión revisora), y sus líneas son reservadas en la bitácora, igual que los recibos. Antes la veían también el secretario y el administrador. Al retirar los datos de una persona, su nombre también sale de las líneas unidas a sus recibos.
+- **Pruebas:** `tests/cartola.test.mjs`, `tests/navegador/cartola.mjs` (también en el motor de Safari) y nueve reglas en `tests/endurecimiento.sql` (E23 a E31).
+- **Guía:** la tarea «Comparar con el banco» pasa a ser semanal, con los pasos nuevos.
+
+
 ## Diciembre de 2026 · el consentimiento se da al entrar
 
 - Agregar a una persona ya no exige marcar su consentimiento. Si tendrá usuario, lo acepta ella misma en el aviso de datos al entrar por primera vez; si no, tesorería lo marca en su ficha cuando la persona lo autoriza. Mientras esté pendiente, no se le emiten recibos ni se le agregan compromisos, y su ficha dice «Pendiente».
