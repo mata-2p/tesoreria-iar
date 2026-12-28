@@ -123,3 +123,54 @@ select t_ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p
                         where n.nspname = 'public' and p.prosrc ~* '(_at|now\(\)|clock_timestamp\(\)|\mts)\)?::date'),
             'E22 ninguna función corta una hora a fecha sin pasarla antes a hora de Chile');
 set role authenticated;
+
+-- ===== la cartola dice quién transfirió: es un aporte con nombre =====
+-- Todo esto se deshace al final: las pruebas que siguen parten con los mismos datos.
+begin;
+select t_as(:T);
+select importar_cartola(2, jsonb_build_array(jsonb_build_object('fecha', current_date, 'descripcion', 'Transferencia recibida · EJEMPLO APORTANTE', 'documento', '900000000001', 'monto', 50001, 'n', 1))) as cart1 \gset
+select importar_cartola(2, jsonb_build_array(jsonb_build_object('fecha', current_date, 'descripcion', 'Transferencia recibida · EJEMPLO APORTANTE', 'documento', '900000000001', 'monto', 50001, 'n', 1))) as cart2 \gset
+select t_ok(:cart1 = 1 and :cart2 = 0, 'E23 importar dos veces el mismo período no duplica la transferencia');
+select registrar_recibo(t_id('P'), 'cuota', 50001, 'transferencia', 2, current_date, t_id('cmp'), to_char(current_date, 'YYYY-MM')) ->> 'id' as rcart \gset
+select conciliar((select id from movimientos where recibo_id = :'rcart'), (select id from cartola_lineas where documento = '900000000001'));
+select t_ok((select l.movimiento_id is not null and m.conciliado and m.glosa not ilike '%aportante%' from cartola_lineas l join movimientos m on m.id = l.movimiento_id where l.documento = '900000000001'),
+  'E24 el recibo de una cuota más $1 se une a su línea, y el movimiento no lleva el nombre de la persona');
+select asignar_roles(t_id('S'), '{secretario}'), asignar_roles(t_id('A'), '{admin}') \g /dev/null
+select t_as(:V);
+select t_ok((select count(*) from cartola_lineas where documento = '900000000001') = 1, 'E25 la comisión revisora ve la cartola');
+select t_as('99999999-9999-9999-9999-999999999999','secretario@ejemplo.cl');
+select t_ok((select count(*) from cartola_lineas) = 0, 'E26 el secretario no ve la cartola: trae los nombres de quienes aportan');
+select t_as('22222222-2222-2222-2222-222222222222','presidente@ejemplo.cl');
+select t_ok((select count(*) from cartola_lineas) = 0 and (select count(*) from bitacora) > 0 and (select count(*) from bitacora where tabla = 'cartola_lineas') = 0,
+  'E27 un administrador sin otro rol ve la bitácora, pero no las líneas de la cartola');
+select t_as(:P);
+select t_ok((select count(*) from cartola_lineas) = 0, 'E28 un aportante no ve la cartola');
+select t_as(:V);
+select t_as(:T);
+select anonimizar_persona(t_id('P'), 'La persona lo pidió por escrito') \g /dev/null
+select t_ok((select descripcion from cartola_lineas where documento = '900000000001') = 'Transferencia recibida · persona retirada', 'E29 al retirar los datos de una persona, su nombre también sale de la cartola');
+select importar_cartola(2, jsonb_build_array(jsonb_build_object('fecha', current_date, 'descripcion', 'Transferencia recibida · EJEMPLO APORTANTE', 'documento', '900000000001', 'monto', 50001, 'n', 1))) as cart3 \gset
+select t_ok(:cart3 = 0, 'E30 y volver a importar ese período no lo trae de vuelta');
+select t_as(:V);
+select t_ok(not exists (select 1 from verificar_integridad()), 'E31 la bitácora sigue íntegra con las líneas de la cartola');
+rollback;
+
+-- ===== invitaciones: quién puede y a quién =====
+begin;
+select t_as(:T);
+insert into t_ids select 'invit', guardar_persona(null, 'Invitada De Prueba', 'persona', 'invitada@ejemplo.cl', null, null, null, false, false, null, false, null, null, true, 'Invitada', 'De Prueba', null);
+select t_fail($q$select preparar_invitacion(t_id('invit'))$q$, 'E32 no se invita a quien no tiene un rol');
+select asignar_roles(t_id('invit'), '{secretario}') \g /dev/null
+select t_ok(preparar_invitacion(t_id('invit')) = '{"email":"invitada@ejemplo.cl"}'::jsonb, 'E33 el administrador puede invitar, y la base entrega solo el correo');
+select t_ok((select invitado_at is null from personas where id = t_id('invit')), 'E34 preparar no la da por enviada');
+select anotar_invitacion(t_id('invit')) \g /dev/null
+select t_ok((select invitado_at is not null from personas where id = t_id('invit')) and exists (select 1 from bitacora where tabla = 'personas' and registro = t_id('invit')::text and datos ? 'invitado_at'), 'E35 la invitación enviada queda en la ficha y en la bitácora');
+select t_fail($q$select preparar_invitacion(t_id('invit'))$q$, 'E36 no se puede enviar otra antes de un minuto');
+select guardar_persona(t_id('invit'), 'Invitada De Prueba', 'persona', 'invitada2@ejemplo.cl', null, null, null, false, false, null, false, null, null, true, 'Invitada', 'De Prueba', null) \g /dev/null
+select t_ok((select invitado_at is null from personas where id = t_id('invit')), 'E37 si cambia su correo, la invitación anterior ya no cuenta');
+select t_fail($q$select preparar_invitacion(t_id('P'))$q$, 'E38 no se invita a quien ya entró a la app');
+select t_as(:V);
+select t_fail($q$select preparar_invitacion(t_id('invit'))$q$, 'E39 quien no es administrador no puede invitar');
+select t_fail($q$select anotar_invitacion(t_id('invit'))$q$, 'E40 ni anotar una invitación');
+select t_ok(not has_function_privilege('anon', 'public.preparar_invitacion(uuid)', 'execute') and not has_function_privilege('anon', 'public.anotar_invitacion(uuid)', 'execute'), 'E41 sin entrar a la app no se puede ni preguntar');
+rollback;

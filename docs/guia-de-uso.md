@@ -320,12 +320,13 @@ Si el monto supera el tope fijado por el directorio, el gasto queda esperando a 
 ### Comparar con el banco
 
 **Quién:** Tesorero.  
-**Cuándo:** Cada mes, con la cartola del banco.
+**Cuándo:** Cada lunes, con las transferencias de la semana. Y al terminar el mes.
 
-1. Descarga la cartola del mes desde el sitio del banco, en Excel o CSV.
+1. Descarga los movimientos en Excel. En Mercado Pago están en Reportes, como «Estado de cuenta».
 2. En Cartola, toca «Importar cartola» y elige la cuenta y el archivo.
-3. Une cada línea del banco con su movimiento del sistema.
-4. Lo que sobre en uno de los dos lados es lo que hay que aclarar.
+3. En cada abono, revisa quién dice el sistema que es y para qué. Si no estás seguro, pregúntale a la persona.
+4. Si es del templo, toca «Emitir recibo». Si es ofrenda, toca «Registrar ofrenda». El monto y la fecha ya vienen puestos.
+5. Si aparece «Ya registrado, para unir», elige ese movimiento: así no queda anotado dos veces.
 
 **Por qué importa:** Si el banco y el registro dicen lo mismo, no falta ni sobra nada.
 
@@ -427,9 +428,10 @@ Lo que sale de la cuenta de la iglesia lo aprueba el presidente. Si es para él 
 **Cuándo:** Cuando alguien asume una tarea en la tesorería.
 
 1. Agrega a la persona con su correo.
-2. Crea su usuario en Supabase con ese correo y entrégale la contraseña en persona. Al entrar, acepta el aviso de datos.
-3. En Personas, abre su ficha, toca «Roles y acceso» y marca su rol.
-4. Cuando deje la tarea, quítale el rol el mismo día.
+2. En Personas, abre su ficha, toca «Roles y acceso» y marca su rol. Deja marcado el envío del correo y guarda.
+3. Le llega una invitación para crear su contraseña. Al entrar, acepta el aviso de datos.
+4. Si no le llega, que revise el correo no deseado, o toca «Enviar otra invitación» en su ficha.
+5. Cuando deje la tarea, quítale el rol el mismo día.
 
 **Por qué importa:** Cada persona entra con su propio usuario: así queda claro quién hizo qué.
 
